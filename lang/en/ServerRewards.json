@@ -109,9 +109,9 @@
   "UI.Error.NoTransferTarget": "You have not set a valid transfer target",
   "Message.Transfer.Received": "You have received {0}RP from {1}",
   "Message.Error.NoCategories": "Nothing available for this store",
-  "Message.Title": "[<color=#B6F34A>Server Rewards</color>]",
-  "Message.Notification.Unspent": "You currently have <color=#B6F34A>{0}RP</color> to spend.",
-  "Message.Notification.Unspent.Command": "You can access the store by typing <color=#B6F34A>/{0}</color>",
+  "Message.Title": "[<color=#702963>Nightshade</color>]",
+  "Message.Notification.Unspent": "You currently have <color=#702963>{0}RP</color> to spend.",
+  "Message.Notification.Unspent.Command": "You can access the store by typing <color=#702963>/shop</color>",
   "Message.Notification.Unspent.NPC": "Find a <color=#B6F34A>NPC dealer</color> to access the store",
   "Message.ShopBlockedByPlugin": "Another plugin is preventing you from accessing the store at this time"
 }

@@ -12,7 +12,7 @@ using UnityEngine.UI;
 
 namespace Oxide.Plugins
 {
-    [Info("NightshadeInfo", "Nightshade", "2.1.1")]
+    [Info("NightshadeInfo", "Nightshade", "2.1.3")]
     [Description("Nightshade illustrated player handbook and independent event dashboard.")]
     public class NightshadeInfo : RustPlugin
     {
@@ -64,6 +64,10 @@ namespace Oxide.Plugins
             public int Tab;
             public bool Home;
             public string EventSignature;
+            public Snap LastStatus;
+            public Dictionary<string, int> PreviewCounts;
+            public int PreviewArtRevision;
+            public float PreviewWidth;
         }
 
         private class Settings
@@ -273,7 +277,7 @@ namespace Oxide.Plugins
         {
             if (zoneFallback)
                 PrintWarning("Time zone '" + settings.TimeZoneId + "' was not found. Using an Eastern fallback for the wipe clock.");
-            float rate = settings.RefreshSeconds < 0.5f ? 0.5f : settings.RefreshSeconds;
+            float rate = Mathf.Max(5f, settings.RefreshSeconds);
             clock = timer.Every(rate, Tick);
             timer.Once(1f, QueueImages);
             timer.Once(2f, QueueEventImages);
@@ -284,7 +288,7 @@ namespace Oxide.Plugins
 
         private void OnPluginLoaded(Plugin plugin)
         {
-            if (plugin != null && plugin.Name == "ImageLibrary") { logoQueued = false; qrQueued = false; logoGaveUp = false; qrGaveUp = false; imageTries = 0; QueueImages(); sharedBorderQueued = false; themeQueued.Clear(); QueueSharedBorder(); eventImagesQueued.Clear(); timer.Once(1f, QueueEventImages); }
+            if (plugin != null && plugin.Name == "ImageLibrary") { imageIds.Clear(); artworkRevision++; logoQueued = false; qrQueued = false; logoGaveUp = false; qrGaveUp = false; imageTries = 0; QueueImages(); sharedBorderQueued = false; themeQueued.Clear(); QueueSharedBorder(); eventImagesQueued.Clear(); timer.Once(1f, QueueEventImages); }
         }
 
         private void Unload()
@@ -385,7 +389,7 @@ namespace Oxide.Plugins
             string window = Root + ".Window";
             Box(container, window, frame, Hex(settings.PanelColor, settings.PanelOpacity / 100f),
                 "0 0", "1 1", "16 17", "-16 -18",
-                "assets/content/ui/uibackgroundblur-ingamemenu.mat", true);
+                null, true);
             width -= 32f; height -= 35f;
             Box(container, window + ".Accent", window, Hex(settings.Accent), "0 1", "1 1", "0 -3", "0 0", null);
 
@@ -393,7 +397,6 @@ namespace Oxide.Plugins
             DrawSidebar(container, window, height, pageIndex, player);
             DrawContent(container, window, width, height, page, pageIndex, tabIndex, player);
             DrawSharedBorder(container, frame);
-            CuiHelper.DestroyUi(player, Root);
             CuiHelper.AddUi(player, container);
         }
 
@@ -516,7 +519,7 @@ namespace Oxide.Plugins
             bool discord = page.Layout == "discord";
             float gutter = discord ? 230f : 0f;
             float viewH = Mathf.Max(1f, contentH - top - 14f);
-            float innerW = contentW - 28f - gutter;
+            float innerW = contentW - 28f - gutter - (page.Layout == "home" ? 10f : 0f);
             var body = new CuiElementContainer();
             float y = 8f;
             string scroll = content + ".Scroll";
@@ -584,21 +587,23 @@ namespace Oxide.Plugins
             HomeTile(c,parent,"Start","start",2*(w+gap),y,w,92f,"WHERE TO START", "/rules - gameplay rules\n/commands - your commands\n/systems - server mechanics");
             y += 98f;
             string panel = parent + ".Preview";
-            float size = Mathf.Min(106f, (width-34f)/4f), h = size + 39f;
+            float size = PreviewSize(width), h = PreviewTop + size + PreviewBadgeGap + PreviewBadgeHeight + 12f;
             Box(c,panel,parent,Hex("#17101F"),"0 1","0 1",Px(0,-(y+h)),Px(width,-y),null);
             Theme(c,panel+".Art",panel,"section");
-            Label(c,panel+".Title",panel,"LIVE EVENT PREVIEW",Hex("#F4E6C8"),13,TextAnchor.MiddleLeft,true,"0 1","1 1","10 -22","-10 -4");
+            Label(c,panel+".Title",panel,"LIVE EVENT PREVIEW",Hex("#F4E6C8"),13,TextAnchor.MiddleLeft,true,"0 1","1 1","10 -22","-98 -4");
+            Box(c,panel+".TitleLine",panel,Hex(settings.Accent,0.65f),"0 1","1 1","10 -25","-10 -24",null);
+            Box(c,panel+".TitleGlow",panel,Hex("#A4DB37",0.9f),"0 1","0 1","10 -25","48 -24",null);
             int activePage = settings.Pages.FindIndex(p => p != null && p.Id == "active");
             if (activePage >= 0) {
-                Button(c,panel,panel+".Open",UiCommand+" page "+activePage,Hex("#442253"),width-88,5,80,17,false);
+                Button(c,panel,panel+".Open",UiCommand+" page "+activePage,Hex("#442253"),width-92,5,80,17,false);
+                Theme(c,panel+".OpenArt",panel+".Open","tab");
                 Label(c,panel+".OpenText",panel+".Open","VIEW ALL",Hex("#F4F1EA"),10,TextAnchor.MiddleCenter,true,"0 0","1 1","0 0","0 0");
             }
             var counts = EventSnapshot(player);
             string[] keys = { "PatrolHeli", "ArmoredTrain", "Cargo", "Bradley" };
-            float step = (width-16f)/4f;
-            for (int i=0;i<keys.Length;i++) DrawPreviewCard(c,panel,keys[i],counts[keys[i]],8f+i*step+(step-size)/2f,25f,size);
-            View view; if (open.TryGetValue(player.userID,out view)) view.EventSignature = EventSignature(counts);
-            y += h+8;
+            for (int i=0;i<keys.Length;i++) DrawPreviewCard(c,panel,keys[i],counts[keys[i]],PreviewX(width,size,i),PreviewTop,size);
+            View view; if (open.TryGetValue(player.userID,out view)) { view.EventSignature = PreviewSignature(counts); view.PreviewCounts = counts; view.PreviewArtRevision = artworkRevision; view.PreviewWidth = width; }
+            y += h+10;
             // Preserve configurable detailed Home content below the compact dashboard.
             if (tab.About != null) foreach (Block block in tab.About) DrawBlock(c,parent,block,0,width,ref y);
         }
@@ -611,15 +616,30 @@ namespace Oxide.Plugins
             Box(c,name+".Line",name,Hex("#A4DB37",.8f),"0 1","1 1","9 -25","-10 -24",null);
             Label(c,name+".Text",name,text,Hex(settings.TextColor),11,TextAnchor.UpperLeft,false,"0 0","1 1","9 6","-7 -30");
         }
+        private const float PreviewTop = 31f;
+        private const float PreviewBadgeGap = 4f;
+        private const float PreviewBadgeHeight = 16f;
+        private static float PreviewSize(float width) => Mathf.Min(94f, (width - 24f) / 4f - 8f);
+        private static float PreviewX(float width, float size, int index)
+        {
+            float step = (width - 24f) / 4f;
+            return 12f + index * step + (step - size) / 2f;
+        }
         private void DrawPreviewCard(CuiElementContainer c,string parent,string key,int n,float x,float y,float size)
         {
             string name=parent+".Preview."+key;
-            Box(c,name,parent,Hex("#21162B"),"0 1","0 1",Px(x,-(y+size+12)),Px(x+size,-y),null);
+            float total = size + PreviewBadgeGap + PreviewBadgeHeight;
+            Box(c,name,parent,"0 0 0 0","0 1","0 1",Px(x,-(y+total)),Px(x+size,-y),null);
             string png=n>0?StoredPng("NightshadeInfo.Event.v21."+key,eventImagesQueued.Contains(key),false):ThemePng("idle_"+key);
+            bool dimFallback = n <= 0 && string.IsNullOrEmpty(png);
             if (string.IsNullOrEmpty(png)) png=StoredPng("NightshadeInfo.Event.v21."+key,eventImagesQueued.Contains(key),false);
-            if (!string.IsNullOrEmpty(png)) c.Add(new CuiElement {Name=name+".Art",Parent=name,Components={new CuiRawImageComponent{ BlocksRaycast = false,Png=png,Color="1 1 1 1"},new CuiRectTransformComponent{AnchorMin="0 0",AnchorMax="1 1",OffsetMin="0 12",OffsetMax="0 0"}}});
-            else Label(c,name+".Fallback",name,EventNames[Array.IndexOf(EventKeys,key)],Hex(settings.TextColor),11,TextAnchor.MiddleCenter,true,"0 0","1 1","0 12","0 0");
-            Label(c,name+".State",name,n>0?"ACTIVE":n<0?"UNKNOWN":"INACTIVE",Hex(n>0?"#B6F53C":n<0?settings.WarnColor:settings.MutedColor),9,TextAnchor.MiddleCenter,true,"0 0","1 0","0 0","0 12");
+            string artBottom = Px(0,PreviewBadgeGap+PreviewBadgeHeight);
+            if (!string.IsNullOrEmpty(png)) c.Add(new CuiElement {Name=name+".Art",Parent=name,Components={new CuiRawImageComponent{ BlocksRaycast = false,Png=png,Color=dimFallback?"0.6 0.6 0.6 1":"1 1 1 1"},new CuiRectTransformComponent{AnchorMin="0 0",AnchorMax="1 1",OffsetMin=artBottom,OffsetMax="0 0"}}});
+            else Label(c,name+".Fallback",name,EventNames[Array.IndexOf(EventKeys,key)],Hex(settings.TextColor),11,TextAnchor.MiddleCenter,true,"0 0","1 1",artBottom,"0 0");
+            string badge=name+".Badge";
+            Box(c,badge,name,Hex(n>0?"#9CDD22":n<0?settings.WarnColor:"#665575"),"0 0","1 0","5 0",Px(-5,PreviewBadgeHeight),null);
+            Box(c,badge+".Fill",badge,Hex(n>0?"#263B0B":"#281F33"),"0 0","1 1","1 1","-1 -1",null);
+            Label(c,name+".State",badge+".Fill",n>0?"ACTIVE":n<0?"UNKNOWN":"INACTIVE",Hex(n>0?"#B6F53C":n<0?settings.WarnColor:settings.MutedColor),10,TextAnchor.MiddleCenter,true,"0 0","1 1","0 0","0 0");
         }
 
         private void DrawSections(CuiElementContainer container, string parent, Tab tab, int pageIndex, int tabIndex, float width, ref float y)
@@ -748,6 +768,7 @@ namespace Oxide.Plugins
         private void DrawStatus(CuiElementContainer container, string parent, BasePlayer player, float width, ref float y)
         {
             Snap snap = ReadStatus(player);
+            View view; if (open.TryGetValue(player.userID, out view)) view.LastStatus = snap;
             float gap = 6f;
             float cardW = (width - gap * 3f) / 4f;
             float cardH = 58f;
@@ -831,37 +852,44 @@ namespace Oxide.Plugins
         private void RefreshHomePreview(BasePlayer player, View view)
         {
             var counts = EventSnapshot(player);
-            string signature = EventSignature(counts);
+            string signature = PreviewSignature(counts);
             if (view.EventSignature == signature) return;
-            float width = Mathf.Clamp(settings.PanelWidth, 640f, 1100f) - 32f - 118f - 28f;
-            float size = Mathf.Min(106f, (width - 34f) / 4f);
-            float step = (width - 16f) / 4f;
+            float width = view.PreviewWidth;
+            if (width <= 0f) return;
+            float size = PreviewSize(width);
             string panel = Root + ".Window.Content.Scroll.Preview";
             string[] keys = { "PatrolHeli", "ArmoredTrain", "Cargo", "Bradley" };
             var c = new CuiElementContainer();
             for (int i = 0; i < keys.Length; i++)
             {
+                int previous;
+                if (view.PreviewArtRevision == artworkRevision && view.PreviewCounts != null && view.PreviewCounts.TryGetValue(keys[i], out previous) && previous == counts[keys[i]]) continue;
                 CuiHelper.DestroyUi(player, panel + ".Preview." + keys[i]);
-                DrawPreviewCard(c, panel, keys[i], counts[keys[i]], 8f + i * step + (step - size) / 2f, 25f, size);
+                DrawPreviewCard(c, panel, keys[i], counts[keys[i]], PreviewX(width,size,i), PreviewTop, size);
             }
-            CuiHelper.AddUi(player, c);
-            view.EventSignature = signature;
+            if (c.Count > 0) CuiHelper.AddUi(player, c);
+            view.EventSignature = PreviewSignature(counts);
+            view.PreviewCounts = counts;
+            view.PreviewArtRevision = artworkRevision;
         }
 
         private void PushStatus(BasePlayer player)
         {
             Snap snap = ReadStatus(player);
+            View view; if (!open.TryGetValue(player.userID, out view)) return;
+            Snap previous = view.LastStatus;
             var container = new CuiElementContainer();
-            UpdateText(container, "NightshadeInfo.St.Mode.V", snap.ModeValue, Hex(snap.ModeColor), 12, true, TextAnchor.UpperLeft);
-            UpdateText(container, "NightshadeInfo.St.Mode.D", snap.ModeDetail, Hex(settings.TextColor), 10, false, TextAnchor.UpperLeft);
-            UpdateImage(container, "NightshadeInfo.St.Mode.Bar", Hex(snap.ModeColor));
-            UpdateText(container, "NightshadeInfo.St.Pvp.V", snap.PvpValue, Hex("#F4F1EA"), 12, true, TextAnchor.UpperLeft);
-            UpdateText(container, "NightshadeInfo.St.Pvp.D", snap.PvpDetail, Hex(settings.TextColor), 10, false, TextAnchor.UpperLeft);
-            UpdateText(container, "NightshadeInfo.St.Purge.V", snap.PurgeValue, Hex("#F4F1EA"), 12, true, TextAnchor.UpperLeft);
-            UpdateText(container, "NightshadeInfo.St.Purge.D", snap.PurgeDetail, Hex(settings.TextColor), 10, false, TextAnchor.UpperLeft);
-            UpdateText(container, "NightshadeInfo.St.Pop.V", snap.Online, Hex("#F4F1EA"), 12, true, TextAnchor.UpperLeft);
-            UpdateText(container, "NightshadeInfo.St.Pop.D", snap.PlayersDetail, Hex(settings.TextColor), 10, false, TextAnchor.UpperLeft);
-            CuiHelper.AddUi(player, container);
+            if (previous == null || previous.ModeValue != snap.ModeValue || previous.ModeColor != snap.ModeColor) UpdateText(container, "NightshadeInfo.St.Mode.V", snap.ModeValue, Hex(snap.ModeColor), 12, true, TextAnchor.UpperLeft);
+            if (previous == null || previous.ModeDetail != snap.ModeDetail) UpdateText(container, "NightshadeInfo.St.Mode.D", snap.ModeDetail, Hex(settings.TextColor), 10, false, TextAnchor.UpperLeft);
+            if (previous == null || previous.ModeColor != snap.ModeColor) UpdateImage(container, "NightshadeInfo.St.Mode.Bar", Hex(snap.ModeColor));
+            if (previous == null || previous.PvpValue != snap.PvpValue) UpdateText(container, "NightshadeInfo.St.Pvp.V", snap.PvpValue, Hex("#F4F1EA"), 12, true, TextAnchor.UpperLeft);
+            if (previous == null || previous.PvpDetail != snap.PvpDetail) UpdateText(container, "NightshadeInfo.St.Pvp.D", snap.PvpDetail, Hex(settings.TextColor), 10, false, TextAnchor.UpperLeft);
+            if (previous == null || previous.PurgeValue != snap.PurgeValue) UpdateText(container, "NightshadeInfo.St.Purge.V", snap.PurgeValue, Hex("#F4F1EA"), 12, true, TextAnchor.UpperLeft);
+            if (previous == null || previous.PurgeDetail != snap.PurgeDetail) UpdateText(container, "NightshadeInfo.St.Purge.D", snap.PurgeDetail, Hex(settings.TextColor), 10, false, TextAnchor.UpperLeft);
+            if (previous == null || previous.Online != snap.Online) UpdateText(container, "NightshadeInfo.St.Pop.V", snap.Online, Hex("#F4F1EA"), 12, true, TextAnchor.UpperLeft);
+            if (previous == null || previous.PlayersDetail != snap.PlayersDetail) UpdateText(container, "NightshadeInfo.St.Pop.D", snap.PlayersDetail, Hex(settings.TextColor), 10, false, TextAnchor.UpperLeft);
+            view.LastStatus = snap;
+            if (container.Count > 0) CuiHelper.AddUi(player, container);
         }
 
         private Snap ReadStatus(BasePlayer player)
@@ -1320,15 +1348,19 @@ namespace Oxide.Plugins
             PrintWarning(message);
         }
 
+        private readonly Dictionary<string, string> imageIds = new Dictionary<string, string>(StringComparer.Ordinal);
+        private int artworkRevision;
         private string StoredPng(string key, bool queued, bool gaveUp)
         {
             if (gaveUp || !queued || ImageLibrary == null || !ImageLibrary.IsLoaded) return null;
+            string cached; if (imageIds.TryGetValue(key, out cached)) return cached;
             try
             {
                 object stored = ImageLibrary.Call("HasImage", key, 0UL);
                 if (!(stored is bool) || !(bool)stored) return null;
                 string png = ImageLibrary.Call<string>("GetImage", key, 0UL);
                 if (string.IsNullOrEmpty(png) || png == "0" || png == "NONE_0") return null;
+                imageIds[key] = png; artworkRevision++;
                 return png;
             }
             catch (Exception ex)
@@ -1627,7 +1659,7 @@ namespace Oxide.Plugins
             }
         }
 
-        private string eventSource = "Independent event tracking";
+        private string eventSource = "Independent event tracking (single entity registry pass, 15-second cache)";
         private Dictionary<string, int> eventCounts;
         private float nextEventScan;
 
@@ -1649,14 +1681,44 @@ namespace Oxide.Plugins
             float now = UnityEngine.Time.realtimeSinceStartup;
             if (eventCounts != null && now < nextEventScan) return eventCounts;
             nextEventScan = now + 15f;
+            foreach (string key in ThemeKeys) ThemePng(key);
+            foreach (string key in EventKeys) StoredPng("NightshadeInfo.Event.v21." + key, eventImagesQueued.Contains(key), false);
             var result = new Dictionary<string, int>();
             foreach (string key in EventKeys) result[key] = -1;
-            result["PatrolHeli"] = EventQuery("Karen", () => CountNative<PatrolHelicopter>(e => e.OwnerID == 0));
-            result["Bradley"] = EventQuery("Bradley", () => CountNative<BradleyAPC>(e => e.OwnerID == 0));
-            result["AirDrop"] = EventQuery("Airdrop", () => CountNative<SupplyDrop>(e => true));
-            result["Cargo"] = EventQuery("Cargo", () => CountNative<CargoShip>(e => !e.IsShipDocked));
-            result["Harbor"] = EventQuery("Harbor", () => CountNative<CargoShip>(e => e.IsShipDocked));
-            result["Dungeon"] = EventQuery("Dungeon", () => CountNative<BasePortal>(e => e.OwnerID == 10203040505UL));
+            // One pass over Rust's entity registry; avoid repeated Unity scene searches.
+            var convoy = FindEventPlugin("Convoy");
+            bool convoyAnswered = false, convoyActive = false;
+            try
+            {
+                foreach (string key in new[] { "PatrolHeli", "Bradley", "AirDrop", "Cargo", "Harbor", "Dungeon" }) result[key] = 0;
+                foreach (var networkable in BaseNetworkable.serverEntities)
+                {
+                    var entity = networkable as BaseEntity;
+                    if (entity == null || entity.IsDestroyed) continue;
+                    var heli = entity as PatrolHelicopter;
+                    if (heli != null && heli.OwnerID == 0) result["PatrolHeli"]++;
+                    if (entity is BradleyAPC && entity.OwnerID == 0) result["Bradley"]++;
+                    if (entity is SupplyDrop) result["AirDrop"]++;
+                    var ship = entity as CargoShip;
+                    if (ship != null) result[ship.IsShipDocked ? "Harbor" : "Cargo"]++;
+                    if (entity is BasePortal && entity.OwnerID == 10203040505UL) result["Dungeon"]++;
+                    if (convoy != null && !convoyActive)
+                    {
+                        var vehicle = entity as BaseVehicle;
+                        object raw = null;
+                        if (vehicle != null) raw = convoy.Call("IsConvoyVehicle", vehicle);
+                        if (!(raw is bool) && heli != null) raw = convoy.Call("IsConvoyHeli", heli);
+                        if (raw is bool) { convoyAnswered = true; convoyActive = (bool)raw; }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                foreach (string key in new[] { "PatrolHeli", "Bradley", "AirDrop", "Cargo", "Harbor", "Dungeon" }) result[key] = -1;
+                convoyAnswered = false; convoyActive = false;
+                WarnImage("Entity tracking: " + ex.Message);
+            }
+            result["Convoy"] = convoyActive ? 1 : (convoyAnswered ? 0 : -1);
             result["DeepSea"] = EventQuery("Deep Sea", () => {
                 var manager = PointEntity<DeepSeaManager>.ServerInstance;
                 return manager != null && (manager.IsOpen() || manager.IsBusy()) ? 1 : 0;
@@ -1685,34 +1747,9 @@ namespace Oxide.Plugins
                 var count = controllers == null ? null : controllers.GetType().GetProperty("Count");
                 return count == null ? -1 : Convert.ToInt32(count.GetValue(controllers, null));
             });
-            result["Convoy"] = EventQuery("Convoy", () => {
-                var p = FindEventPlugin("Convoy");
-                if (p == null) return -1;
-                // The uploaded version exposes entity membership, not a global active API.
-                bool answered = false;
-                foreach (var e in UnityEngine.Object.FindObjectsOfType<BaseVehicle>()) {
-                    if (e == null || e.IsDestroyed) continue;
-                    object raw = p.Call("IsConvoyVehicle", e);
-                    if (raw is bool) { answered = true; if ((bool)raw) return 1; }
-                }
-                foreach (var e in UnityEngine.Object.FindObjectsOfType<PatrolHelicopter>()) {
-                    if (e == null || e.IsDestroyed) continue;
-                    object raw = p.Call("IsConvoyHeli", e);
-                    if (raw is bool) { answered = true; if ((bool)raw) return 1; }
-                }
-                return answered ? 0 : -1;
-            });
             result["Purge"] = EventQuery("Purge", () => ReadStatus(player).ModeValue == settings.Labels.PurgeName ? 1 : 0);
             eventCounts = result;
             return result;
-        }
-
-        private int CountNative<T>(Func<T, bool> predicate) where T : BaseEntity
-        {
-            int count = 0;
-            foreach (T entity in UnityEngine.Object.FindObjectsOfType<T>())
-                if (entity != null && !entity.IsDestroyed && predicate(entity)) count++;
-            return count;
         }
 
         private void CmdEventsDebug(ConsoleSystem.Arg arg)
@@ -1724,12 +1761,16 @@ namespace Oxide.Plugins
             foreach (string key in EventKeys)
                 arg.ReplyWith(key + ": " + counts[key] + " | artwork=" + (!string.IsNullOrEmpty(StoredPng("NightshadeInfo.Event.v21." + key, eventImagesQueued.Contains(key), false))));
         }
+        private string PreviewSignature(Dictionary<string, int> counts)
+        {
+            return artworkRevision + ":" + counts["PatrolHeli"] + ":" + counts["ArmoredTrain"] + ":" + counts["Cargo"] + ":" + counts["Bradley"];
+        }
         private string EventSignature(Dictionary<string, int> counts)
         {
             if (counts == null) return "unavailable";
             var sb = new System.Text.StringBuilder();
-            foreach (string artKey in ThemeKeys) sb.Append(ThemePng(artKey)).Append('|');
-            foreach (string key in EventKeys) { int n; counts.TryGetValue(key, out n); sb.Append(n).Append('|'); sb.Append(StoredPng("NightshadeInfo.Event.v21." + key, eventImagesQueued.Contains(key), false)).Append('|'); }
+            sb.Append(artworkRevision).Append('|');
+            foreach (string key in EventKeys) { int n; counts.TryGetValue(key, out n); sb.Append(n).Append('|'); }
             return sb.ToString();
         }
         private void DrawActive(CuiElementContainer c, string parent, BasePlayer player, float width, ref float y)
@@ -1972,10 +2013,18 @@ namespace Oxide.Plugins
             }
             return false;
         }
+        private readonly Dictionary<string, JObject> guideConfigCache = new Dictionary<string, JObject>();
+        private float guideConfigExpiry;
         private JObject GuideConfig(string plugin)
         {
-            try { return JObject.Parse(File.ReadAllText(Path.Combine(Interface.Oxide.ConfigDirectory, plugin + ".json"))); }
-            catch { return null; }
+            float now = UnityEngine.Time.realtimeSinceStartup;
+            if (now >= guideConfigExpiry) { guideConfigCache.Clear(); guideConfigExpiry = now + 30f; }
+            JObject value;
+            if (guideConfigCache.TryGetValue(plugin, out value)) return value;
+            try { value = JObject.Parse(File.ReadAllText(Path.Combine(Interface.Oxide.ConfigDirectory, plugin + ".json"))); }
+            catch { value = null; }
+            guideConfigCache[plugin] = value;
+            return value;
         }
         private string GuideAliases(JToken token, string fallback)
         {

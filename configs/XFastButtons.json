@@ -34,53 +34,69 @@
         "AnchorMaxXY": null,
         "OffsetMinXY": null,
         "OffsetMaxXY": null
-      },
-      {
-        "Text": "OUTPOST",
-        "Command": "chat.say \"/outpost\"",
-        "Color": "0.29 0 0.51 0.7",
-        "Font": "robotocondensed-regular.ttf",
-        "Individual": false,
-        "Parent": null,
-        "Image": null,
-        "AnchorMinXY": null,
-        "AnchorMaxXY": null,
-        "OffsetMinXY": null,
-        "OffsetMaxXY": null
-      },
-      {
-        "Text": "BANDIT",
-        "Command": "chat.say /bandit",
-        "Color": "0.29 0 0.51 0.7",
-        "Font": "robotocondensed-regular.ttf",
-        "Individual": false,
-        "Parent": null,
-        "Image": null,
-        "AnchorMinXY": null,
-        "AnchorMaxXY": null,
-        "OffsetMinXY": null,
-        "OffsetMaxXY": null
-      },
-      {
-        "Text": "APT",
-        "Command": "chat.say /apartments",
-        "Color": "0.29 0 0.51 0.7",
-        "Font": "robotocondensed-regular.ttf",
-        "Individual": false,
-        "Parent": null,
-        "Image": null,
-        "AnchorMinXY": null,
-        "AnchorMaxXY": null,
-        "OffsetMinXY": null,
-        "OffsetMaxXY": null
       }
     ],
     "List of server buttons by permissions - [ You can only configure parameters - Text, Command, Color, Font ]": {
-      "xfastbuttons.vip1": []
+      "xfastbuttons.unlocked": [
+        {
+          "Text": "OUTPOST",
+          "Command": "chat.say \"/outpost\"",
+          "Color": "0.29 0 0.51 0.7",
+          "Font": "robotocondensed-regular.ttf",
+          "Individual": false,
+          "Parent": null,
+          "Image": null,
+          "AnchorMinXY": null,
+          "AnchorMaxXY": null,
+          "OffsetMinXY": null,
+          "OffsetMaxXY": null
+        },
+        {
+          "Text": "BANDIT",
+          "Command": "chat.say /bandit",
+          "Color": "0.29 0 0.51 0.7",
+          "Font": "robotocondensed-regular.ttf",
+          "Individual": false,
+          "Parent": null,
+          "Image": null,
+          "AnchorMinXY": null,
+          "AnchorMaxXY": null,
+          "OffsetMinXY": null,
+          "OffsetMaxXY": null
+        },
+        {
+          "Text": "APT",
+          "Command": "chat.say /apartments",
+          "Color": "0.29 0 0.51 0.7",
+          "Font": "robotocondensed-regular.ttf",
+          "Individual": false,
+          "Parent": null,
+          "Image": null,
+          "AnchorMinXY": null,
+          "AnchorMaxXY": null,
+          "OffsetMinXY": null,
+          "OffsetMaxXY": null
+        }
+      ],
+      "xfastbuttons.admin": [
+        {
+          "Text": "Admin",
+          "Command": "chat.say /padmin",
+          "Color": "0.29 0 0.51 0.7",
+          "Font": "robotocondensed-regular.ttf",
+          "Individual": false,
+          "Parent": null,
+          "Image": null,
+          "AnchorMinXY": null,
+          "AnchorMaxXY": null,
+          "OffsetMinXY": null,
+          "OffsetMaxXY": null
+        }
+      ]
     },
     "List of individual server buttons - [ You can configure all parameters ]": [],
     "List of individual server buttons by permissions - [ You can configure all parameters ]": {
-      "xfastbuttons.custom": []
+      "xfastbuttons.bvip1": []
     }
   },
   "GUI setting": {
@@ -153,12 +169,7 @@
       "FB_IMAGE_57": "https://i.ibb.co/5T8Lgv1/57.png",
       "FB_IMAGE_58": "https://i.ibb.co/ss40N2J/58.png",
       "FB_IMAGE_59": "https://i.ibb.co/gFnGRbQ/59.png",
-      "FB_IMAGE_60": "https://i.ibb.co/qgTDGKj/60.png",
-      "CASES": "https://i.ibb.co/cKs65BRn/case2.png",
-      "LOCK": "https://i.ibb.co/qFVZt3bD/lock2.png",
-      "QUARRY": "https://i.ibb.co/JWCSKgSX/quarry2.png",
-      "SPRAY": "https://i.ibb.co/Pz5KQCKQ/spray2.png",
-      "CART": "https://i.ibb.co/6JyyFcwd/cart.png"
+      "FB_IMAGE_60": "https://i.ibb.co/qgTDGKj/60.png"
     },
     "List of button colors": [
       "0.98 0.5 0.45 0.7",
