@@ -1,5 +1,5 @@
 {
-  "Config version": "1.0.0",
+  "Config version": "1.0.1",
   "Require use permission": false,
   "Hide while dead": true,
   "Hide while wounded": true,
@@ -7,10 +7,10 @@
   "Layer": "Overlay",
   "Anchor": "0.5 0",
   "Offset X": -10.0,
-  "Y": 2.0,
-  "Button width": 60.0,
-  "Button height": 14.0625,
-  "Gap": 2.0,
+  "Y": 0.0,
+  "Button width": 84.0,
+  "Button height": 19.6875,
+  "Gap": 3.0,
   "Button gate (any or all)": "any",
   "Buttons": [
     {
