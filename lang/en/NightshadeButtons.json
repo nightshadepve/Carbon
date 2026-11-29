@@ -1,0 +1,7 @@
+{
+  "Prefix": "<color=#b084ff>[Nightshade]</color> ",
+  "NoPermission": "You do not have permission to do that.",
+  "Reloading": "Reloading button images.",
+  "Reloaded": "Button images reloaded. {0} ready, {1} missing.",
+  "ImageLibrary": "ImageLibrary is not loaded. Buttons stay hidden until it is."
+}

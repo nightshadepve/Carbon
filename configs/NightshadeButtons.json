@@ -1,0 +1,65 @@
+{
+  "Config version": "1.0.0",
+  "Require use permission": false,
+  "Hide while dead": true,
+  "Hide while wounded": true,
+  "Hide while sleeping": true,
+  "Layer": "Overlay",
+  "Anchor": "0.5 0",
+  "Offset X": -10.0,
+  "Y": 2.0,
+  "Button width": 60.0,
+  "Button height": 14.0625,
+  "Gap": 2.0,
+  "Button gate (any or all)": "any",
+  "Buttons": [
+    {
+      "Image": "btn_info.png",
+      "Command": "chat.say /info",
+      "Permission": "",
+      "Group": "",
+      "Order": 0,
+      "Enabled": true
+    },
+    {
+      "Image": "btn_outpost.png",
+      "Command": "chat.say /outpost",
+      "Permission": "nightshadeshop.wipelock",
+      "Group": "",
+      "Order": 1,
+      "Enabled": true
+    },
+    {
+      "Image": "btn_shop.png",
+      "Command": "chat.say /shop",
+      "Permission": "",
+      "Group": "",
+      "Order": 2,
+      "Enabled": true
+    },
+    {
+      "Image": "btn_bandit.png",
+      "Command": "chat.say /bandit",
+      "Permission": "nightshadeshop.wipelock",
+      "Group": "",
+      "Order": 3,
+      "Enabled": true
+    },
+    {
+      "Image": "btn_admin.png",
+      "Command": "chat.say /padmin",
+      "Permission": "nightshadebuttons.admin",
+      "Group": "",
+      "Order": 4,
+      "Enabled": true
+    },
+    {
+      "Image": "btn_events.png",
+      "Command": "chat.say /nsevents",
+      "Permission": "nightshadebuttons.admin",
+      "Group": "",
+      "Order": 5,
+      "Enabled": true
+    }
+  ]
+}
