@@ -1,0 +1,4 @@
+[2026-11-22 01:29:37] fullwipedhard27 N/A (0) @ approx. G26 (-1,324.91 -1,787.44) Maintained
+[2026-11-22 01:29:37] fullwipednight4 N/A (0) @ approx. AA9 (1,737.61 874.67) Maintained
+[2026-11-22 01:29:37] fullwipedexp4 N/A (0) @ approx. S12 (475.25 387.36) Maintained
+[2026-11-22 10:00:22] Boom-Nightmare-Darkscope N/A (0) @ approx. G27 (-1,340.16 -1,813.00) Maintained
