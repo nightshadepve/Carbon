@@ -13,13 +13,13 @@ using UnityEngine.UI;
 
 namespace Oxide.Plugins
 {
-    [Info("NightshadeShop", "Nightshade", "1.9.0")]
+    [Info("NightshadeShop", "Nightshade", "1.9.1")]
     [Description("Seasonal-themed Server Rewards shop with in-game item management, an Admin Shop resource exchange, claimable kits, and an RP coin bank")]
     public class NightshadeShop : RustPlugin
     {
         #region Fields
 
-        private const string PluginVersion = "1.9.0";
+        private const string PluginVersion = "1.9.1";
 
         [PluginReference] private Plugin ServerRewards, RaidableBases, DungeonEvents, ImageLibrary;
 
@@ -74,6 +74,8 @@ namespace Oxide.Plugins
         private readonly HashSet<string> localPngQueued = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> localPngWarned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> remoteIconWarned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> iconPixelW = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> iconPixelH = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private bool imageLibraryWarned;
         private int iconLibTries;
         private bool iconLibWaiting;
@@ -667,6 +669,11 @@ namespace Oxide.Plugins
             // dog-tag kits still gains the colored ID tag kits on the next load.
             [JsonProperty("Colored Id Tag Placeholders Added")]
             public bool ColoredIdTagPlaceholdersAdded;
+
+            // Set once the six tag kits receive Required Item when that field was still empty.
+            // Clearing Required Item later stays cleared.
+            [JsonProperty("Tag Requirements Added")]
+            public bool TagRequirementsAdded;
         }
 
         private class KitDef
@@ -690,7 +697,27 @@ namespace Oxide.Plugins
             [JsonProperty("Wipe Day")]
             public bool WipeDay;
 
+            // Optional cost taken from main, belt, and wear. Empty shortname means no cost.
+            // Skin 0 matches any skin. Amounts below 1 are treated as 1 when a shortname is set.
+            [JsonProperty("Required Item")]
+            public string RequiredItem = "";
+
+            [JsonProperty("Required Item Skin")]
+            public ulong RequiredItemSkin;
+
+            [JsonProperty("Required Item Amount")]
+            public int RequiredItemAmount = 1;
+
+            [JsonProperty("Consume Required Item")]
+            public bool ConsumeRequiredItem = true;
+
             public List<KitStack> Items = new List<KitStack>();
+        }
+
+        private struct KitCostTake
+        {
+            public Item Item;
+            public int Amount;
         }
 
         private class KitStack
@@ -844,11 +871,13 @@ namespace Oxide.Plugins
             if (ApplyStoredKitDefaults()) changed = true;
             if (EnsurePlaceholderKits()) changed = true;
             if (EnsureColoredIdTagKits()) changed = true;
+            if (ApplyTagRequirements()) changed = true;
             foreach (var kit in kitFile.Kits)
             {
                 if (kit == null) continue;
                 if (kit.Items == null) kit.Items = new List<KitStack>();
                 if (kit.Permission == null) kit.Permission = "";
+                if (kit.RequiredItem == null) { kit.RequiredItem = ""; changed = true; }
                 kit.Icon = LocalIconName(kit.Icon, ref changed);
                 RegisterPerm(kit.Permission);
             }
@@ -910,6 +939,7 @@ namespace Oxide.Plugins
                 ["BankBusy"] = "Wait for the bank action to finish.",
                 ["BankRange"] = "That amount has to stay between {0} and {1}.",
                 ["BankOverflow"] = "That many coins would not fit in an RP balance.",
+                ["KitRequiresItem"] = "You need {0} {1} to claim this kit.",
                 ["Help"] = "Shop admin commands:\n/{0} theme <name|auto>\n/{0} themes\n/{0} addcat <name> [iconShortname]\n/{0} delcat <name|index>\n/{0} add <category|index> <price> [amount] (uses held item)\n/{0} remove <itemId>\n/{0} trade <inShortname> <inAmount> <outShortname> <outAmount>\n/{0} deltrade <tradeId>\nUse 'rp' as a shortname for Server Rewards points."
             }, this);
         }
@@ -4057,7 +4087,55 @@ namespace Oxide.Plugins
                 deny = "No uses left this wipe.";
                 return false;
             }
-            if (!TryGiveKit(p, kit))
+            if (p.inventory == null)
+            {
+                deny = "Your inventory is full. Make space and try again. The cooldown was not used.";
+                return false;
+            }
+            if (KitHasCost(kit))
+            {
+                string costDeny = KitCostDeny(p, kit);
+                if (!PlayerHasKitCost(p, kit))
+                {
+                    deny = costDeny;
+                    return false;
+                }
+                if (kit.ConsumeRequiredItem)
+                {
+                    var plan = new List<KitCostTake>();
+                    if (!PlanKitCost(p, kit, plan))
+                    {
+                        deny = costDeny;
+                        return false;
+                    }
+                    if (!KitHasRoom(p, kit, plan))
+                    {
+                        deny = "Your inventory is full. Make space and try again. The cooldown was not used.";
+                        return false;
+                    }
+                    var held = new List<Item>();
+                    if (!TryTakeKitCost(p, kit, held))
+                    {
+                        RefundItems(p, held);
+                        deny = costDeny;
+                        return false;
+                    }
+                    if (!GiveKitItemsAtomic(p, kit))
+                    {
+                        RefundItems(p, held);
+                        deny = "Your inventory is full. Make space and try again. The cooldown was not used.";
+                        return false;
+                    }
+                    for (int i = 0; i < held.Count; i++)
+                        if (held[i] != null) held[i].Remove(0f);
+                }
+                else if (!TryGiveKit(p, kit))
+                {
+                    deny = "Your inventory is full. Make space and try again. The cooldown was not used.";
+                    return false;
+                }
+            }
+            else if (!TryGiveKit(p, kit))
             {
                 deny = "Your inventory is full. Make space and try again. The cooldown was not used.";
                 return false;
@@ -4072,7 +4150,29 @@ namespace Oxide.Plugins
 
         private bool TryGiveKit(BasePlayer p, KitDef kit)
         {
+            if (p?.inventory == null || !KitHasRoom(p, kit, null)) return false;
             var items = kit.Items ?? new List<KitStack>();
+            for (int i = 0; i < items.Count; i++)
+            {
+                var stack = items[i];
+                if (stack == null || stack.Amount < 1) continue;
+                var def = Def(stack.Shortname);
+                if (def == null) continue;
+                var item = ItemManager.Create(def, stack.Amount, stack.Skin);
+                if (item == null) continue;
+                if (!p.inventory.GiveItem(item))
+                    item.Drop(p.GetDropPosition(), p.GetDropVelocity());
+            }
+            return true;
+        }
+
+        // Room is checked against main and belt, the containers GiveItem fills.
+        // pending is the cost that will be removed first. A full stack removed frees a slot.
+        // Wear only matters when the cost itself is worn; freeing a wear slot does not hold kit loot.
+        private bool KitHasRoom(BasePlayer p, KitDef kit, List<KitCostTake> pending)
+        {
+            var items = kit?.Items;
+            if (items == null || p?.inventory == null) return false;
             var main = p.inventory.containerMain;
             var belt = p.inventory.containerBelt;
             int slotsNeeded = 0;
@@ -4089,8 +4189,8 @@ namespace Oxide.Plugins
                 }
                 any = true;
                 int remaining = stack.Amount;
-                remaining -= PartialStackRoom(main, def, stack.Skin);
-                remaining -= PartialStackRoom(belt, def, stack.Skin);
+                remaining -= PartialRoomAfter(main, def, stack.Skin, pending);
+                remaining -= PartialRoomAfter(belt, def, stack.Skin, pending);
                 if (remaining > 0)
                 {
                     int stackSize = Math.Max(1, def.stackable);
@@ -4098,8 +4198,55 @@ namespace Oxide.Plugins
                 }
             }
             if (!any) return false;
-            int freeSlots = CountFreeSlots(main) + CountFreeSlots(belt);
-            if (slotsNeeded > freeSlots) return false;
+            int freeSlots = FreeSlotsAfter(main, pending) + FreeSlotsAfter(belt, pending);
+            return slotsNeeded <= freeSlots;
+        }
+
+        private static int PartialRoomAfter(ItemContainer container, ItemDefinition def, ulong skin, List<KitCostTake> pending)
+        {
+            if (pending == null || pending.Count == 0) return PartialStackRoom(container, def, skin);
+            if (container?.itemList == null) return 0;
+            int room = 0;
+            for (int i = 0; i < container.itemList.Count; i++)
+            {
+                var slot = container.itemList[i];
+                if (slot == null || slot.info != def || slot.skin != skin) continue;
+                int left = slot.amount - PendingTake(pending, slot);
+                if (left <= 0) continue;
+                int max = slot.MaxStackable();
+                if (left < max) room += max - left;
+            }
+            return room;
+        }
+
+        private static int FreeSlotsAfter(ItemContainer container, List<KitCostTake> pending)
+        {
+            int free = CountFreeSlots(container);
+            if (pending == null || pending.Count == 0 || container?.itemList == null) return free;
+            for (int i = 0; i < container.itemList.Count; i++)
+            {
+                var slot = container.itemList[i];
+                if (slot == null || slot.amount < 1) continue;
+                if (PendingTake(pending, slot) >= slot.amount) free++;
+            }
+            return free;
+        }
+
+        private static int PendingTake(List<KitCostTake> pending, Item item)
+        {
+            if (pending == null || item == null) return 0;
+            for (int i = 0; i < pending.Count; i++)
+                if (pending[i].Item == item) return pending[i].Amount;
+            return 0;
+        }
+
+        // Gives the kit, and puts those items back if any insert fails, so a cost already
+        // removed can be returned. Nothing is dropped on the ground in that failure.
+        private bool GiveKitItemsAtomic(BasePlayer p, KitDef kit)
+        {
+            var items = kit?.Items;
+            if (items == null || p?.inventory == null) return false;
+            var given = new List<Item>();
             for (int i = 0; i < items.Count; i++)
             {
                 var stack = items[i];
@@ -4109,9 +4256,190 @@ namespace Oxide.Plugins
                 var item = ItemManager.Create(def, stack.Amount, stack.Skin);
                 if (item == null) continue;
                 if (!p.inventory.GiveItem(item))
-                    item.Drop(p.GetDropPosition(), p.GetDropVelocity());
+                {
+                    item.Remove(0f);
+                    for (int n = 0; n < given.Count; n++)
+                        if (given[n] != null) given[n].Remove(0f);
+                    return false;
+                }
+                given.Add(item);
+            }
+            return given.Count > 0;
+        }
+
+        private static bool KitHasCost(KitDef kit)
+        {
+            return kit != null && !string.IsNullOrWhiteSpace(kit.RequiredItem);
+        }
+
+        private static int KitCostAmount(KitDef kit)
+        {
+            if (kit == null || kit.RequiredItemAmount < 1) return 1;
+            return kit.RequiredItemAmount;
+        }
+
+        private static string KitCostLabel(KitDef kit)
+        {
+            string name = NameOf((kit == null ? "" : kit.RequiredItem) ?? "");
+            int amount = KitCostAmount(kit);
+            if (amount > 1) return amount.ToString(CultureInfo.InvariantCulture) + " " + name.Trim();
+            return name.Trim();
+        }
+
+        private string KitCostDeny(BasePlayer p, KitDef kit)
+        {
+            string name = NameOf((kit == null || kit.RequiredItem == null ? "" : kit.RequiredItem).Trim());
+            return Msg("KitRequiresItem", p, KitCostAmount(kit).ToString(CultureInfo.InvariantCulture), name);
+        }
+
+        private bool PlayerHasKitCost(BasePlayer p, KitDef kit)
+        {
+            if (!KitHasCost(kit)) return true;
+            var def = Def(kit.RequiredItem.Trim());
+            if (def == null || p?.inventory == null) return false;
+            return CountKitCost(p, def.itemid, kit.RequiredItemSkin) >= KitCostAmount(kit);
+        }
+
+        private static int CountKitCost(BasePlayer p, int itemid, ulong skin)
+        {
+            if (p?.inventory == null) return 0;
+            return CountIn(p.inventory.containerMain, itemid, skin)
+                + CountIn(p.inventory.containerBelt, itemid, skin)
+                + CountIn(p.inventory.containerWear, itemid, skin);
+        }
+
+        private static int CountIn(ItemContainer container, int itemid, ulong skin)
+        {
+            if (container?.itemList == null) return 0;
+            int count = 0;
+            for (int i = 0; i < container.itemList.Count; i++)
+            {
+                var item = container.itemList[i];
+                if (item == null || item.info == null || item.info.itemid != itemid || item.amount < 1) continue;
+                if (skin != 0 && item.skin != skin) continue;
+                count += item.amount;
+            }
+            return count;
+        }
+
+        // Same walk Inventory.Take uses: main, then belt, then wear, each in itemList order.
+        private bool PlanKitCost(BasePlayer p, KitDef kit, List<KitCostTake> plan)
+        {
+            plan.Clear();
+            if (!KitHasCost(kit)) return true;
+            var def = Def(kit.RequiredItem.Trim());
+            if (def == null || p?.inventory == null) return false;
+            int left = KitCostAmount(kit);
+            ulong skin = kit.RequiredItemSkin;
+            ItemContainer[] containers =
+            {
+                p.inventory.containerMain,
+                p.inventory.containerBelt,
+                p.inventory.containerWear
+            };
+            for (int c = 0; c < containers.Length && left > 0; c++)
+            {
+                var container = containers[c];
+                if (container?.itemList == null) continue;
+                for (int i = 0; i < container.itemList.Count && left > 0; i++)
+                {
+                    var item = container.itemList[i];
+                    if (!CostItemMatches(item, def.itemid, skin)) continue;
+                    int take = Math.Min(left, item.amount);
+                    plan.Add(new KitCostTake { Item = item, Amount = take });
+                    left -= take;
+                }
+            }
+            return left <= 0;
+        }
+
+        private static bool CostItemMatches(Item item, int itemid, ulong skin)
+        {
+            if (item == null || item.info == null || item.info.itemid != itemid || item.amount < 1) return false;
+            return skin == 0 || item.skin == skin;
+        }
+
+        // Inventory.Take covers main, belt, and wear, but it does not look at skin.
+        // Skin 0 uses that Take. A specific skin uses ItemContainer.Take only when every
+        // stack of the item in that container already has the skin; mixed stacks are split
+        // by hand so a different skin is not consumed.
+        private bool TryTakeKitCost(BasePlayer p, KitDef kit, List<Item> held)
+        {
+            var def = Def(kit.RequiredItem.Trim());
+            int need = KitCostAmount(kit);
+            if (def == null || need < 1 || p?.inventory == null) return false;
+            ulong skin = kit.RequiredItemSkin;
+            int got = 0;
+            ItemContainer[] containers =
+            {
+                p.inventory.containerMain,
+                p.inventory.containerBelt,
+                p.inventory.containerWear
+            };
+            for (int c = 0; c < containers.Length && got < need; c++)
+            {
+                var container = containers[c];
+                if (container == null) continue;
+                if (skin == 0 || !ContainerHasOtherSkin(container, def.itemid, skin))
+                {
+                    got += container.Take(held, def.itemid, need - got, true, false);
+                    continue;
+                }
+                if (!TakeMatchingSkin(container, def.itemid, skin, need - got, held, ref got))
+                    return false;
+            }
+            return got >= need;
+        }
+
+        private static bool ContainerHasOtherSkin(ItemContainer container, int itemid, ulong skin)
+        {
+            if (container?.itemList == null) return false;
+            for (int i = 0; i < container.itemList.Count; i++)
+            {
+                var item = container.itemList[i];
+                if (item == null || item.info == null || item.info.itemid != itemid || item.amount < 1) continue;
+                if (item.skin != skin) return true;
+            }
+            return false;
+        }
+
+        private static bool TakeMatchingSkin(ItemContainer container, int itemid, ulong skin, int amount, List<Item> held, ref int got)
+        {
+            if (container?.itemList == null || amount < 1) return true;
+            var snapshot = new List<Item>(container.itemList);
+            for (int i = 0; i < snapshot.Count && amount > 0; i++)
+            {
+                var item = snapshot[i];
+                if (!CostItemMatches(item, itemid, skin)) continue;
+                if (item.amount > amount)
+                {
+                    var split = item.SplitItem(amount);
+                    if (split == null) return false;
+                    held.Add(split);
+                    got += amount;
+                    amount = 0;
+                    break;
+                }
+                int have = item.amount;
+                item.RemoveFromContainer(null);
+                held.Add(item);
+                got += have;
+                amount -= have;
             }
             return true;
+        }
+
+        private void RefundItems(BasePlayer p, List<Item> held)
+        {
+            if (held == null || p?.inventory == null) return;
+            for (int i = 0; i < held.Count; i++)
+            {
+                var item = held[i];
+                if (item == null) continue;
+                if (!p.inventory.GiveItem(item))
+                    item.Drop(p.GetDropPosition(), p.GetDropVelocity());
+            }
+            held.Clear();
         }
 
         private static int CountFreeSlots(ItemContainer container)
@@ -4173,6 +4501,42 @@ namespace Oxide.Plugins
                     if (flag.Length == 0) kit.WipeDay = !kit.WipeDay;
                     else if (flag == "1" || flag.Equals("yes", StringComparison.OrdinalIgnoreCase) || flag.Equals("true", StringComparison.OrdinalIgnoreCase)) kit.WipeDay = true;
                     else if (flag == "0" || flag.Equals("no", StringComparison.OrdinalIgnoreCase) || flag.Equals("false", StringComparison.OrdinalIgnoreCase)) kit.WipeDay = false;
+                    else return false;
+                    return true;
+                }
+                case "require":
+                {
+                    string shortname = (value ?? "").Trim();
+                    if (shortname.Length == 0)
+                    {
+                        kit.RequiredItem = "";
+                        return true;
+                    }
+                    if (Def(shortname) == null) return false;
+                    kit.RequiredItem = shortname;
+                    if (kit.RequiredItemAmount < 1) kit.RequiredItemAmount = 1;
+                    return true;
+                }
+                case "requireamt":
+                {
+                    int amount;
+                    if (!int.TryParse((value ?? "").Trim(), out amount) || amount < 1) return false;
+                    kit.RequiredItemAmount = amount;
+                    return true;
+                }
+                case "requireskin":
+                {
+                    ulong skin;
+                    if (!ulong.TryParse((value ?? "").Trim(), out skin)) return false;
+                    kit.RequiredItemSkin = skin;
+                    return true;
+                }
+                case "requireuse":
+                {
+                    string flag = (value ?? "").Trim();
+                    if (flag.Length == 0) kit.ConsumeRequiredItem = !kit.ConsumeRequiredItem;
+                    else if (flag == "1" || flag.Equals("yes", StringComparison.OrdinalIgnoreCase) || flag.Equals("true", StringComparison.OrdinalIgnoreCase)) kit.ConsumeRequiredItem = true;
+                    else if (flag == "0" || flag.Equals("no", StringComparison.OrdinalIgnoreCase) || flag.Equals("false", StringComparison.OrdinalIgnoreCase)) kit.ConsumeRequiredItem = false;
                     else return false;
                     return true;
                 }
@@ -4330,8 +4694,8 @@ namespace Oxide.Plugins
             return id.Contains("daily") || name.Contains("daily");
         }
 
-        // Daily and 4-day of one permission stay a pair so they land on the same row.
-        // Other kits, including wipe-day and dog-tag placeholders, follow in the same grid.
+        // Daily and 4-day of one permission stay a pair so they land beside each other.
+        // VIP and VIPx are drawn as cards. Wipe-day and every other kit are drawn as rows.
         private static List<KitDef> OrderKits(List<KitDef> visible)
         {
             var pool = new List<KitDef>();
@@ -4456,7 +4820,43 @@ namespace Oxide.Plugins
                 banner = "NO USES LEFT THIS WIPE";
                 return false;
             }
+            if (KitHasCost(kit) && !PlayerHasKitCost(p, kit))
+            {
+                string itemName = NameOf((kit.RequiredItem ?? "").Trim());
+                int amount = KitCostAmount(kit);
+                status = amount > 1
+                    ? "Need " + amount.ToString(CultureInfo.InvariantCulture) + " " + itemName
+                    : "Need " + itemName;
+                button = "NEED ITEM";
+                banner = "REQUIRES " + itemName.ToUpperInvariant();
+                return false;
+            }
             return true;
+        }
+
+        private static bool IsRankCard(KitDef kit)
+        {
+            if (kit == null || kit.WipeDay) return false;
+            string perm = (kit.Permission ?? "").Trim();
+            return IsVipPerkPerm(perm) || IsVipXPerm(perm);
+        }
+
+        private static string RankStripTitle(List<KitDef> cards)
+        {
+            bool vip = false;
+            bool vipx = false;
+            if (cards != null)
+            {
+                for (int i = 0; i < cards.Count; i++)
+                {
+                    string perm = (cards[i] == null ? "" : cards[i].Permission ?? "").Trim();
+                    if (IsVipPerkPerm(perm)) vip = true;
+                    else if (IsVipXPerm(perm)) vipx = true;
+                }
+            }
+            if (vip && vipx) return "VIP / VIPx";
+            if (vipx) return "VIPx";
+            return "VIP";
         }
 
         private void BuildKits(CuiElementContainer c, BasePlayer p, UiState s, ThemeColors tc)
@@ -4469,68 +4869,217 @@ namespace Oxide.Plugins
                 Btn(c, panel, UiCmd + " kitnew", tc.Accent, R(900, 414, 1052, 444), "+ NEW KIT", 13, tc.AccentText);
 
             var list = OrderKits(KitsFor(p, adminMode));
+            var cards = new List<KitDef>();
+            var lines = new List<KitDef>();
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (IsRankCard(list[i])) cards.Add(list[i]);
+                else lines.Add(list[i]);
+            }
+
             const int viewTop = 406;
             const int viewBottom = 8;
             int viewH = viewTop - viewBottom;
-            const int gap = 12;
-            const int inner = 1036;
-            int cardW = (inner - gap) / 2;
-            int cardH = viewH;
-            int count = list.Count;
-            int rows = Math.Max(1, (count + 1) / 2);
-            int contentH = count == 0 ? viewH : rows * cardH + Math.Max(0, rows - 1) * gap;
+            const int inner = 1032;
+            const int sectionH = 20;
+            const int sectionGap = 8;
+            const int cardW = 168;
+            const int cardH = 156;
+            const int cardGap = 8;
+            const int cardsPerRow = 5;
+            const int rowH = 74;
+            const int rowGap = 6;
+
+            int cardRows = cards.Count == 0 ? 0 : (cards.Count + cardsPerRow - 1) / cardsPerRow;
+            int contentH = 0;
+            if (cards.Count > 0)
+            {
+                contentH += sectionH;
+                contentH += cardRows * cardH + Math.Max(0, cardRows - 1) * cardGap;
+                contentH += sectionGap;
+            }
+            if (lines.Count > 0)
+            {
+                if (cards.Count > 0) contentH += sectionH;
+                contentH += lines.Count * rowH + Math.Max(0, lines.Count - 1) * rowGap;
+            }
+            if (cards.Count == 0 && lines.Count == 0) contentH = viewH;
+
             string area = Scroll(c, panel, R(8, viewBottom, 1060, viewTop), viewH, contentH, tc);
-            if (count == 0)
+            if (cards.Count == 0 && lines.Count == 0)
             {
                 Label(c, area, KitsEmptyText(p, adminMode), 16, tc.SubText, TextAnchor.MiddleCenter, TL(0, 160, inner, 40));
                 return;
             }
-            for (int i = 0; i < count; i++)
+
+            int cursor = 0;
+            if (cards.Count > 0)
             {
-                int col = i % 2;
-                int row = i / 2;
-                DrawKitCard(c, area, p, tc, list[i], col * (cardW + gap), row * (cardH + gap), cardW, cardH, adminMode);
+                Label(c, area, RankStripTitle(cards), 12, tc.SubText, TextAnchor.MiddleLeft, TL(4, cursor, 420, sectionH));
+                cursor += sectionH;
+                for (int i = 0; i < cards.Count; i++)
+                {
+                    int col = i % cardsPerRow;
+                    int row = i / cardsPerRow;
+                    DrawKitCard(c, area, p, tc, cards[i], col * (cardW + cardGap), cursor + row * (cardH + cardGap), cardW, cardH, adminMode);
+                }
+                cursor += cardRows * cardH + Math.Max(0, cardRows - 1) * cardGap + sectionGap;
+            }
+            if (lines.Count > 0)
+            {
+                if (cards.Count > 0)
+                {
+                    Label(c, area, "KITS", 12, tc.SubText, TextAnchor.MiddleLeft, TL(4, cursor, 420, sectionH));
+                    cursor += sectionH;
+                }
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    DrawKitRow(c, area, p, tc, lines[i], cursor, inner, adminMode);
+                    cursor += rowH;
+                    if (i + 1 < lines.Count) cursor += rowGap;
+                }
             }
         }
 
         private void DrawKitCard(CuiElementContainer c, string parent, BasePlayer p, ThemeColors tc, KitDef kit, int x, int y, int cardW, int cardH, bool adminMode)
         {
             string card = Box(c, parent, tc.Card, TL(x, y, cardW, cardH));
-            int buttonBottom = adminMode ? 48 : 18;
-            int buttonTop = buttonBottom + 40;
-            int statusBottom = buttonTop + 8;
-            int statusTop = statusBottom + 20;
-            int refreshBottom = statusTop + 2;
-            int refreshTop = refreshBottom + 20;
-            int nameBottom = refreshTop + 4;
-            int nameTop = nameBottom + 26;
-            int artBottom = nameTop + 12;
-            int room = cardH - 14 - artBottom;
-            if (room < 72) room = 72;
-            int art = Math.Min(230, Math.Min(cardW - 64, room));
-            int artLeft = (cardW - art) / 2;
-            string iconBg = Box(c, card, tc.Panel, R(artLeft - 4, artBottom - 4, artLeft + art + 4, artBottom + art + 4));
+            const int pad = 8;
+            int buttonBottom = 6;
+            int buttonTop = 32;
+            int statusBottom = buttonTop + 4;
+            int statusTop = statusBottom + 16;
+            int nameBottom = statusTop + 2;
+            int nameTop = nameBottom + 18;
+            int artBottom = nameTop + 6;
+            int artTop = cardH - pad;
+            if (artTop < artBottom + 8) artTop = artBottom + 8;
+            int artW = Math.Max(8, cardW - pad * 2);
+            int artH = artTop - artBottom;
+
             string icon = string.IsNullOrWhiteSpace(kit.Icon) ? FirstKitIcon(kit) : kit.Icon;
-            ListIcon(c, iconBg, icon, Def(FirstKitIcon(kit)), 0, R(4, 4, art + 4, art + 4));
+            string well = Box(c, card, tc.Panel, R(pad, artBottom, pad + artW, artBottom + artH));
+            DrawFittedIcon(c, well, icon, Def(FirstKitIcon(kit)), 0, 0, artW, artH);
 
             string name = string.IsNullOrWhiteSpace(kit.Name) ? "KIT" : kit.Name.ToUpperInvariant();
-            Label(c, card, name, 16, tc.Text, TextAnchor.MiddleCenter, R(12, nameBottom, cardW - 12, nameTop));
-            Label(c, card, RefreshText(kit), 13, tc.SubText, TextAnchor.MiddleCenter, R(12, refreshBottom, cardW - 12, refreshTop), false);
+            Label(c, card, name, 12, tc.Text, TextAnchor.MiddleCenter, R(6, nameBottom, cardW - 6, nameTop));
 
             string status, button, banner;
             bool ready = KitReady(p, kit, out status, out button, out banner);
-            Label(c, card, status, 14, ready ? KitReadyColor : KitWaitColor, TextAnchor.MiddleCenter, R(12, statusBottom, cardW - 12, statusTop));
+            string line = ready ? RefreshText(kit) : status;
+            Label(c, card, line, 10, ready ? tc.SubText : KitWaitColor, TextAnchor.MiddleCenter, R(4, statusBottom, cardW - 4, statusTop), false);
 
-            int bw = Math.Min(240, cardW - 48);
-            int bx = (cardW - bw) / 2;
-            int claimSize = button.Length > 12 ? 12 : 16;
-            Btn(c, card, UiCmd + " kitopen " + kit.Id, ready ? tc.Accent : tc.Button, R(bx, buttonBottom, bx + bw, buttonTop), button, claimSize, ready ? tc.AccentText : tc.SubText);
+            int claimSize = button.Length > 14 ? 9 : 11;
+            if (!adminMode)
+            {
+                Btn(c, card, UiCmd + " kitopen " + kit.Id, ready ? tc.Accent : tc.Button, R(pad, buttonBottom, cardW - pad, buttonTop), button, claimSize, ready ? tc.AccentText : tc.SubText);
+                return;
+            }
+            const int small = 32;
+            Btn(c, card, UiCmd + " kitedit " + kit.Id, tc.Button, R(pad, buttonBottom, pad + small, buttonTop), "EDIT", 9, tc.ButtonText);
+            Btn(c, card, UiCmd + " kitdel " + kit.Id, tc.Danger, R(pad + small + 4, buttonBottom, pad + small * 2 + 4, buttonTop), "DEL", 9, tc.DangerText);
+            Btn(c, card, UiCmd + " kitopen " + kit.Id, ready ? tc.Accent : tc.Button, R(pad + small * 2 + 8, buttonBottom, cardW - pad, buttonTop), button, claimSize, ready ? tc.AccentText : tc.SubText);
+        }
+
+        private void DrawFittedIcon(CuiElementContainer c, string parent, string icon, ItemDefinition fallback, int x, int y, int boxW, int boxH)
+        {
+            if (boxW < 1 || boxH < 1) return;
+            int iw = 1;
+            int ih = 1;
+            int pw;
+            int ph;
+            if (TryIconPixels(icon, out pw, out ph))
+            {
+                iw = pw;
+                ih = ph;
+            }
+            int dw;
+            int dh;
+            if ((long)iw * boxH >= (long)ih * boxW)
+            {
+                dw = boxW;
+                dh = (int)Math.Max(1L, (long)boxW * ih / iw);
+            }
+            else
+            {
+                dh = boxH;
+                dw = (int)Math.Max(1L, (long)boxH * iw / ih);
+            }
+            if (dw > boxW) dw = boxW;
+            if (dh > boxH) dh = boxH;
+            int ox = x + (boxW - dw) / 2;
+            int oy = y + (boxH - dh) / 2;
+            ListIcon(c, parent, icon, fallback, 0, R(ox, oy, ox + dw, oy + dh));
+        }
+
+        private void DrawKitRow(CuiElementContainer c, string parent, BasePlayer p, ThemeColors tc, KitDef kit, int y, int width, bool adminMode)
+        {
+            const int rowH = 74;
+            string row = Box(c, parent, tc.Card, TL(0, y, width, rowH));
+            string name = string.IsNullOrWhiteSpace(kit.Name) ? "Kit" : kit.Name;
+            string status, button, banner;
+            bool ready = KitReady(p, kit, out status, out button, out banner);
+            bool cost = KitHasCost(kit);
+            const int textRight = 268;
+
+            int nameBottom = cost ? 40 : 28;
+            Label(c, row, name, 14, tc.Text, TextAnchor.MiddleLeft, R(10, nameBottom, textRight, rowH - 6), false);
+            Label(c, row, ready ? RefreshText(kit) : status, 11, ready ? KitReadyColor : KitWaitColor, TextAnchor.MiddleLeft, R(10, cost ? 22 : 8, textRight, nameBottom), false);
+            if (cost)
+            {
+                var reqDef = Def((kit.RequiredItem ?? "").Trim());
+                if (reqDef != null) Icon(c, row, reqDef, kit.RequiredItemSkin, R(10, 4, 28, 22));
+                else Label(c, row, "?", 11, tc.Danger, TextAnchor.MiddleCenter, R(10, 4, 28, 22));
+                Label(c, row, "Requires: " + KitCostLabel(kit), 11, tc.SubText, TextAnchor.MiddleLeft, R(32, 2, textRight, 22), false);
+            }
+
+            const int buttonW = 124;
+            const int editW = 52;
+            const int delW = 44;
+            const int gap = 4;
+            int rightBlock = buttonW + (adminMode ? editW + delW + gap * 2 : 0);
+            int right = width - 8 - rightBlock;
+            int midX = textRight + 6;
+            int midW = right - midX - 6;
+            if (midW < 36) midW = 36;
+            var shown = ListedStacks(kit);
+            if (shown.Count == 0)
+                Label(c, row, "Empty", 11, tc.SubText, TextAnchor.MiddleLeft, R(midX, 8, midX + midW, rowH - 8), false);
+            else
+                DrawKitRowContents(c, row, tc, shown, midX, 6, midW, rowH - 12);
+
+            int by = 18;
+            int bt = 56;
+            int bx = right;
             if (adminMode)
             {
-                int half = (bw - 8) / 2;
-                Btn(c, card, UiCmd + " kitedit " + kit.Id, tc.Button, R(bx, 10, bx + half, 40), "EDIT", 12, tc.ButtonText);
-                Btn(c, card, UiCmd + " kitdel " + kit.Id, tc.Danger, R(bx + half + 8, 10, bx + bw, 40), "DEL", 12, tc.DangerText);
+                Btn(c, row, UiCmd + " kitedit " + kit.Id, tc.Button, R(bx, by, bx + editW, bt), "EDIT", 11, tc.ButtonText);
+                bx += editW + gap;
+                Btn(c, row, UiCmd + " kitdel " + kit.Id, tc.Danger, R(bx, by, bx + delW, bt), "DEL", 11, tc.DangerText);
+                bx += delW + gap;
             }
+            int claimSize = button.Length > 14 ? 9 : 12;
+            Btn(c, row, UiCmd + " kitopen " + kit.Id, ready ? tc.Accent : tc.Button, R(bx, by, bx + buttonW, bt), button, claimSize, ready ? tc.AccentText : tc.SubText);
+        }
+
+        private void DrawKitRowContents(CuiElementContainer c, string parent, ThemeColors tc, List<KitStack> items, int x, int y, int width, int height)
+        {
+            const int cell = 36;
+            const int gap = 4;
+            int stride = cell + gap;
+            int count = items == null ? 0 : items.Count;
+            int contentW = Math.Max(stride, count * stride);
+            int cy = y + Math.Max(0, (height - cell) / 2);
+            if (contentW <= width)
+            {
+                for (int i = 0; i < count; i++)
+                    DrawKitStack(c, parent, tc, items[i], x + i * stride, cy, cell);
+                return;
+            }
+            string strip = HScroll(c, parent, R(x, y, x + width, y + height), contentW, height, tc);
+            int sy = Math.Max(0, (height - cell) / 2);
+            for (int i = 0; i < count; i++)
+                DrawKitStack(c, strip, tc, items[i], i * stride, sy, cell);
         }
 
         private static List<KitStack> ListedStacks(KitDef kit)
@@ -4586,6 +5135,7 @@ namespace Oxide.Plugins
 
             int subBottom = H - 78;
             string countText = (n == 1 ? "1 item" : n.ToString(CultureInfo.InvariantCulture) + " items") + "  -  " + RefreshText(kit);
+            if (KitHasCost(kit)) countText += "  -  Requires " + KitCostLabel(kit);
             Label(c, box, countText, 13, tc.SubText, TextAnchor.MiddleLeft, R(14, subBottom, W - 150, subBottom + 26), false);
             if (ready)
                 Label(c, box, "Ready", 13, KitReadyColor, TextAnchor.MiddleRight, R(W - 140, subBottom, W - 14, subBottom + 26));
@@ -4722,9 +5272,15 @@ namespace Oxide.Plugins
             var kit = FindKit(s.EditKitId);
             if (kit == null) { s.EditKitId = null; return; }
             if (kit.Items == null) kit.Items = new List<KitStack>();
-            string box = ModalBox(c, tc, 980, 580, "EDIT KIT  " + kit.Name);
+            string box = ModalBox(c, tc, 980, 616, "EDIT KIT  " + kit.Name);
             string cmd = UiCmd + " kitset " + kit.Id;
 
+            Field(c, box, tc, 528, "REQUIRES", kit.RequiredItem ?? "", cmd + " require", 0, 64);
+            Label(c, box, "AMT", 10, tc.SubText, TextAnchor.MiddleLeft, R(468, 528, 498, 558));
+            Input(c, box, KitCostAmount(kit).ToString(CultureInfo.InvariantCulture), cmd + " requireamt", tc.Card, tc.Text, R(498, 528, 560, 558), 12, 6);
+            Label(c, box, "SKIN", 10, tc.SubText, TextAnchor.MiddleLeft, R(568, 528, 604, 558));
+            Input(c, box, kit.RequiredItemSkin.ToString(CultureInfo.InvariantCulture), cmd + " requireskin", tc.Card, tc.Text, R(604, 528, 748, 558), 12, 24);
+            Btn(c, box, cmd + " requireuse", kit.ConsumeRequiredItem ? tc.Accent : tc.Button, R(756, 528, 960, 558), kit.ConsumeRequiredItem ? "USE ON CLAIM" : "KEEP ON CLAIM", 11, kit.ConsumeRequiredItem ? tc.AccentText : tc.ButtonText);
             Field(c, box, tc, 490, "NAME", kit.Name, cmd + " name", 0, 64);
             Field(c, box, tc, 450, "ICON", kit.Icon, cmd + " icon", 0, 256);
             Btn(c, box, UiCmd + " kiticonheld " + kit.Id, tc.Button, R(468, 450, 560, 480), "HELD ICON", 11, tc.ButtonText);
@@ -4833,6 +5389,46 @@ namespace Oxide.Plugins
         }
 
         private static bool IsLocalPng(string icon) => LocalPngName(icon) != null;
+
+        // PNG pixel size from the file header, so card art can keep its aspect inside the well.
+        private bool TryIconPixels(string icon, out int width, out int height)
+        {
+            width = 0;
+            height = 0;
+            string name = LocalPngName(icon);
+            if (name == null) return false;
+            int cachedW;
+            if (iconPixelW.TryGetValue(name, out cachedW))
+            {
+                width = cachedW;
+                iconPixelH.TryGetValue(name, out height);
+                return width > 0 && height > 0;
+            }
+            try
+            {
+                string path = Path.Combine(IconsDirectory(), name);
+                if (File.Exists(path))
+                {
+                    using (var stream = File.OpenRead(path))
+                    {
+                        byte[] head = new byte[24];
+                        if (stream.Read(head, 0, 24) == 24 && ShopIsPng(head))
+                        {
+                            width = (head[16] << 24) | (head[17] << 16) | (head[18] << 8) | head[19];
+                            height = (head[20] << 24) | (head[21] << 16) | (head[22] << 8) | head[23];
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                width = 0;
+                height = 0;
+            }
+            iconPixelW[name] = width;
+            iconPixelH[name] = height;
+            return width > 0 && height > 0;
+        }
 
         // ImageLibrary stores the png bytes and GetImage returns the id drawn by CuiRawImageComponent.Png.
         private string LocalPngId(string icon)
@@ -5010,11 +5606,11 @@ namespace Oxide.Plugins
             AddKitIfMissing("wipe-day", "PLACEHOLDER Wipe Day Kit", "box.wooden", "", 0, 1, true,
                 new[] { StackItem("wood", 100, 0), StackItem("stones", 100, 0), StackItem("cloth", 50, 0) });
             AddKitIfMissing("tag-bluedogtags", "PLACEHOLDER Blue Dog Tags", "bluedogtags", "", 86400, 0, false,
-                new[] { StackItem("bluedogtags", 1, 0), StackItem("wood", 50, 0) });
+                new[] { StackItem("bluedogtags", 1, 0), StackItem("wood", 50, 0) }, "bluedogtags");
             AddKitIfMissing("tag-reddogtags", "PLACEHOLDER Red Dog Tags", "reddogtags", "", 86400, 0, false,
-                new[] { StackItem("reddogtags", 1, 0), StackItem("wood", 50, 0) });
+                new[] { StackItem("reddogtags", 1, 0), StackItem("wood", 50, 0) }, "reddogtags");
             AddKitIfMissing("tag-dogtagneutral", "PLACEHOLDER Dog Tag", "dogtagneutral", "", 86400, 0, false,
-                new[] { StackItem("dogtagneutral", 1, 0), StackItem("wood", 50, 0) });
+                new[] { StackItem("dogtagneutral", 1, 0), StackItem("wood", 50, 0) }, "dogtagneutral");
             kitFile.PlaceholdersAdded = true;
             Puts("NightshadeShop added any missing placeholder kits (wipe-day and dog tags). Existing kits were not changed.");
             return true;
@@ -5025,17 +5621,17 @@ namespace Oxide.Plugins
             if (kitFile == null || kitFile.ColoredIdTagPlaceholdersAdded) return false;
             if (kitFile.Kits == null) kitFile.Kits = new List<KitDef>();
             AddKitIfMissing("tag-lavenderidtag", "PLACEHOLDER Lavender ID Tag", "lavenderidtag", "", 86400, 0, false,
-                new[] { StackItem("lavenderidtag", 1, 0), StackItem("wood", 50, 0) });
+                new[] { StackItem("lavenderidtag", 1, 0), StackItem("wood", 50, 0) }, "lavenderidtag");
             AddKitIfMissing("tag-purpleidtag", "PLACEHOLDER Purple ID Tag", "purpleidtag", "", 86400, 0, false,
-                new[] { StackItem("purpleidtag", 1, 0), StackItem("wood", 50, 0) });
+                new[] { StackItem("purpleidtag", 1, 0), StackItem("wood", 50, 0) }, "purpleidtag");
             AddKitIfMissing("tag-pinkidtag", "PLACEHOLDER Pink ID Tag", "pinkidtag", "", 86400, 0, false,
-                new[] { StackItem("pinkidtag", 1, 0), StackItem("wood", 50, 0) });
+                new[] { StackItem("pinkidtag", 1, 0), StackItem("wood", 50, 0) }, "pinkidtag");
             kitFile.ColoredIdTagPlaceholdersAdded = true;
             Puts("NightshadeShop added any missing colored ID tag placeholder kits (lavender, purple, pink). Existing kits were not changed.");
             return true;
         }
 
-        private void AddKitIfMissing(string id, string name, string icon, string perm, int cooldown, int uses, bool wipeDay, KitStack[] items)
+        private void AddKitIfMissing(string id, string name, string icon, string perm, int cooldown, int uses, bool wipeDay, KitStack[] items, string requiredItem = null)
         {
             if (FindKit(id) != null) return;
             kitFile.Kits.Add(new KitDef
@@ -5047,8 +5643,37 @@ namespace Oxide.Plugins
                 CooldownSeconds = cooldown,
                 MaxUsesPerWipe = uses,
                 WipeDay = wipeDay,
+                RequiredItem = string.IsNullOrWhiteSpace(requiredItem) ? "" : requiredItem.Trim(),
+                RequiredItemSkin = 0,
+                RequiredItemAmount = 1,
+                ConsumeRequiredItem = true,
                 Items = new List<KitStack>(items ?? new KitStack[0])
             });
+        }
+
+        // Fills Required Item on the six tag kits once, and only when that field is still empty.
+        // Names, items, permissions, icons, cooldowns, and claims are left alone.
+        private bool ApplyTagRequirements()
+        {
+            if (kitFile == null || kitFile.TagRequirementsAdded) return false;
+            if (kitFile.Kits == null) kitFile.Kits = new List<KitDef>();
+            SetTagRequirement("tag-bluedogtags", "bluedogtags");
+            SetTagRequirement("tag-reddogtags", "reddogtags");
+            SetTagRequirement("tag-dogtagneutral", "dogtagneutral");
+            SetTagRequirement("tag-lavenderidtag", "lavenderidtag");
+            SetTagRequirement("tag-purpleidtag", "purpleidtag");
+            SetTagRequirement("tag-pinkidtag", "pinkidtag");
+            kitFile.TagRequirementsAdded = true;
+            Puts("NightshadeShop added required-item fields on tag kits that did not already have one.");
+            return true;
+        }
+
+        private void SetTagRequirement(string id, string shortname)
+        {
+            var kit = FindKit(id);
+            if (kit == null || !string.IsNullOrWhiteSpace(kit.RequiredItem)) return;
+            kit.RequiredItem = shortname;
+            if (kit.RequiredItemAmount < 1) kit.RequiredItemAmount = 1;
         }
 
         private bool MigrateVipPerkKits()

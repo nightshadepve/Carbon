@@ -44,5 +44,6 @@
   "BankNoRewards": "Server Rewards is not loaded, so the bank is unavailable.",
   "BankBusy": "Wait for the bank action to finish.",
   "BankRange": "That amount has to stay between {0} and {1}.",
-  "BankOverflow": "That many coins would not fit in an RP balance."
+  "BankOverflow": "That many coins would not fit in an RP balance.",
+  "KitRequiresItem": "You need {0} {1} to claim this kit."
 }
