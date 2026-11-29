@@ -12,15 +12,16 @@ using UnityEngine.UI;
 
 namespace Oxide.Plugins
 {
-    [Info("NightshadeInfo", "Nightshade", "1.2.4")]
-    [Description("Nightshade info panel: live status, rules, and Discord.")]
+    [Info("NightshadeInfo", "Nightshade", "2.1.1")]
+    [Description("Nightshade illustrated player handbook and independent event dashboard.")]
     public class NightshadeInfo : RustPlugin
     {
+        private const string AdminPermission = "nightshadeinfo.admin";
         private const string Root = "NightshadeInfo";
         private const string DataPath = "Nightshade/NightshadeInfo/Players";
         private const string UiCommand = "nightshadeinfo.ui";
-        private const string LogoImageKey = "NightshadeInfo.Logo";
-        private const string QrImageKey = "NightshadeInfo.Qr";
+        private const string LogoImageKey = "NightshadeInfo.Logo.v21";
+        private const string QrImageKey = "NightshadeInfo.Qr.v21";
         private const int ImageMaxBytes = 3145728;
 
 #pragma warning disable 0649
@@ -62,6 +63,7 @@ namespace Oxide.Plugins
             public int Page;
             public int Tab;
             public bool Home;
+            public string EventSignature;
         }
 
         private class Settings
@@ -72,6 +74,9 @@ namespace Oxide.Plugins
             [JsonProperty("Logo image file")] public string LogoImage = "logo.png";
             [JsonProperty("Server name")] public string ServerName = "Nightshade";
             [JsonProperty("Server tag")] public string ServerTag = "Solo/Duo";
+            [JsonProperty("Use decorative info border artwork")] public bool UseBorder = true;
+            [JsonProperty("Border artwork relative to data folder")] public string BorderFile = "Nightshade/NightshadeInfo/Art/border.png";
+            [JsonProperty("Additional command directory entries")] public List<GuideEntry> ExtraCommands = new List<GuideEntry>();
             [JsonProperty("Panel width")] public float PanelWidth = 800f;
             [JsonProperty("Panel height")] public float PanelHeight = 420f;
             [JsonProperty("Accent color")] public string Accent = "#A267D3";
@@ -86,10 +91,11 @@ namespace Oxide.Plugins
             [JsonProperty("Dim opacity (0-100)")] public float DimOpacity = 72f;
             [JsonProperty("Time zone id")] public string TimeZoneId = "America/New_York";
             [JsonProperty("Count admins in online")] public bool CountAdmins = false;
-            [JsonProperty("Status refresh seconds")] public float RefreshSeconds = 1f;
+            [JsonProperty("Status refresh seconds")] public float RefreshSeconds = 5f;
             [JsonProperty("Wipe")] public WipeCfg Wipe = new WipeCfg();
             [JsonProperty("Purge")] public PurgeCfg Purge = new PurgeCfg();
             [JsonProperty("Labels")] public Labels Labels = new Labels();
+            [JsonProperty("Built-in content revision")] public int ContentRevision = 0;
             [JsonProperty("Pages", ObjectCreationHandling = ObjectCreationHandling.Replace)]
             public List<Page> Pages = new List<Page>();
         }
@@ -135,6 +141,7 @@ namespace Oxide.Plugins
         private class Page
         {
             [JsonProperty("Id")] public string Id;
+            [JsonProperty("Required permission")] public string RequiredPermission;
             [JsonProperty("Sidebar title")] public string Title;
             [JsonProperty("Enabled")] public bool Enabled = true;
             [JsonProperty("Layout (home or sections)")] public string Layout = "sections";
@@ -230,6 +237,16 @@ namespace Oxide.Plugins
                 save = true;
             }
             Normalize(settings);
+            // One-time upgrade: refresh the stock player guide while retaining local branding and settings.
+            // Back up config/NightshadeInfo.json before installing; custom pages should be reviewed.
+            if (settings.ContentRevision < 7)
+            {
+                if (settings.ContentRevision < 6) { var fresh = Defaults(); settings.Pages = fresh.Pages; }
+                settings.PanelWidth = 800f; settings.PanelHeight = 420f; settings.BorderFile = "Nightshade/NightshadeInfo/Art/border.png"; settings.UseBorder = true;
+                settings.ContentRevision = 7;
+                save = true;
+                PrintWarning("NightshadeInfo layout upgraded to revision 7. Existing revision 6 pages preserved; older stock pages refreshed.");
+            }
             if (!SafeImageName(settings.LogoImage)) settings.LogoImage = "logo.png";
             else settings.LogoImage = settings.LogoImage.Trim();
             if (ClearHttpImages()) save = true;
@@ -244,10 +261,12 @@ namespace Oxide.Plugins
             catch { stored = new Stored(); }
             if (stored.Seen == null) stored.Seen = new Dictionary<string, bool>(StringComparer.Ordinal);
             zone = ResolveZone(settings.TimeZoneId, out zoneFallback);
+            permission.RegisterPermission(AdminPermission, this);
             IndexCommands();
             foreach (string command in commands.Keys)
                 cmd.AddChatCommand(command, this, nameof(CmdChat));
             cmd.AddConsoleCommand(UiCommand, this, nameof(CmdUi));
+            cmd.AddConsoleCommand("nightshadeinfo.eventsdebug", this, nameof(CmdEventsDebug));
         }
 
         private void OnServerInitialized()
@@ -257,11 +276,15 @@ namespace Oxide.Plugins
             float rate = settings.RefreshSeconds < 0.5f ? 0.5f : settings.RefreshSeconds;
             clock = timer.Every(rate, Tick);
             timer.Once(1f, QueueImages);
+            timer.Once(2f, QueueEventImages);
+            timer.Once(2f, QueueSharedBorder);
+            timer.Every(30f, QueueSharedBorder);
+            timer.Every(30f, QueueEventImages);
         }
 
         private void OnPluginLoaded(Plugin plugin)
         {
-            if (plugin != null && plugin.Name == "ImageLibrary") QueueImages();
+            if (plugin != null && plugin.Name == "ImageLibrary") { logoQueued = false; qrQueued = false; logoGaveUp = false; qrGaveUp = false; imageTries = 0; QueueImages(); sharedBorderQueued = false; themeQueued.Clear(); QueueSharedBorder(); eventImagesQueued.Clear(); timer.Once(1f, QueueEventImages); }
         }
 
         private void Unload()
@@ -332,6 +355,7 @@ namespace Oxide.Plugins
             if (player == null || settings.Pages == null || settings.Pages.Count == 0) return;
             pageIndex = Mathf.Clamp(pageIndex, 0, settings.Pages.Count - 1);
             Page page = settings.Pages[pageIndex];
+            if (!CanView(player, page)) { SendReply(player, "You do not have permission to view this page."); return; }
             if (page.Tabs == null || page.Tabs.Count == 0) tabIndex = 0;
             else tabIndex = Mathf.Clamp(tabIndex, 0, page.Tabs.Count - 1);
             bool home = page.Layout == "home";
@@ -345,7 +369,7 @@ namespace Oxide.Plugins
                 DestroyUi = Root,
                 Components =
                 {
-                    new CuiImageComponent { Color = "0 0 0 0" },
+                    new CuiImageComponent { BlocksRaycast = false, Color = "0 0 0 0" },
                     new CuiRectTransformComponent { AnchorMin = "0 0", AnchorMax = "1 1" },
                     new CuiNeedsCursorComponent(),
                     new CuiNeedsKeyboardComponent()
@@ -353,21 +377,23 @@ namespace Oxide.Plugins
             });
 
             float width = Mathf.Clamp(settings.PanelWidth, 640f, 1100f);
-            float height = Mathf.Clamp(settings.PanelHeight, 340f, 560f);
+            float height = Mathf.Clamp(settings.PanelHeight, 340f, 720f);
             Button(container, Root, Root + ".Dim", UiCommand + " close", Hex(settings.DimColor, settings.DimOpacity / 100f), 0f, 0f, 1f, 1f, true);
             string frame = Root + ".Frame";
-            Box(container, frame, Root, Hex(settings.Accent, 0.7f),
-                "0.5 0.5", "0.5 0.5", Px(-width / 2f - 1f, -height / 2f - 1f), Px(width / 2f + 1f, height / 2f + 1f), null);
+            Box(container, frame, Root, Hex("#100A18"),
+                "0.5 0.5", "0.5 0.5", Px(-width / 2f, -height / 2f), Px(width / 2f, height / 2f), null);
             string window = Root + ".Window";
             Box(container, window, frame, Hex(settings.PanelColor, settings.PanelOpacity / 100f),
-                "0 0", "1 1", "1 1", "-1 -1",
-                "assets/content/ui/uibackgroundblur-ingamemenu.mat");
-            Button(container, window, window + ".Catch", UiCommand + " hold", "0 0 0 0", 0f, 0f, 1f, 1f, true);
+                "0 0", "1 1", "16 17", "-16 -18",
+                "assets/content/ui/uibackgroundblur-ingamemenu.mat", true);
+            width -= 32f; height -= 35f;
             Box(container, window + ".Accent", window, Hex(settings.Accent), "0 1", "1 1", "0 -3", "0 0", null);
 
             DrawHeader(container, window, width);
-            DrawSidebar(container, window, height, pageIndex);
+            DrawSidebar(container, window, height, pageIndex, player);
             DrawContent(container, window, width, height, page, pageIndex, tabIndex, player);
+            DrawSharedBorder(container, frame);
+            CuiHelper.DestroyUi(player, Root);
             CuiHelper.AddUi(player, container);
         }
 
@@ -380,8 +406,9 @@ namespace Oxide.Plugins
 
         private void DrawHeader(CuiElementContainer container, string window, float width)
         {
-            const float header = 52f;
+            const float header = 42f;
             Box(container, window + ".Header", window, Hex("#120E16", 0.72f), "0 1", "1 1", "0 -" + F(header), "0 0", null);
+            Theme(container, window + ".HeaderArt", window + ".Header", "header");
             Box(container, window + ".HeaderLine", window + ".Header", Hex(settings.Accent, 0.35f), "0 0", "1 0", "0 0", "0 1", null);
             string logo = LogoPng();
             if (!string.IsNullOrEmpty(logo))
@@ -393,19 +420,19 @@ namespace Oxide.Plugins
                     Components =
                     {
                         new CuiRawImageComponent
-                        {
+                        { BlocksRaycast = false,
                             Png = logo,
                             Color = "1 1 1 1",
                             Sprite = "assets/content/textures/generic/fulltransparent.tga"
                         },
-                        new CuiRectTransformComponent { AnchorMin = "0 0.5", AnchorMax = "0 0.5", OffsetMin = "14 -18", OffsetMax = "50 18" }
+                        new CuiRectTransformComponent { AnchorMin = "0 0.5", AnchorMax = "0 0.5", OffsetMin = "27 -15", OffsetMax = "57 15" }
                     }
                 });
             }
             string serverName = string.IsNullOrEmpty(settings.ServerName) ? "Nightshade" : settings.ServerName;
-            float nameX = 60f;
+            float nameX = 63f;
             float nameW = Mathf.Clamp(serverName.Length * 12.2f, 96f, 260f);
-            Label(container, window + ".Name", window + ".Header", serverName, Hex("#F4F1EA"), 20, TextAnchor.MiddleLeft, true,
+            Label(container, window + ".Name", window + ".Header", serverName, Hex("#F4F1EA"), 18, TextAnchor.MiddleLeft, true,
                 "0 0.5", "0 0.5", F(nameX) + " -16", F(nameX + nameW) + " 16");
             string tag = settings.ServerTag ?? string.Empty;
             if (tag.Length > 0)
@@ -419,36 +446,39 @@ namespace Oxide.Plugins
                 Label(container, window + ".TagText", window + ".TagFill", tag, Hex(settings.Accent), 11, TextAnchor.MiddleCenter, true,
                     "0 0", "1 1", "0 0", "0 0");
             }
-            Button(container, window + ".Header", window + ".Close", UiCommand + " close", Hex("#2A2033", 0.95f), width - 40f, 13f, 26f, 26f, false);
+            Button(container, window + ".Header", window + ".Close", UiCommand + " close", Hex("#2A2033", 0.95f), width - 45f, 8f, 24f, 24f, false);
             Label(container, window + ".CloseX", window + ".Close", "\u2715", Hex("#F4F1EA"), 16, TextAnchor.MiddleCenter, true, "0 0", "1 1", "0 0", "0 0");
         }
 
-        private void DrawSidebar(CuiElementContainer container, string window, float height, int selected)
+        private void DrawSidebar(CuiElementContainer container, string window, float height, int selected, BasePlayer player)
         {
-            const float side = 150f;
-            const float header = 52f;
+            const float side = 118f;
+            const float header = 42f;
             Box(container, window + ".Side", window, Hex("#08070B", 0.62f), "0 0", "0 1", "0 0", F(side) + " -" + F(header), null);
             Box(container, window + ".SideLine", window + ".Side", Hex("#FFFFFF", 0.06f), "1 0", "1 1", "-1 0", "0 0", null);
-            float y = 12f;
+            float y = 8f;
+            float navHeight = Mathf.Min(32f, (height - header - 16f) / Math.Max(1, settings.Pages.Count) - 3f);
             for (int i = 0; i < settings.Pages.Count; i++)
             {
                 Page page = settings.Pages[i];
-                if (page == null || !page.Enabled) continue;
+                if (!CanView(player, page)) continue;
                 bool on = i == selected;
                 string color = on ? Hex(settings.Accent, 0.46f) : Hex("#FFFFFF", 0.035f);
-                Button(container, window + ".Side", window + ".Nav." + i, UiCommand + " page " + i, color, 10f, y, side - 20f, 32f, false);
+                Button(container, window + ".Side", window + ".Nav." + i, UiCommand + " page " + i, color, 10f, y, side - 20f, navHeight, false);
+                Theme(container, window + ".NavArt." + i, window + ".Nav." + i, on ? "nav_selected" : "nav");
+                Theme(container, window + ".NavIcon." + i, window + ".Nav." + i, "icon_" + page.Id, "0 0.5", "0 0.5", "6 -8", "22 8");
                 if (on) Box(container, window + ".NavBar." + i, window + ".Nav." + i, Hex(settings.Accent), "0 0", "0 1", "0 5", "4 -5", null);
                 Label(container, window + ".NavText." + i, window + ".Nav." + i, page.Title ?? page.Id, on ? Hex("#F4F1EA") : Hex(settings.MutedColor),
-                    13, TextAnchor.MiddleLeft, true, "0 0", "1 1", "16 0", "-8 0");
-                y += 36f;
-                if (y > height - header - 16f) break;
+                    page.Id == "active" ? 10 : 11, TextAnchor.MiddleLeft, true, "0 0", "1 1", "25 0", "-3 0");
+                y += navHeight + 3f;
+                
             }
         }
 
         private void DrawContent(CuiElementContainer container, string window, float width, float height, Page page, int pageIndex, int tabIndex, BasePlayer player)
         {
-            const float side = 150f;
-            const float header = 52f;
+            const float side = 118f;
+            const float header = 42f;
             float contentW = width - side;
             float contentH = height - header;
             string content = window + ".Content";
@@ -471,25 +501,28 @@ namespace Oxide.Plugins
                 for (int i = 0; i < page.Tabs.Count; i++)
                 {
                     string title = page.Tabs[i].Title ?? ("Page " + (i + 1));
-                    float w = Mathf.Clamp(title.Length * 7.2f + 26f, 88f, 200f);
+                    float w = (contentW - 32f - 6f * (page.Tabs.Count - 1)) / page.Tabs.Count;
                     bool on = i == tabIndex;
                     Button(container, content, content + ".Tab." + i, UiCommand + " tab " + pageIndex + " " + i,
-                        on ? Hex(settings.Accent, 0.5f) : Hex("#FFFFFF", 0.05f), x, 8f, w, 26f, false);
+                        on ? Hex(settings.Accent, 0.5f) : Hex("#FFFFFF", 0.05f), x, 38f, w, 26f, false);
+                    Theme(container, content + ".TabArt." + i, content + ".Tab." + i, on ? "nav_selected" : "tab");
                     if (on) Box(container, content + ".TabBar." + i, content + ".Tab." + i, Hex(settings.Accent), "0 0", "1 0", "8 0", "-8 2", null);
                     Label(container, content + ".TabText." + i, content + ".Tab." + i, title, on ? Hex("#F4F1EA") : Hex(settings.MutedColor),
                         12, TextAnchor.MiddleCenter, true, "0 0", "1 1", "0 0", "0 0");
-                    x += w + 8f;
+                    x += w + 6f;
                 }
             }
 
             bool discord = page.Layout == "discord";
-            float gutter = discord ? 356f : 0f;
-            float viewH = contentH - top - 12f;
+            float gutter = discord ? 230f : 0f;
+            float viewH = Mathf.Max(1f, contentH - top - 14f);
             float innerW = contentW - 28f - gutter;
             var body = new CuiElementContainer();
             float y = 8f;
             string scroll = content + ".Scroll";
             if (page.Layout == "home") DrawHome(body, scroll, tab, player, innerW, ref y);
+            else if (page.Layout == "active") DrawActive(body, scroll, player, innerW, ref y);
+            else if (page.Id == "commands" || page.Id == "admin") DrawCommandGuide(body, scroll, player, page.Id == "admin", tab == null ? "" : tab.Title, innerW, ref y);
             else if (discord) DrawDiscordText(body, scroll, tab, innerW, ref y);
             else DrawSections(body, scroll, tab, pageIndex, tabIndex, innerW, ref y);
             y += 16f;
@@ -500,11 +533,12 @@ namespace Oxide.Plugins
                 Parent = content,
                 Components =
                 {
-                    new CuiImageComponent { Color = "0 0 0 0" },
+                    new CuiImageComponent { BlocksRaycast = true, Color = "0 0 0 0.001" },
                     new CuiScrollViewComponent
                     {
                         Vertical = true,
                         Horizontal = false,
+                        VerticalNormalizedPosition = 1f,
                         MovementType = ScrollRect.MovementType.Clamped,
                         Elasticity = 0.1f,
                         Inertia = true,
@@ -519,8 +553,8 @@ namespace Oxide.Plugins
                         },
                         VerticalScrollbar = new CuiScrollbar
                         {
-                            Size = 5f,
-                            AutoHide = true,
+                            Size = 8f,
+                            AutoHide = y <= viewH,
                             HandleColor = Hex(settings.Accent, 0.85f),
                             TrackColor = "1 1 1 0.06",
                             HighlightColor = Hex(settings.Accent),
@@ -532,7 +566,7 @@ namespace Oxide.Plugins
                         AnchorMin = "0 0",
                         AnchorMax = "1 1",
                         OffsetMin = "14 " + F(10f),
-                        OffsetMax = (discord ? "-356" : "-10") + " -" + F(top + 4f)
+                        OffsetMax = (discord ? "-230" : "-10") + " -" + F(top + 4f)
                     }
                 }
             });
@@ -540,14 +574,52 @@ namespace Oxide.Plugins
             if (discord) DrawQrCard(container, content, tab, top);
         }
 
-        private void DrawHome(CuiElementContainer container, string parent, Tab tab, BasePlayer player, float width, ref float y)
+        private void DrawHome(CuiElementContainer c, string parent, Tab tab, BasePlayer player, float width, ref float y)
         {
             if (tab == null) tab = new Tab();
-            if (tab.ShowStatus) DrawStatus(container, parent, player, width, ref y);
-            if (tab.About != null)
-            {
-                foreach (Block block in tab.About) DrawBlock(container, parent, block, 0f, width, ref y);
+            if (tab.ShowStatus) DrawStatus(c, parent, player, width, ref y);
+            float gap = 6f, w = (width - gap * 2f) / 3f;
+            HomeTile(c,parent,"Welcome","welcome",0,y,w,92f,"WELCOME", "Solo / Duo (max 2)\nPvE weekdays / PvP weekends\nMonuments and events: PvP\nWipe: " + (settings.Wipe.Label ?? "See server schedule"));
+            HomeTile(c,parent,"Quick","quick",w+gap,y,w,92f,"QUICK COMMANDS", "/shop     /st\n/active    /events\n/vip        /discord\n/commands");
+            HomeTile(c,parent,"Start","start",2*(w+gap),y,w,92f,"WHERE TO START", "/rules - gameplay rules\n/commands - your commands\n/systems - server mechanics");
+            y += 98f;
+            string panel = parent + ".Preview";
+            float size = Mathf.Min(106f, (width-34f)/4f), h = size + 39f;
+            Box(c,panel,parent,Hex("#17101F"),"0 1","0 1",Px(0,-(y+h)),Px(width,-y),null);
+            Theme(c,panel+".Art",panel,"section");
+            Label(c,panel+".Title",panel,"LIVE EVENT PREVIEW",Hex("#F4E6C8"),13,TextAnchor.MiddleLeft,true,"0 1","1 1","10 -22","-10 -4");
+            int activePage = settings.Pages.FindIndex(p => p != null && p.Id == "active");
+            if (activePage >= 0) {
+                Button(c,panel,panel+".Open",UiCommand+" page "+activePage,Hex("#442253"),width-88,5,80,17,false);
+                Label(c,panel+".OpenText",panel+".Open","VIEW ALL",Hex("#F4F1EA"),10,TextAnchor.MiddleCenter,true,"0 0","1 1","0 0","0 0");
             }
+            var counts = EventSnapshot(player);
+            string[] keys = { "PatrolHeli", "ArmoredTrain", "Cargo", "Bradley" };
+            float step = (width-16f)/4f;
+            for (int i=0;i<keys.Length;i++) DrawPreviewCard(c,panel,keys[i],counts[keys[i]],8f+i*step+(step-size)/2f,25f,size);
+            View view; if (open.TryGetValue(player.userID,out view)) view.EventSignature = EventSignature(counts);
+            y += h+8;
+            // Preserve configurable detailed Home content below the compact dashboard.
+            if (tab.About != null) foreach (Block block in tab.About) DrawBlock(c,parent,block,0,width,ref y);
+        }
+        private void HomeTile(CuiElementContainer c,string parent,string id,string art,float x,float y,float w,float h,string heading,string text)
+        {
+            string name=parent+".Tile."+id;
+            Box(c,name,parent,Hex("#1A1224"),"0 1","0 1",Px(x,-(y+h)),Px(x+w,-y),null);
+            Theme(c,name+".Art",name,art);
+            Label(c,name+".Title",name,heading,Hex("#F4E6C8"),12,TextAnchor.MiddleLeft,true,"0 1","1 1","9 -23","-7 -4");
+            Box(c,name+".Line",name,Hex("#A4DB37",.8f),"0 1","1 1","9 -25","-10 -24",null);
+            Label(c,name+".Text",name,text,Hex(settings.TextColor),11,TextAnchor.UpperLeft,false,"0 0","1 1","9 6","-7 -30");
+        }
+        private void DrawPreviewCard(CuiElementContainer c,string parent,string key,int n,float x,float y,float size)
+        {
+            string name=parent+".Preview."+key;
+            Box(c,name,parent,Hex("#21162B"),"0 1","0 1",Px(x,-(y+size+12)),Px(x+size,-y),null);
+            string png=n>0?StoredPng("NightshadeInfo.Event.v21."+key,eventImagesQueued.Contains(key),false):ThemePng("idle_"+key);
+            if (string.IsNullOrEmpty(png)) png=StoredPng("NightshadeInfo.Event.v21."+key,eventImagesQueued.Contains(key),false);
+            if (!string.IsNullOrEmpty(png)) c.Add(new CuiElement {Name=name+".Art",Parent=name,Components={new CuiRawImageComponent{ BlocksRaycast = false,Png=png,Color="1 1 1 1"},new CuiRectTransformComponent{AnchorMin="0 0",AnchorMax="1 1",OffsetMin="0 12",OffsetMax="0 0"}}});
+            else Label(c,name+".Fallback",name,EventNames[Array.IndexOf(EventKeys,key)],Hex(settings.TextColor),11,TextAnchor.MiddleCenter,true,"0 0","1 1","0 12","0 0");
+            Label(c,name+".State",name,n>0?"ACTIVE":n<0?"UNKNOWN":"INACTIVE",Hex(n>0?"#B6F53C":n<0?settings.WarnColor:settings.MutedColor),9,TextAnchor.MiddleCenter,true,"0 0","1 0","0 0","0 12");
         }
 
         private void DrawSections(CuiElementContainer container, string parent, Tab tab, int pageIndex, int tabIndex, float width, ref float y)
@@ -613,13 +685,13 @@ namespace Oxide.Plugins
 
         private void DrawQrCard(CuiElementContainer container, string parent, Tab tab, float top)
         {
-            float w = 332f;
-            float h = 210f;
+            float w = 205f;
+            float h = 235f;
             float y = top + 8f;
             string card = parent + ".Qr";
             Box(container, card + ".Edge", parent, Hex(settings.Accent, 0.4f), "1 1", "1 1", Px(-(w + 16f), -(y + h)), Px(-12f, -y), null);
             Box(container, card, card + ".Edge", Hex("#16131C", 0.98f), "0 0", "1 1", "1 1", "-1 -1", null);
-            string qr = QrPng();
+            string qr = tab == null || string.IsNullOrEmpty(tab.DiscordInvite) || tab.DiscordInvite == "discord.gg/dFmeweQmsy" ? QrPng() : null;
             if (!string.IsNullOrEmpty(qr))
             {
                 container.Add(new CuiElement
@@ -629,12 +701,12 @@ namespace Oxide.Plugins
                     Components =
                     {
                         new CuiRawImageComponent
-                        {
+                        { BlocksRaycast = false,
                             Png = qr,
                             Color = "1 1 1 1",
                             Sprite = "assets/content/textures/generic/fulltransparent.tga"
                         },
-                        new CuiRectTransformComponent { AnchorMin = "0 0", AnchorMax = "1 1", OffsetMin = "6 6", OffsetMax = "-6 -6" }
+                        new CuiRectTransformComponent { AnchorMin = "0 0", AnchorMax = "1 1", OffsetMin = "9 40", OffsetMax = "-9 -8" }
                     }
                 });
             }
@@ -648,7 +720,7 @@ namespace Oxide.Plugins
             container.Add(new CuiElement
             {
                 Name = card + ".Invite",
-                Parent = card + ".Img",
+                Parent = card,
                 Components =
                 {
                     new CuiInputFieldComponent
@@ -664,10 +736,10 @@ namespace Oxide.Plugins
                     },
                     new CuiRectTransformComponent
                     {
-                        AnchorMin = inviteMin,
-                        AnchorMax = inviteMax,
-                        OffsetMin = "4 -3",
-                        OffsetMax = "-4 3"
+                        AnchorMin = "0 0",
+                        AnchorMax = "1 0",
+                        OffsetMin = "6 5",
+                        OffsetMax = "-6 32"
                     }
                 }
             });
@@ -678,12 +750,12 @@ namespace Oxide.Plugins
             Snap snap = ReadStatus(player);
             float gap = 6f;
             float cardW = (width - gap * 3f) / 4f;
-            float cardH = 96f;
+            float cardH = 58f;
             DrawCard(container, parent, "Mode", 0f, y, cardW, cardH, snap.ModeColor, "MODE", snap.ModeValue, snap.ModeDetail, snap.ModeColor);
             DrawCard(container, parent, "Pvp", cardW + gap, y, cardW, cardH, settings.PvpColor, "PVP WEEKEND", snap.PvpValue, snap.PvpDetail, "#F4F1EA");
-            DrawCard(container, parent, "Purge", (cardW + gap) * 2f, y, cardW, cardH, settings.Purge != null ? settings.Purge.Color : "#FF8C1A", "PURGE", snap.PurgeValue, snap.PurgeDetail, "#F4F1EA");
-            DrawCard(container, parent, "Pop", (cardW + gap) * 3f, y, cardW, cardH, settings.Accent, "PLAYERS", snap.Online, snap.PlayersDetail, "#F4F1EA");
-            y += cardH + 12f;
+            DrawCard(container, parent, "Purge", (cardW + gap) * 2f, y, cardW, cardH, settings.Purge.Color, "PURGE", snap.PurgeValue, snap.PurgeDetail, "#F4F1EA");
+            DrawCard(container, parent, "Pop", (cardW + gap) * 3f, y, cardW, cardH, settings.Accent, "PLAYERS / RP", snap.Online, snap.PlayersDetail, "#F4F1EA");
+            y += cardH + 7f;
         }
 
         private void DrawCard(CuiElementContainer container, string parent, string key, float x, float y, float w, float h, string bar, string title, string value, string detail, string valueColor)
@@ -691,10 +763,12 @@ namespace Oxide.Plugins
             string name = "NightshadeInfo.St." + key;
             Box(container, name + ".Edge", parent, Hex("#FFFFFF", 0.08f), "0 1", "0 1", Px(x, -(y + h)), Px(x + w, -y), null);
             Box(container, name, name + ".Edge", Hex("#16131C", 0.98f), "0 0", "1 1", "1 1", "-1 -1", null);
-            Box(container, name + ".Bar", name, Hex(bar), "0 0", "0 1", "0 8", "3 -8", null);
-            Label(container, name + ".K", name, title ?? string.Empty, Hex(settings.MutedColor), 9, TextAnchor.UpperLeft, true, "0 1", "1 1", "12 -18", "-6 -4");
-            Label(container, name + ".V", name, value ?? string.Empty, Hex(valueColor), 15, TextAnchor.UpperLeft, true, "0 1", "1 1", "12 -40", "-6 -18");
-            Label(container, name + ".D", name, detail ?? string.Empty, Hex(settings.TextColor), 10, TextAnchor.UpperLeft, false, "0 1", "1 1", "12 -92", "-6 -42");
+            Theme(container, name + ".Art", name, "card");
+            Box(container, name + ".Bar", name, Hex(bar), "0 0", "0 1", "3 8", "5 -8", null);
+            Theme(container,name+".StatusIcon",name,"status_"+key,"0 1","0 1","9 -16","22 -3");
+            Label(container, name + ".K", name, title ?? string.Empty, Hex(settings.MutedColor), 9, TextAnchor.UpperLeft, true, "0 1", "1 1", "25 -16", "-5 -4");
+            Label(container, name + ".V", name, value ?? string.Empty, Hex(valueColor), 12, TextAnchor.UpperLeft, true, "0 1", "1 1", "10 -32", "-5 -17");
+            Label(container, name + ".D", name, detail ?? string.Empty, Hex(settings.TextColor), 10, TextAnchor.UpperLeft, false, "0 1", "1 1", "10 -55", "-5 -33");
         }
 
         private void DrawHeading(CuiElementContainer container, string parent, string text, float x, float width, ref float y)
@@ -709,8 +783,9 @@ namespace Oxide.Plugins
             if (block == null) return;
             if (!string.IsNullOrEmpty(block.Heading))
             {
+                Theme(container, parent + ".BlockArt." + F(x) + "." + F(y), parent, "tab", "0 1", "0 1", Px(x,-(y+24)), Px(x+width,-y));
                 Label(container, parent + ".B." + F(x) + "." + F(y), parent, block.Heading, Hex(settings.Accent), 13, TextAnchor.UpperLeft, true,
-                    "0 1", "0 1", Px(x, -(y + 18f)), Px(x + width, -y));
+                    "0 1", "0 1", Px(x+8, -(y + 20f)), Px(x + width-8, -(y+3f)));
                 Box(container, parent + ".U." + F(x) + "." + F(y), parent, Hex(settings.Accent, 0.85f), "0 1", "0 1",
                     Px(x, -(y + 22f)), Px(x + Mathf.Min(48f, width), -(y + 20f)), null);
                 y += 30f;
@@ -723,7 +798,7 @@ namespace Oxide.Plugins
                     y += 10f;
                     continue;
                 }
-                int rows = Rows(Visible(line.Text), width, 13);
+                int rows = Rows(Visible(line.Text), width-12f, 13);
                 float h = rows * 18f;
                 Label(container, parent + ".L." + F(x) + "." + F(y), parent, line.Text, Tone(line), 13, TextAnchor.UpperLeft, false,
                     "0 1", "0 1", Px(x, -(y + h)), Px(x + width, -y));
@@ -739,28 +814,52 @@ namespace Oxide.Plugins
             foreach (ulong id in ids)
             {
                 View view;
-                if (!open.TryGetValue(id, out view) || !view.Home) continue;
+                if (!open.TryGetValue(id, out view)) continue;
                 BasePlayer player = BasePlayer.FindByID(id);
                 if (player == null || !player.IsConnected)
                 {
                     open.Remove(id);
                     continue;
                 }
-                PushStatus(player);
+                Page page = settings.Pages[view.Page];
+                if (!CanView(player, page)) { Close(player); continue; }
+                if (view.Home) { RefreshHomePreview(player, view); if (page.Tabs != null && page.Tabs.Count > view.Tab && page.Tabs[view.Tab].ShowStatus) PushStatus(player); }
+                else if (page.Layout == "active" && view.EventSignature != EventSignature(EventSnapshot(player))) Show(player, view.Page, view.Tab);
             }
+        }
+
+        private void RefreshHomePreview(BasePlayer player, View view)
+        {
+            var counts = EventSnapshot(player);
+            string signature = EventSignature(counts);
+            if (view.EventSignature == signature) return;
+            float width = Mathf.Clamp(settings.PanelWidth, 640f, 1100f) - 32f - 118f - 28f;
+            float size = Mathf.Min(106f, (width - 34f) / 4f);
+            float step = (width - 16f) / 4f;
+            string panel = Root + ".Window.Content.Scroll.Preview";
+            string[] keys = { "PatrolHeli", "ArmoredTrain", "Cargo", "Bradley" };
+            var c = new CuiElementContainer();
+            for (int i = 0; i < keys.Length; i++)
+            {
+                CuiHelper.DestroyUi(player, panel + ".Preview." + keys[i]);
+                DrawPreviewCard(c, panel, keys[i], counts[keys[i]], 8f + i * step + (step - size) / 2f, 25f, size);
+            }
+            CuiHelper.AddUi(player, c);
+            view.EventSignature = signature;
         }
 
         private void PushStatus(BasePlayer player)
         {
             Snap snap = ReadStatus(player);
             var container = new CuiElementContainer();
-            UpdateText(container, "NightshadeInfo.St.Mode.V", snap.ModeValue, Hex(snap.ModeColor), 13, true, TextAnchor.UpperLeft);
+            UpdateText(container, "NightshadeInfo.St.Mode.V", snap.ModeValue, Hex(snap.ModeColor), 12, true, TextAnchor.UpperLeft);
             UpdateText(container, "NightshadeInfo.St.Mode.D", snap.ModeDetail, Hex(settings.TextColor), 10, false, TextAnchor.UpperLeft);
             UpdateImage(container, "NightshadeInfo.St.Mode.Bar", Hex(snap.ModeColor));
-            UpdateText(container, "NightshadeInfo.St.Pvp.V", snap.PvpValue, Hex("#F4F1EA"), 13, true, TextAnchor.UpperLeft);
-            UpdateText(container, "NightshadeInfo.St.Purge.V", snap.PurgeValue, Hex("#F4F1EA"), 13, true, TextAnchor.UpperLeft);
+            UpdateText(container, "NightshadeInfo.St.Pvp.V", snap.PvpValue, Hex("#F4F1EA"), 12, true, TextAnchor.UpperLeft);
+            UpdateText(container, "NightshadeInfo.St.Pvp.D", snap.PvpDetail, Hex(settings.TextColor), 10, false, TextAnchor.UpperLeft);
+            UpdateText(container, "NightshadeInfo.St.Purge.V", snap.PurgeValue, Hex("#F4F1EA"), 12, true, TextAnchor.UpperLeft);
             UpdateText(container, "NightshadeInfo.St.Purge.D", snap.PurgeDetail, Hex(settings.TextColor), 10, false, TextAnchor.UpperLeft);
-            UpdateText(container, "NightshadeInfo.St.Pop.V", snap.Online, Hex("#F4F1EA"), 13, true, TextAnchor.UpperLeft);
+            UpdateText(container, "NightshadeInfo.St.Pop.V", snap.Online, Hex("#F4F1EA"), 12, true, TextAnchor.UpperLeft);
             UpdateText(container, "NightshadeInfo.St.Pop.D", snap.PlayersDetail, Hex(settings.TextColor), 10, false, TextAnchor.UpperLeft);
             CuiHelper.AddUi(player, container);
         }
@@ -801,7 +900,7 @@ namespace Oxide.Plugins
             {
                 snap.ModeValue = labels.PveName;
                 snap.ModeColor = settings.PveColor;
-                snap.ModeDetail = "Weekday";
+                snap.ModeDetail = "Outside weekend / purge";
             }
 
             snap.PvpDetail = "Fri 8 PM - Mon 3 AM ET";
@@ -824,7 +923,7 @@ namespace Oxide.Plugins
             snap.PurgeValue = (purge ? "Ends in " : "Starts in ") + FormatDur(purgeSeconds);
 
             string wipeLabel = settings.Wipe == null || string.IsNullOrEmpty(settings.Wipe.Label) ? "First Thursday \u00B7 2:00 PM Eastern" : settings.Wipe.Label;
-            snap.PurgeDetail = "Tue of wipe week - Thu 2 PM wipe\n" + wipeLabel;
+            snap.PurgeDetail = "Wipe: " + TimeZoneInfo.ConvertTimeFromUtc(wipe, zone).ToString("MMM d, h:mm tt", CultureInfo.InvariantCulture) + " ET";
             int online = 0;
             foreach (BasePlayer other in BasePlayer.activePlayerList)
             {
@@ -1050,6 +1149,7 @@ namespace Oxide.Plugins
         {
             if (pageIndex < 0 || pageIndex >= settings.Pages.Count) return;
             Page page = settings.Pages[pageIndex];
+            if (!CanView(player, page)) { SendReply(player, "You do not have permission to view this page."); return; }
             if (page.Tabs == null || tabIndex < 0 || tabIndex >= page.Tabs.Count) return;
             Tab tab = page.Tabs[tabIndex];
             if (tab.Buttons == null || buttonIndex < 0 || buttonIndex >= tab.Buttons.Count) return;
@@ -1192,7 +1292,7 @@ namespace Oxide.Plugins
                     WarnImage("Image file is empty, not a png, or larger than 3 MB (" + path + "). The info panel opens without it.");
                     return;
                 }
-                object added = ImageLibrary.Call("AddImageData", key, bytes, 0UL);
+                object added = ImageLibrary.Call("AddImageData", key, bytes, 0UL, (Action)null);
                 if (!(added is bool) || !(bool)added)
                 {
                     gaveUp = true;
@@ -1342,7 +1442,7 @@ namespace Oxide.Plugins
                 Components =
                 {
                     new CuiTextComponent
-                    {
+                    { BlocksRaycast = false,
                         Text = text ?? string.Empty,
                         FontSize = size,
                         Align = align,
@@ -1359,13 +1459,13 @@ namespace Oxide.Plugins
             {
                 Name = name,
                 Update = true,
-                Components = { new CuiImageComponent { Color = color } }
+                Components = { new CuiImageComponent { BlocksRaycast = false, Color = color } }
             });
         }
 
-        private static void Box(CuiElementContainer container, string name, string parent, string color, string anchorMin, string anchorMax, string offsetMin, string offsetMax, string material)
+        private static void Box(CuiElementContainer container, string name, string parent, string color, string anchorMin, string anchorMax, string offsetMin, string offsetMax, string material, bool blocksRaycast = false)
         {
-            var image = new CuiImageComponent { Color = color };
+            var image = new CuiImageComponent { BlocksRaycast = blocksRaycast, Color = color };
             if (!string.IsNullOrEmpty(material)) image.Material = material;
             container.Add(new CuiElement
             {
@@ -1390,7 +1490,7 @@ namespace Oxide.Plugins
                 Parent = parent,
                 Components =
                 {
-                    new CuiButtonComponent { Command = command, Color = color },
+                    new CuiButtonComponent { BlocksRaycast = true, Interactable = true, Command = command, Color = color },
                     rect
                 }
             });
@@ -1405,7 +1505,7 @@ namespace Oxide.Plugins
                 Components =
                 {
                     new CuiTextComponent
-                    {
+                    { BlocksRaycast = false,
                         Text = text ?? string.Empty,
                         FontSize = size,
                         Align = align,
@@ -1498,25 +1598,223 @@ namespace Oxide.Plugins
             }
         }
 
+        private bool CanView(BasePlayer player, Page page)
+        {
+            if (player == null || page == null || !page.Enabled) return false;
+            string required = page.Id == "admin" ? AdminPermission : page.RequiredPermission;
+            return string.IsNullOrEmpty(required) || permission.UserHasPermission(player.UserIDString, required);
+        }
+
+        private static readonly string[] EventKeys = { "PatrolHeli", "Harbor", "ArmoredTrain", "Defend", "Bradley", "AirDrop", "Raids", "Purge", "Cargo", "Convoy", "Dungeon", "DeepSea" };
+        private static readonly string[] EventNames = { "Karen", "Harbor", "Train", "Defendable", "Bradley", "Airdrop", "Raids", "Purge", "Cargo", "Convoy", "Dungeon", "Deep Sea" };
+        private readonly HashSet<string> eventImagesQueued = new HashSet<string>();
+        private void QueueEventImages()
+        {
+            if (ImageLibrary == null || !ImageLibrary.IsLoaded) return;
+            foreach (string key in EventKeys)
+            {
+                if (eventImagesQueued.Contains(key)) continue;
+                string path = Path.Combine(Interface.Oxide.DataDirectory, "Nightshade", "NightshadeInfo", "Events", key + ".png");
+                try
+                {
+                    if (!File.Exists(path)) { WarnImage("Missing event artwork: " + path); continue; }
+                    byte[] bytes = File.ReadAllBytes(path);
+                    if (bytes.Length < 8 || bytes.Length > ImageMaxBytes || !IsPng(bytes)) continue;
+                    object result = ImageLibrary.Call("AddImageData", "NightshadeInfo.Event.v21." + key, bytes, 0UL, (Action)null);
+                    if (result is bool && (bool)result) eventImagesQueued.Add(key);
+                }
+                catch (Exception ex) { WarnImage("Event artwork " + key + ": " + ex.Message); }
+            }
+        }
+
+        private string eventSource = "Independent event tracking";
+        private Dictionary<string, int> eventCounts;
+        private float nextEventScan;
+
+        private Plugin FindEventPlugin(string name, string alternate = null)
+        {
+            Plugin p = plugins.Find(name);
+            if ((p == null || !p.IsLoaded) && alternate != null) p = plugins.Find(alternate);
+            return p != null && p.IsLoaded ? p : null;
+        }
+
+        private int EventQuery(string key, Func<int> query)
+        {
+            try { return query(); }
+            catch (Exception ex) { WarnImage("Event tracking " + key + ": " + ex.Message); return -1; }
+        }
+
+        private Dictionary<string, int> EventSnapshot(BasePlayer player)
+        {
+            float now = UnityEngine.Time.realtimeSinceStartup;
+            if (eventCounts != null && now < nextEventScan) return eventCounts;
+            nextEventScan = now + 15f;
+            var result = new Dictionary<string, int>();
+            foreach (string key in EventKeys) result[key] = -1;
+            result["PatrolHeli"] = EventQuery("Karen", () => CountNative<PatrolHelicopter>(e => e.OwnerID == 0));
+            result["Bradley"] = EventQuery("Bradley", () => CountNative<BradleyAPC>(e => e.OwnerID == 0));
+            result["AirDrop"] = EventQuery("Airdrop", () => CountNative<SupplyDrop>(e => true));
+            result["Cargo"] = EventQuery("Cargo", () => CountNative<CargoShip>(e => !e.IsShipDocked));
+            result["Harbor"] = EventQuery("Harbor", () => CountNative<CargoShip>(e => e.IsShipDocked));
+            result["Dungeon"] = EventQuery("Dungeon", () => CountNative<BasePortal>(e => e.OwnerID == 10203040505UL));
+            result["DeepSea"] = EventQuery("Deep Sea", () => {
+                var manager = PointEntity<DeepSeaManager>.ServerInstance;
+                return manager != null && (manager.IsOpen() || manager.IsBusy()) ? 1 : 0;
+            });
+            result["ArmoredTrain"] = EventQuery("Train", () => {
+                var p = FindEventPlugin("ArmoredTrain");
+                if (p == null) return -1;
+                object raw = p.Call("IsArmoredTrainActive");
+                return raw is bool ? ((bool)raw ? 1 : 0) : -1;
+            });
+            result["Raids"] = EventQuery("Raids", () => {
+                var p = FindEventPlugin("RaidableBases", "Raidable Bases");
+                if (p == null) return -1;
+                object raw = p.Call("GetAllEventsCount");
+                return raw is int ? (int)raw : -1;
+            });
+            result["Defend"] = EventQuery("Defendable", () => {
+                var p = FindEventPlugin("DefendableHomes");
+                if (p == null) return -1;
+                object raw = p.Call("GetCurrentActiveEvents");
+                var events = raw as System.Collections.IDictionary;
+                if (events != null) return events.Count;
+                // This API returns null when idle; confirm through the actual controller collection.
+                var prop = p.GetType().GetProperty("Controllers", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+                object controllers = prop == null ? null : prop.GetValue(p, null);
+                var count = controllers == null ? null : controllers.GetType().GetProperty("Count");
+                return count == null ? -1 : Convert.ToInt32(count.GetValue(controllers, null));
+            });
+            result["Convoy"] = EventQuery("Convoy", () => {
+                var p = FindEventPlugin("Convoy");
+                if (p == null) return -1;
+                // The uploaded version exposes entity membership, not a global active API.
+                bool answered = false;
+                foreach (var e in UnityEngine.Object.FindObjectsOfType<BaseVehicle>()) {
+                    if (e == null || e.IsDestroyed) continue;
+                    object raw = p.Call("IsConvoyVehicle", e);
+                    if (raw is bool) { answered = true; if ((bool)raw) return 1; }
+                }
+                foreach (var e in UnityEngine.Object.FindObjectsOfType<PatrolHelicopter>()) {
+                    if (e == null || e.IsDestroyed) continue;
+                    object raw = p.Call("IsConvoyHeli", e);
+                    if (raw is bool) { answered = true; if ((bool)raw) return 1; }
+                }
+                return answered ? 0 : -1;
+            });
+            result["Purge"] = EventQuery("Purge", () => ReadStatus(player).ModeValue == settings.Labels.PurgeName ? 1 : 0);
+            eventCounts = result;
+            return result;
+        }
+
+        private int CountNative<T>(Func<T, bool> predicate) where T : BaseEntity
+        {
+            int count = 0;
+            foreach (T entity in UnityEngine.Object.FindObjectsOfType<T>())
+                if (entity != null && !entity.IsDestroyed && predicate(entity)) count++;
+            return count;
+        }
+
+        private void CmdEventsDebug(ConsoleSystem.Arg arg)
+        {
+            if (arg.Player() != null && !arg.Player().IsAdmin && !permission.UserHasPermission(arg.Player().UserIDString, AdminPermission)) return;
+            nextEventScan = 0f;
+            var counts = EventSnapshot(arg.Player());
+            arg.ReplyWith(eventSource);
+            foreach (string key in EventKeys)
+                arg.ReplyWith(key + ": " + counts[key] + " | artwork=" + (!string.IsNullOrEmpty(StoredPng("NightshadeInfo.Event.v21." + key, eventImagesQueued.Contains(key), false))));
+        }
+        private string EventSignature(Dictionary<string, int> counts)
+        {
+            if (counts == null) return "unavailable";
+            var sb = new System.Text.StringBuilder();
+            foreach (string artKey in ThemeKeys) sb.Append(ThemePng(artKey)).Append('|');
+            foreach (string key in EventKeys) { int n; counts.TryGetValue(key, out n); sb.Append(n).Append('|'); sb.Append(StoredPng("NightshadeInfo.Event.v21." + key, eventImagesQueued.Contains(key), false)).Append('|'); }
+            return sb.ToString();
+        }
+        private void DrawActive(CuiElementContainer c, string parent, BasePlayer player, float width, ref float y)
+        {
+            var counts = EventSnapshot(player);
+            View view;
+            if (open.TryGetValue(player.userID, out view)) view.EventSignature = EventSignature(counts);
+            if (counts.ContainsValue(-1)) {
+                Label(c, parent + ".EventWarning", parent, "Some event statuses are not verified yet.", Hex(settings.WarnColor), 12, TextAnchor.MiddleLeft, false, "0 1", "0 1", Px(0, -(y+22)), Px(width, -y));
+                y += 26;
+            }
+            DrawEventGroup(c, parent, width, ref y, counts, true);
+            Box(c, parent + ".EventDivider", parent, Hex(settings.Accent, 0.65f), "0 1", "0 1", Px(0, -(y+2)), Px(width, -y), null);
+            Theme(c,parent+".EventDividerArt",parent,"divider","0 1","0 1",Px(0,-(y+8)),Px(width,-y));
+            y += 16;
+            DrawEventGroup(c, parent, width, ref y, counts, false);
+        }
+        private void DrawEventGroup(CuiElementContainer c, string parent, float width, ref float y, Dictionary<string, int> counts, bool active)
+        {
+            string heading = active ? "ACTIVE NOW" : "NOT CURRENTLY RUNNING / UNVERIFIED";
+            string section = parent + (active ? ".LiveHeading" : ".IdleHeading");
+            Box(c, section, parent, Hex("#21172C"), "0 1", "0 1", Px(0,-(y+24)), Px(width,-y), null);
+            Theme(c,section+".Art",section,"tab");
+            Box(c, section+".Dot", section, Hex(active ? settings.PveColor : settings.MutedColor), "0 0.5", "0 0.5", "8 -3", "14 3", null);
+            Label(c, section+".Label", section, heading, Hex("#F4F1EA"), 12, TextAnchor.MiddleLeft, true, "0 0", "1 1", "22 0", "-8 0");
+            y += 30;
+            const int columns = 4;
+            const float gap = 8;
+            float w = (width - gap * (columns - 1)) / columns;
+            int index = 0;
+            for (int i=0; i<EventKeys.Length; i++)
+            {
+                string key = EventKeys[i]; int n; counts.TryGetValue(key, out n);
+                if ((n > 0) != active) continue;
+                float x = (index % columns) * (w + gap), top = y + (index / columns) * (w + 26 + gap);
+                string name = parent + ".Event." + key;
+                Box(c, name, parent, Hex("#16131C"), "0 1", "0 1", Px(x, -(top+w+24)), Px(x+w, -top), null);
+                string png = active ? StoredPng("NightshadeInfo.Event.v21." + key, eventImagesQueued.Contains(key), false) : ThemePng("idle_"+key);
+                if (string.IsNullOrEmpty(png)) png = StoredPng("NightshadeInfo.Event.v21." + key, eventImagesQueued.Contains(key), false);
+                if (!string.IsNullOrEmpty(png)) c.Add(new CuiElement { Name = name + ".Art", Parent = name, Components = { new CuiRawImageComponent { BlocksRaycast = false, Png = png, Color = active || !string.IsNullOrEmpty(ThemePng("idle_"+key)) ? "1 1 1 1" : "0.6 0.6 0.6 1" }, new CuiRectTransformComponent { AnchorMin = "0 0", AnchorMax = "1 1", OffsetMin = "0 24", OffsetMax = "0 0" } } });
+                else Label(c, name + ".Fallback", name, EventNames[i], Hex(settings.TextColor), 12, TextAnchor.MiddleCenter, true, "0 0", "1 1", "2 24", "-2 0");
+                Label(c, name + ".State", name, active ? (n > 1 ? "ACTIVE x" + n : "ACTIVE") : (n < 0 ? "UNKNOWN" : "OFFLINE"), Hex(active ? settings.PveColor : (n < 0 ? settings.WarnColor : settings.MutedColor)), 11, TextAnchor.MiddleCenter, true, "0 0", "1 0", "0 0", "0 24");
+                index++;
+            }
+            if (index == 0) { DrawHeading(c, parent, active ? (counts.ContainsValue(-1) ? "No confirmed active events." : "No tracked events are running.") : "All tracked events are running.", 0, width, ref y); }
+            else y += ((index + columns - 1) / columns) * (w + 26 + gap);
+        }
+        private static Page ActivePage() => new Page { Id = "active", Title = "Active Events", Layout = "active", Commands = new List<string> { "active" }, Tabs = new List<Tab> { new Tab { Title = "Active Events" } } };
+        private static Page AdminPage() => new Page { Id = "admin", Title = "Admin", RequiredPermission = AdminPermission, Commands = new List<string> { "admininfo" }, Tabs = new List<Tab> {
+            new Tab { Title = "Server & Events", Columns = new List<Column> { Col(Bk("EVENT MANAGEMENT", L("/nsevents - event scheduler (nightshadeevents.admin)."), L("/purge start [duration], extend [duration], stop, status - purge management (nightshadepurgestatus.admin).")), Bk("PVP MANAGEMENT", L("/nspvptest, /nspvppvp, /nspvpwhy - PvP diagnostics (nightshadepvpweekend.admin)."), L("nspvp.faketime, nspvp.window, nspvp.forcepvp, nspvp.pvpweekend, nspvp.why, nspvp.check, nspvp.debug - console tools.")), Bk("ACCESS", L("This guide does not grant underlying command permissions."))) } },
+            new Tab
+                    {
+                        Title = "Builder",
+                        Commands = new List<string> { "raidbuilderinfo", "raidbuildinfo", "raidguide" },
+                        Columns = new List<Column>
+                        {
+                            Col(Bk("RAIDBASE BUILDER",
+                                L("\u2022 Raidbase builder access is admin-only after vetting. This is not a public toy box.", "warn"),
+                                L("\u2022 For players approved to help build or test raidbase content."),
+                                L("\u2022 Permissions are assigned by an admin only after vetting."),
+                                L("\u2022 Do not share commands, bases, or access with unapproved players."),
+                                L("/raid ready [pve|pvp], /raid start [pve|pvp], /raid cancel, /raid end confirm, /raid reload - restricted builder operations."),
+                                L("/raidbaseready, /raidbasereload - restricted aliases."),
+                                L("\u2022 /raidbasestart \u2014 start a player raidbase build session"),
+                                L("\u2022 /raidreadypve \u2014 mark the saved raidbase ready for PvE"),
+                                L("\u2022 /raidreadypvp \u2014 mark the saved raidbase ready for PvP"),
+                                L("\u2022 /raidbaseend \u2014 end the active raidbase session"),
+                                L("\u2022 Build clean, playable bases with accessible paths and fair loot flow."),
+                                L("\u2022 Avoid traps that softlock players, exploit terrain, or create impossible raid paths."),
+                                L("\u2022 Ask an admin before making major format changes.")))
+                        }
+                    }
+        } };
+
         private static Settings Defaults()
         {
             return new Settings
             {
                 ToggleCommands = new List<string> { "info", "start" },
                 ShowOnFirstJoin = false,
+                ContentRevision = 7,
                 LogoUrl = "",
                 ServerName = "Nightshade",
-                ServerTag = "Solo/Duo",
-                Pages = new List<Page>
-                {
-                    HomePage(),
-                    RulesPage(),
-                    DiscordPage(),
-                    CommandsPage(),
-                    SystemsPage(),
-                    EventsPage(),
-                    VipPage()
-                }
+                ServerTag = "Solo / Duo",
+                Pages = new List<Page> { HomePage(), RulesPage(), CommandsPage(), SystemsPage(), EventsPage(), ActivePage(), VipPage(), AdminPage(), DiscordPage() }
             };
         }
 
@@ -1546,7 +1844,7 @@ namespace Oxide.Plugins
                                 L("\u2022 Monthly wipe: first Thursday at 2:00 PM Eastern, unless Discord says otherwise."),
                                 L("\u2022 Custom progression through /shop, Skill Tree, events, and VIP perks."),
                                 L("\u2022 Event loot is public. Hacked crates, supply drops, and heli or Bradley crates are not locked."),
-                                L("\u2022 Base boxes stay yours. Sleeping players stay protected.")),
+                                L("\u2022 Base storage and sleeper death loot follow Nightshade protection rules.")),
                             Bk("WHERE TO START",
                                 L("\u2022 Rules has the full list. Discord has the invite and a QR code."),
                                 L("\u2022 Commands is next. /shop is there when you want to spend RP."))
@@ -1600,87 +1898,164 @@ namespace Oxide.Plugins
             };
         }
 
-        private static Page DiscordPage()
+        private class GuideEntry
         {
-            return new Page
+            public string Category, Plugin, Command, Description, Permission;
+            public bool Admin;
+        }
+        private static GuideEntry G(string category, string plugin, string command, string description, string required, bool admin = false)
+        { return new GuideEntry { Category=category, Plugin=plugin, Command=command, Description=description, Permission=required, Admin=admin }; }
+        private static readonly GuideEntry[] Guide = {
+            G("General", "", "/info /start", "Open the server handbook", "", false),
+            G("General", "", "/rules /rule", "Server rules", "", false),
+            G("General", "", "/commands /cmds /command", "Your available commands", "", false),
+            G("General", "", "/systems /sys", "Server systems", "", false),
+            G("General", "", "/events /eventinfo /help", "Event guides", "", false),
+            G("General", "", "/active", "Live event dashboard", "", false),
+            G("General", "", "/vip /vipinfo", "Membership benefits", "", false),
+            G("General", "", "/discord /discordinfo", "Discord information", "", false),
+            G("General", "", "/hordehelp /hordeshelp", "Defendable Homes guide", "", false),
+            G("General", "", "/rbinfo /raidablebasesinfo", "Raidable Bases guide", "", false),
+            G("General", "", "/pvpinfo /pvpzonesinfo", "PvP rules", "", false),
+            G("General", "", "/viphelp /donationinfo /donateinfo", "Donation information", "", false),
+            G("General", "NightshadeLootProtection", "/loot", "Inspect container ownership", "", false),
+            G("General", "NightshadeLootProtection", "/share", "Manage container sharing", "", false),
+            G("General", "NightshadePVPWeekend", "/raidredeem 6h | 1d | weekend", "Redeem a shield voucher at your TC", "", false),
+            G("General", "NightshadePVPWeekend", "/raidredeem 1h", "Legacy voucher", "", false),
+            G("General", "NightshadePVPWeekend", "/raidshield", "Inspect shield status", "", false),
+            G("General", "NightshadePVPWeekend", "/raidvoucher", "Legacy voucher command", "", false),
+            G("General", "NightshadeChat", "/chat", "Chat settings", "", false),
+            G("General", "NightshadeChat", "/cname", "Customize name", "nightshadechat.customname", false),
+            G("Building", "RemoverTool", "/remove", "Remove owned structures", "removertool.normal|removertool.all", false),
+            G("Building", "NightshadeLocker", "/nslock", "Lock and door settings", "nightshadelocker.use|nightshadelocker.admin", false),
+            G("Building", "NightshadeLocker", "/nslock closer | uncloser | closetoggle", "Automatic door closing (additional ownership checks)", "nightshadelocker.autoclose", false),
+            G("Building", "NightshadeRecycler", "/pickuprecycler /pickupslotmachine", "Pick up owned deployables", "nightshaderecycler.pickup|nightshaderecycler.admin", false),
+            G("Building", "WirelessPower", "/power", "Wireless power", "wirelesspower.use", false),
+            G("Building", "SignArtist", "/sil /sili", "Apply an image", "signartist.url", false),
+            G("Building", "SignArtist", "/silt", "Apply text", "signartist.text", false),
+            G("Progression", "SkillTree", "/st /skills /skilltree", "Skill Tree", "skilltree.chat", false),
+            G("Progression", "SkillTree", "/togglebc", "Toggle bonus crafting", "skilltree.togglebc", false),
+            G("Progression", "Backpacks", "/backpack /backpack.open", "Open backpack", "backpacks.use", false),
+            G("Progression", "Backpacks", "/backpack.next /backpack.prev /backpack.previous", "Backpack pages", "backpacks.use", false),
+            G("Progression", "Backpacks", "/backpack.fetch", "Retrieve items", "backpacks.fetch&backpacks.use", false),
+            G("Cosmetics", "Skinner", "/skin /s /skinbox /sb", "Skin menu", "skinner.default", false),
+            G("Cosmetics", "Skinner", "/skinitem /si /skindeployed /sd", "Skin deployed items", "skinner.items", false),
+            G("Cosmetics", "Skinner", "/skincraft /sc", "Crafting skins", "skinner.craft", false),
+            G("Cosmetics", "Skinner", "/skininv /sinv", "Inventory skins", "skinner.skininv", false),
+            G("Cosmetics", "Skinner", "/skincon /scon", "Container skins", "skinner.skincon", false),
+            G("Cosmetics", "Skinner", "/skinbase /skinbuilding", "Building skins", "skinner.skinbase", false),
+            G("Cosmetics", "Skinner", "/skinall /sall", "All items", "skinner.skinall", false),
+            G("Cosmetics", "Skinner", "/skinauto /sauto", "Auto skinning", "skinner.skinauto", false),
+            G("Cosmetics", "Skinner", "/skinteam /stm", "Team skins", "skinner.skinteam", false),
+            G("Cosmetics", "Skinner", "/skinrequest", "Request workshop skin", "skinner.skinrequest", false),
+            G("Events & VIP", "VIPPerks", "/afk", "AFK mode", "vipperks.vip|vipperks.vipx", false),
+            G("Events & VIP", "NPCHealthBar", "/npcbar", "NPC health bar", "npchealthbar.use", false),
+            G("Events & VIP", "DefendableHomes", "/checkfoundations", "Check event foundations", "", false),
+            G("Server & Events", "NightshadeEvents", "/nsevents", "Event scheduler", "nightshadeevents.admin", true),
+            G("Server & Events", "NightshadePurgeStatus", "/purge start | extend | stop | status", "Purge management", "nightshadepurgestatus.admin", true),
+            G("Server & Events", "NightshadePVPWeekend", "/nspvptest /nspvppvp /nspvpwhy", "PvP diagnostics", "nightshadepvpweekend.admin", true),
+            G("Builder", "NightshadeRaidbase", "/raid ready [pve|pvp] /raidbaseready", "Prepare raid base", "nightshade.raidbase.ready|nightshade.raidbase.admin", true),
+            G("Builder", "NightshadeRaidbase", "/raidreadypve /raidreadypvp", "Prepare mode", "nightshade.raidbase.ready|nightshade.raidbase.admin", true),
+            G("Builder", "NightshadeRaidbase", "/raid start [pve|pvp] /raidbasestart", "Start raid base", "nightshade.raidbase.start|nightshade.raidbase.admin", true),
+            G("Builder", "NightshadeRaidbase", "/raid cancel /raid end confirm /raidbaseend", "Stop raid base", "nightshade.raidbase.start|nightshade.raidbase.admin", true),
+            G("Builder", "NightshadeRaidbase", "/raid reload /raidbasereload", "Reload loot", "nightshade.raidbase.admin|nightshade.raidbase.admin", true)
+        };
+        private bool GuidePermission(BasePlayer player, string expression)
+        {
+            if (string.IsNullOrWhiteSpace(expression)) return true;
+            foreach (string alternative in expression.Split('|'))
             {
-                Id = "discord",
-                Title = "Discord",
-                Layout = "discord",
-                Commands = new List<string> { "discord", "discordinfo" },
-                Tabs = new List<Tab>
-                {
-                    new Tab
-                    {
-                        Title = "Discord",
-                        DiscordTitle = "JOIN THE SERVER",
-                        DiscordInvite = "discord.gg/dFmeweQmsy",
-                        DiscordQr = "",
-                        DiscordQrInviteMin = "0.2379 0.3154",
-                        DiscordQrInviteMax = "0.5849 0.4096",
-                        DiscordLines = new List<Line>
-                        {
-                            L("\u2022 Wipe changes, events, and support are posted in Discord."),
-                            L("\u2022 Select the link on the picture to copy it, or scan the QR code."),
-                            L("\u2022 Donate through the store link in Discord. After you donate, post in the donation channel with your in-game name."),
-                            L("\u2022 VIP is permanent after one donation, unless you break the rules."),
-                            L("\u2022 VIPx is a monthly subscription.", "muted")
-                        }
-                    }
+                bool all = true;
+                foreach (string part in alternative.Split('&'))
+                { if (!permission.UserHasPermission(player.UserIDString, part.Trim())) { all = false; break; } }
+                if (all) return true;
+            }
+            return false;
+        }
+        private JObject GuideConfig(string plugin)
+        {
+            try { return JObject.Parse(File.ReadAllText(Path.Combine(Interface.Oxide.ConfigDirectory, plugin + ".json"))); }
+            catch { return null; }
+        }
+        private string GuideAliases(JToken token, string fallback)
+        {
+            if (token == null) return fallback;
+            var result = new List<string>();
+            if (token is JArray) { foreach (JToken item in token) { string v = item.ToString().Trim().TrimStart('/'); if (v.Length > 0) result.Add("/" + v); } }
+            else { string v = token.ToString().Trim().TrimStart('/'); if (v.Length > 0) result.Add("/" + v); }
+            return string.Join(" ", result.ToArray());
+        }
+        private void DrawCommandGuide(CuiElementContainer c, string parent, BasePlayer player, bool admin, string category, float width, ref float y)
+        {
+            if (admin && !permission.UserHasPermission(player.UserIDString, AdminPermission)) return;
+            var entries = new List<GuideEntry>(Guide);
+            if (settings.ExtraCommands != null) entries.AddRange(settings.ExtraCommands);
+            if (!admin && category == "Progression")
+            {
+                JObject shop = GuideConfig("NightshadeShop");
+                if (shop != null) {
+                    string req = (bool?)shop["Require Use Permission (nightshadeshop.use)"] == true ? "nightshadeshop.use|nightshadeshop.admin" : "";
+                    entries.Add(G(category,"NightshadeShop",GuideAliases(shop["Chat Commands"],"/shop /store"),"RP market",req));
+                    entries.Add(G(category,"NightshadeShop","/perks /vipdailykit /vip4daykit","Open shop Kits tab; claiming requires kit eligibility",req));
                 }
-            };
+                JObject cases = GuideConfig("Cases");
+                if (cases != null) entries.Add(G(category,"Cases",GuideAliases(cases["Commands"] ?? cases["Команды"],"/cases /opencase"),"Cases menu",(string)(cases["Permission (ex: cases.use)"] ?? cases["Разрешение (например: cases.use)"]) ?? ""));
+            }
+            int shown = 0;
+            DrawHeading(c,parent,admin ? "AUTHORIZED COMMANDS" : "YOUR AVAILABLE COMMANDS",0,width,ref y);
+            foreach (GuideEntry e in entries)
+            {
+                if (e == null || e.Admin != admin || e.Category != category || string.IsNullOrWhiteSpace(e.Command)) continue;
+                if (!string.IsNullOrEmpty(e.Plugin) && FindEventPlugin(e.Plugin) == null) continue;
+                if (!GuidePermission(player,e.Permission)) continue;
+                string command = e.Command;
+                if (e.Plugin == "NightshadeLocker" && command == "/nslock") { JObject cfg=GuideConfig(e.Plugin); if(cfg!=null) command=GuideAliases(cfg["Chat commands"],command); }
+                if (e.Plugin == "NightshadeChat" && command == "/chat") { JObject cfg=GuideConfig(e.Plugin); if(cfg!=null) command=GuideAliases(cfg["Menu chat command"],command); }
+                string row = parent + ".Guide." + shown++;
+                float h = Mathf.Max(38f, Rows(command,width-20,12)*16f + Rows(e.Description,width-20,11)*15f + 10f);
+                Box(c,row,parent,Hex(shown%2==0?"#1C1426":"#15101D",0.96f),"0 1","0 1",Px(0,-(y+h)),Px(width,-y),null);
+                Label(c,row+".Command",row,command,Hex(settings.Accent),12,TextAnchor.UpperLeft,true,"0 0","1 1","10 4","-8 -5");
+                float commandH=Rows(command,width-20,12)*16f;
+                Label(c,row+".Description",row,e.Description,Hex(settings.TextColor),11,TextAnchor.UpperLeft,false,"0 0","1 1","10 3",Px(-8,-5-commandH));
+                y += h+4;
+            }
+            if (shown==0) DrawHeading(c,parent,"No verified commands available in this category.",0,width,ref y);
+        }
+        private const string SharedBorderKey = "NightshadeInfo.Art.v21.border";
+        private bool sharedBorderQueued;
+        private readonly HashSet<string> themeQueued = new HashSet<string>();
+        private static readonly string[] ThemeKeys = { "border", "card", "divider", "header", "icon_active", "icon_admin", "icon_commands", "icon_discord", "icon_events", "icon_home", "icon_rules", "icon_systems", "icon_vip", "idle_AirDrop", "idle_ArmoredTrain", "idle_Bradley", "idle_Cargo", "idle_Convoy", "idle_DeepSea", "idle_Defend", "idle_Dungeon", "idle_Harbor", "idle_PatrolHeli", "idle_Purge", "idle_Raids", "nav", "nav_selected", "quick", "section", "start", "tab", "welcome", "status_Mode", "status_Pvp", "status_Purge", "status_Pop" };
+        private void QueueSharedBorder()
+        {
+            if (ImageLibrary == null || !ImageLibrary.IsLoaded) return;
+            foreach (string key in ThemeKeys)
+            {
+                if (themeQueued.Contains(key)) continue;
+                try {
+                    string path = Path.Combine(Interface.Oxide.DataDirectory, "Nightshade", "NightshadeInfo", "Art", key + ".png");
+                    if (!File.Exists(path)) { WarnImage("Missing theme artwork: " + path); continue; }
+                    byte[] bytes = File.ReadAllBytes(path);
+                    if (bytes.Length > ImageMaxBytes || bytes.Length < 8 || !IsPng(bytes)) continue;
+                    object result = ImageLibrary.Call("AddImageData", "NightshadeInfo.Art.v21." + key, bytes, 0UL, (Action)null);
+                    if (result is bool && (bool)result) themeQueued.Add(key);
+                } catch(Exception ex) { WarnImage("Theme artwork " + key + ": " + ex.Message); }
+            }
+            sharedBorderQueued = themeQueued.Contains("border");
+        }
+        private string ThemePng(string key) => StoredPng("NightshadeInfo.Art.v21." + key, themeQueued.Contains(key), false);
+        private void Theme(CuiElementContainer c, string name, string parent, string key, string amin = "0 0", string amax = "1 1", string omin = "0 0", string omax = "0 0")
+        {
+            string png = ThemePng(key);
+            if (string.IsNullOrEmpty(png)) return;
+            c.Add(new CuiElement { Name=name, Parent=parent, Components={new CuiRawImageComponent { BlocksRaycast = false,Png=png,Color="1 1 1 1",Sprite="assets/content/textures/generic/fulltransparent.tga"},new CuiRectTransformComponent {AnchorMin=amin,AnchorMax=amax,OffsetMin=omin,OffsetMax=omax}} });
+        }
+        private void DrawSharedBorder(CuiElementContainer c,string frame)
+        {
+            if (settings.UseBorder) Theme(c,frame+".Artwork",frame,"border");
         }
 
-        private static Page CommandsPage()
-        {
-            return new Page
-            {
-                Id = "commands",
-                Title = "Commands",
-                Commands = new List<string> { "commands", "cmds", "command" },
-                Tabs = new List<Tab>
-                {
-                    new Tab
-                    {
-                        Title = "Commands",
-                        Columns = new List<Column>
-                        {
-                            Col(
-                                Bk("CORE",
-                                    L("\u2022 /info \u2014 open this panel"),
-                                    L("\u2022 /rules \u2014 the Rules tab"),
-                                    L("\u2022 /discord \u2014 invite and QR code"),
-                                    L("\u2022 /commands \u2014 this list"),
-                                    L("\u2022 /systems \u2014 server systems"),
-                                    L("\u2022 /events \u2014 events and help"),
-                                    L("\u2022 /vip \u2014 VIP perks and donation help")),
-                                Bk("HOMES",
-                                    L("\u2022 /sethome <name> \u2014 save a home"),
-                                    L("\u2022 /home <name> \u2014 teleport home"),
-                                    L("\u2022 /removehome <name> \u2014 remove a home"),
-                                    L("\u2022 Player-to-player teleport commands are not listed for next wipe.", "muted"))),
-                            Col(
-                                Bk("PROGRESSION",
-                                    L("\u2022 /shop or /store \u2014 the RP shop"),
-                                    L("\u2022 /skills, /skilltree, /st \u2014 Skill Tree"),
-                                    L("\u2022 /perks \u2014 open the shop Kits tab"),
-                                    L("\u2022 /perks daily and /perks 4day \u2014 open the shop Kits tab")),
-                                Bk("SKINS, LOOT, HELP",
-                                    L("\u2022 /skin, /skincraft, /skinitem, /skininv, /skinauto, /skinbase"),
-                                    L("\u2022 /skinrequest <WorkshopID> \u2014 request a Workshop skin"),
-                                    L("\u2022 /loot \u2014 who owns the container you are looking at"),
-                                    L("\u2022 /share, /share list, /share remove, /share clear"),
-                                    L("\u2022 /hordehelp \u2014 Hordes help"),
-                                    L("\u2022 /checkfoundations \u2014 Defendable Homes foundations"),
-                                    L("\u2022 /raidbuilderinfo \u2014 vetted raidbase builder help"),
-                                    L("\u2022 /raidredeem 6h, /raidredeem 1d, or /raidredeem weekend \u2014 redeem a raid shield at your TC"),
-                                    L("\u2022 /raidshield \u2014 shield time on the TC you are looking at"),
-                                    L("\u2022 /tug or /tugboat \u2014 VIPx tugboat license")))
-                        }
-                    }
-                }
-            };
-        }
+        private static Page CommandsPage() => new Page { Id = "commands", Title = "Commands", Commands = new List<string> { "commands", "cmds", "command" }, Tabs = GuideTabs("General", "Building", "Progression", "Cosmetics", "Events & VIP") };
+        private static List<Tab> GuideTabs(params string[] names) { var tabs = new List<Tab>(); foreach (string name in names) tabs.Add(new Tab { Title = name }); return tabs; }
 
         private static Page SystemsPage()
         {
@@ -1758,7 +2133,6 @@ namespace Oxide.Plugins
                                     L("\u2022 Read the difficulty before you start one.")),
                                 Bk("HELP PAGES",
                                     L("\u2022 /hordehelp \u2014 Hordes rules"),
-                                    L("\u2022 /raidbuilderinfo \u2014 vetted raidbase builder commands"),
                                     L("\u2022 /rbinfo \u2014 raidable bases"),
                                     L("\u2022 /pvpinfo \u2014 where PvP is allowed")))
                         }
@@ -1794,6 +2168,7 @@ namespace Oxide.Plugins
                         Columns = new List<Column>
                         {
                             Col(Bk("RAIDABLE BASES",
+                                L("Unlock times below are from the existing server guide; check actual raid availability in game.", "muted"),
                                 L("\u2022 Raidable Bases are event bases. They are not player bases."),
                                 L("\u2022 Player bases stay protected outside the PvP weekend and Purge."),
                                 L("\u2022 Easy: available right away for everyone."),
@@ -1804,26 +2179,6 @@ namespace Oxide.Plugins
                                 L("\u2022 Do not interfere with another player's PvE raid unless the event rules allow it."),
                                 L("\u2022 PvP raid bases, the weekend window, and Purge are different. Read the card."),
                                 L("\u2022 If you started it, finish it.")))
-                        }
-                    },
-                    new Tab
-                    {
-                        Title = "Builder",
-                        Commands = new List<string> { "raidbuilderinfo", "raidbuildinfo", "raidguide" },
-                        Columns = new List<Column>
-                        {
-                            Col(Bk("RAIDBASE BUILDER",
-                                L("\u2022 Raidbase builder access is admin-only after vetting. This is not a public toy box.", "warn"),
-                                L("\u2022 For players approved to help build or test raidbase content."),
-                                L("\u2022 Permissions are assigned by an admin only after vetting."),
-                                L("\u2022 Do not share commands, bases, or access with unapproved players."),
-                                L("\u2022 /raidbasestart \u2014 start a player raidbase build session"),
-                                L("\u2022 /raidreadypve \u2014 mark the saved raidbase ready for PvE"),
-                                L("\u2022 /raidreadypvp \u2014 mark the saved raidbase ready for PvP"),
-                                L("\u2022 /raidbaseend \u2014 end the active raidbase session"),
-                                L("\u2022 Build clean, playable bases with accessible paths and fair loot flow."),
-                                L("\u2022 Avoid traps that softlock players, exploit terrain, or create impossible raid paths."),
-                                L("\u2022 Ask an admin before making major format changes.")))
                         }
                     },
                     new Tab
@@ -1841,7 +2196,8 @@ namespace Oxide.Plugins
                                 L("\u2022 Outside those, do not attack players or raid bases."),
                                 L("\u2022 Home shows which of PVE, PVP, or PURGE is on right now.")))
                         }
-                    }
+                    },
+                    new Tab { Title = "World events", Columns = new List<Column> { Col(Bk("WORLD ENCOUNTERS", L("Convoy: moving road encounter; watch event notices and map markers."), L("Armored Train: train combat encounter; check announcement for location."), L("Bradley Drops and Heli Signals: player-triggered encounters; check signal tier before use."), L("Dungeon Events: dungeon combat encounters."), L("Island Storm: storm event; follow warnings."), L("Scrap Worm: event encounter; follow map and chat notices."), L("Survival Arena: arena event; follow event registration instructions."), L("Traffic Drivers: road encounters."), L("Hide and Seek: announced search event."), L("Exact timers, tiers and loot depend on current configuration."))) } }
                 }
             };
         }
@@ -1862,6 +2218,7 @@ namespace Oxide.Plugins
                         Columns = new List<Column>
                         {
                             Col(Bk("VIP",
+                                L("Listed tier benefits are from the existing server guide; current permissions and settings determine access.", "muted"),
                                 L("\u2022 Permanent \u2014 one donation", "accent"),
                                 L("\u2022 Kept unless you break the rules."),
                                 L("\u2022 4 /home slots instead of 3."),
@@ -1921,6 +2278,17 @@ namespace Oxide.Plugins
                     }
                 }
             };
+        }
+
+        private static Page DiscordPage()
+        {
+            return new Page { Id = "discord", Title = "Discord", Layout = "discord", Commands = new List<string> { "discord", "discordinfo" }, Tabs = new List<Tab> {
+                new Tab { Title = "Discord", DiscordTitle = "JOIN NIGHTSHADE", DiscordInvite = "discord.gg/dFmeweQmsy", DiscordQr = "", DiscordLines = new List<Line> {
+                    L("Wipe notices, events, giveaways, server support and donation information are posted in Discord."),
+                    L("Use the invite in the right-hand card, or scan the QR image if configured."),
+                    L("Rules and current event announcements override outdated screenshots.", "muted")
+                } }
+            } };
         }
 
         private static Block Bk(string heading, params Line[] lines)
