@@ -48,6 +48,35 @@ namespace Carbon.Plugins
             return false;
         }
 
+        // Vehicle fuel, engine parts, and module storage. True means this plugin does not block.
+        // A modular-car code lock is still enforced by vanilla after a null hook result.
+        public struct VehicleOpenRequest
+        {
+            public bool Admin;
+            public bool ExplicitShare;
+            public bool MountedOnVehicle;
+            public bool LockPermission;
+            public bool OwnerOrTeam;
+            public bool BuildingPrivilege;
+            public bool Unowned;
+            public bool HasCupboard;
+            public bool WeekendOrPurge;
+            public bool RaidProtectedAgainstOutsiders;
+        }
+
+        public static bool AllowVehicleStorageOpen(VehicleOpenRequest request)
+        {
+            if (request.Admin || request.ExplicitShare || request.MountedOnVehicle || request.LockPermission)
+                return true;
+            if (request.OwnerOrTeam || request.BuildingPrivilege)
+                return true;
+            if (request.Unowned && !request.HasCupboard)
+                return true;
+            if (request.WeekendOrPurge && !request.RaidProtectedAgainstOutsiders)
+                return true;
+            return false;
+        }
+
         public static DateTime AsUtc(DateTime value)
         {
             if (value.Kind == DateTimeKind.Local) return value.ToUniversalTime();
@@ -72,8 +101,8 @@ namespace Carbon.Plugins
     }
 
 #if !NIGHTSHADE_LOOT_TESTS
-    [Info("NightshadeLootProtection", "Nightshade", "1.3.3")]
-    [Description("Team-shared player containers. Everyone else has to destroy the container. Raid protection still blocks that damage.")]
+    [Info("NightshadeLootProtection", "Nightshade", "1.3.4")]
+    [Description("Team-shared player containers. Vehicle storage follows the vehicle owner, their team, and building privilege. Everyone else has to destroy the container. Raid protection still blocks that damage.")]
     public class NightshadeLootProtection : CarbonPlugin
     {
         #region Fields
@@ -297,6 +326,10 @@ namespace Carbon.Plugins
             public bool UseTeams { get; set; } = true;
             public bool UseCupboard { get; set; } = true;
             public bool OnlyInCupboardRange { get; set; } = true;
+
+            // Missing on older configs. ApplyVehicleStorageDefault keeps true unless the file says false.
+            [JsonProperty("Allow vehicle storage for the owner, team, and building privilege")]
+            public bool AllowVehicleStorage { get; set; } = true;
         }
 
         private class CorpseConfig
@@ -367,6 +400,7 @@ namespace Carbon.Plugins
                 if (_config.TurretTcAuth == null)
                     _config.TurretTcAuth = new TurretTcAuthConfig();
                 ApplyLegacyWeekendKey();
+                ApplyVehicleStorageDefault();
                 // Rewrite once after a legacy copy so the new keys are on disk.
                 // Later loads do not rewrite the config.
                 if (copiedLegacy)
@@ -418,6 +452,29 @@ namespace Carbon.Plugins
             catch (Exception ex)
             {
                 PrintWarning("NightshadeLootProtection could not read legacy weekend keys: " + ex.Message);
+            }
+        }
+
+        // Older NightshadeLootProtection.json files do not have this key.
+        // Leave every saved value as it is. Only a missing key turns the rule on.
+        private void ApplyVehicleStorageDefault()
+        {
+            if (_config == null || _config.StorageProtection == null) return;
+            try
+            {
+                string path = Path.Combine(Interface.Oxide.ConfigDirectory, "NightshadeLootProtection.json");
+                if (!File.Exists(path)) return;
+                JObject root = JObject.Parse(File.ReadAllText(path));
+                JObject storage = root["StorageProtection"] as JObject;
+                const string key = "Allow vehicle storage for the owner, team, and building privilege";
+                if (storage == null || storage[key] == null)
+                    _config.StorageProtection.AllowVehicleStorage = true;
+                else if (storage[key].Type == JTokenType.Boolean)
+                    _config.StorageProtection.AllowVehicleStorage = (bool)storage[key];
+            }
+            catch (Exception ex)
+            {
+                PrintWarning("NightshadeLootProtection could not read the vehicle storage key: " + ex.Message);
             }
         }
 
@@ -1486,6 +1543,161 @@ namespace Carbon.Plugins
 
         #region Loot Access Control
 
+        // A built-in vehicle container is parented to the chassis or a module.
+        // A wooden box, stash, or other deployable sitting on a boat is not one of these.
+        private static bool IsPlayerDeployable(BaseEntity entity)
+        {
+            if (entity == null) return false;
+            if (entity is BoxStorage || entity is StashContainer || entity is VendingMachine || entity is DropBox ||
+                entity is Locker || entity is BuildingPrivlidge || entity is BaseOven || entity is PlanterBox ||
+                entity is Workbench || entity is RepairBench || entity is ResearchTable || entity is MixingTable ||
+                entity is Composter || entity is ChickenCoop || entity is Beehive || entity is WeaponRack ||
+                entity is SleepingBag || entity is Door || entity is Recycler || entity is AutoTurret ||
+                entity is FlameTurret || entity is GunTrap || entity is HitchTrough || entity is ComputerStation ||
+                entity is WaterCatcher)
+                return true;
+            string name = entity.ShortPrefabName;
+            return !string.IsNullOrEmpty(name) && name.IndexOf("deployed", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static BaseEntity VehicleRoot(BaseEntity entity)
+        {
+            BaseEntity current = entity;
+            for (int i = 0; i < 8 && current != null; i++)
+            {
+                BaseVehicleModule module = current as BaseVehicleModule;
+                if (module != null && module.Vehicle != null)
+                    return module.Vehicle;
+                if (module == null && current is BaseVehicle)
+                    return current;
+                BaseEntity parent = current.GetParentEntity();
+                if (parent == null || parent == current) break;
+                current = parent;
+            }
+            return null;
+        }
+
+        private static bool IsFuelContainer(BaseEntity vehicle, BaseEntity entity)
+        {
+            BaseVehicle root = vehicle as BaseVehicle;
+            if (root == null || entity == null) return false;
+            EntityFuelSystem fuel = root.GetFuelSystem() as EntityFuelSystem;
+            if (fuel == null) return false;
+            StorageContainer tank = fuel.GetFuelContainer();
+            return tank != null && tank == entity;
+        }
+
+        // Engine parts, storage modules, fuel tanks, and other built-in vehicle inventories.
+        private static bool IsVehicleInventory(BaseEntity entity, out BaseEntity vehicle)
+        {
+            vehicle = null;
+            if (entity == null || IsPlayerDeployable(entity)) return false;
+            if (entity is DroppedItemContainer || entity is LootableCorpse || entity is LootContainer)
+                return false;
+            vehicle = VehicleRoot(entity);
+            if (vehicle == null) return false;
+            if (entity is Rust.Modular.EngineStorage) return true;
+            BaseEntity parent = entity.GetParentEntity();
+            if (parent is BaseVehicleModule || parent is BaseVehicle) return true;
+            return IsFuelContainer(vehicle, entity);
+        }
+
+        private static bool MountedOnVehicle(BasePlayer player, BaseEntity vehicle)
+        {
+            if (player == null || vehicle == null) return false;
+            BaseVehicle mounted = player.GetMountedVehicle();
+            if (mounted == null) return false;
+            if (mounted == vehicle) return true;
+            BaseEntity root = VehicleRoot(mounted);
+            return root != null && root == vehicle;
+        }
+
+        private static bool CarHasLock(BaseEntity vehicle)
+        {
+            ModularCar car = vehicle as ModularCar;
+            return car != null && car.CarLock != null && car.CarLock.HasALock;
+        }
+
+        // Vanilla storage, engine, and fuel use LockType.General: a code lock allows
+        // only whitelist players. Central locking does not open that inventory.
+        private static bool CarLockPermission(BasePlayer player, BaseEntity vehicle)
+        {
+            if (!CarHasLock(vehicle) || player == null) return false;
+            return ((ModularCar)vehicle).CarLock.HasLockPermission(player);
+        }
+
+        private bool VehicleStorageRulesOn()
+        {
+            return _config != null && _config.StorageProtection != null && _config.StorageProtection.AllowVehicleStorage;
+        }
+
+        private bool HasCupboardAuth(BasePlayer player, BaseEntity entity, out bool hasCupboard)
+        {
+            hasCupboard = false;
+            if (player == null || entity == null) return false;
+            BuildingPrivlidge tc = GetStorageTc(entity);
+            if (tc == null || tc.IsDestroyed) return false;
+            hasCupboard = true;
+            // IsAuthed is the building-privilege list. The cupboard owner is allowed
+            // even when that owner is missing from the list.
+            if (tc.IsAuthed(player)) return true;
+            return IsPlayerOrTeamOwner(player, tc.OwnerID);
+        }
+
+        private bool OwnedByPlayerOrTeam(BasePlayer player, BaseEntity vehicle, BaseEntity storage)
+        {
+            if (IsPlayerOrTeamOwner(player, vehicle != null ? vehicle.OwnerID : 0UL)) return true;
+            return IsPlayerOrTeamOwner(player, storage != null ? storage.OwnerID : 0UL);
+        }
+
+        private static bool VehicleIsUnowned(BaseEntity vehicle, BaseEntity storage)
+        {
+            if (CarHasLock(vehicle)) return false;
+            if (vehicle != null && NightshadeLootRules.IsPlayerSteamId(vehicle.OwnerID)) return false;
+            if (storage != null && NightshadeLootRules.IsPlayerSteamId(storage.OwnerID)) return false;
+            return true;
+        }
+
+        // null lets PlayerOpenLoot continue, so vanilla still applies the car lock.
+        // false blocks someone vanilla would otherwise let into another player's vehicle.
+        private bool TryVehicleStorageAccess(BasePlayer player, BaseEntity entity, out object decision, bool tell)
+        {
+            decision = null;
+            if (!VehicleStorageRulesOn()) return false;
+            BaseEntity vehicle;
+            if (!IsVehicleInventory(entity, out vehicle)) return false;
+            BaseEntity where = vehicle ?? entity;
+            bool hasCupboard;
+            bool privilege = HasCupboardAuth(player, where, out hasCupboard);
+            NightshadeLootRules.VehicleOpenRequest request = new NightshadeLootRules.VehicleOpenRequest
+            {
+                Admin = player != null && player.IsAdmin,
+                ExplicitShare = IsExplicitlyShared(player, entity),
+                MountedOnVehicle = MountedOnVehicle(player, vehicle),
+                LockPermission = CarLockPermission(player, vehicle),
+                OwnerOrTeam = OwnedByPlayerOrTeam(player, vehicle, entity),
+                BuildingPrivilege = privilege,
+                Unowned = VehicleIsUnowned(vehicle, entity),
+                HasCupboard = hasCupboard,
+                WeekendOrPurge = IsWeekendPvp(player),
+                RaidProtectedAgainstOutsiders = IsRaidProtectedAgainstOutsiders(where)
+            };
+            if (NightshadeLootRules.AllowVehicleStorageOpen(request))
+            {
+                decision = null;
+                return true;
+            }
+            if (tell && player != null && _config.ChatAlerts != null && _config.ChatAlerts.StorageBlocked)
+            {
+                if (request.RaidProtectedAgainstOutsiders)
+                    player.ChatMessage("<color=#A04A4A>This vehicle is in a raid-protected base.</color>");
+                else
+                    player.ChatMessage("<color=#A04A4A>You cannot open this vehicle storage.</color>");
+            }
+            decision = false;
+            return true;
+        }
+
         // Carbon requires typed overloads  -  a single BaseEntity signature misses most container types
         private object CanLootEntity(BasePlayer player, StorageContainer container) => CheckLootAccess(player, container);
         private object CanLootEntity(BasePlayer player, ContainerIOEntity container) => CheckLootAccess(player, container);
@@ -1538,6 +1750,11 @@ namespace Carbon.Plugins
             // NightshadeDeathBox owns these containers. Any non-null CanLootEntity
             // result aborts PlayerOpenLoot, so this plugin must not add a false.
             if (IsNightshadeDeathBox(entity)) return null;
+            // Fuel tanks, engine parts, and module storage are not player boxes.
+            // Their OwnerID stays 0 unless a lock or claim stamped one on.
+            object vehicleDecision;
+            if (TryVehicleStorageAccess(player, entity, out vehicleDecision, true))
+                return vehicleDecision;
             if (DeferBradleyHeliLoot(entity)) return null;
             if (IsPlayerPlacedStorage(entity))
                 return DecidePlayerPlaced(player, entity, true);
@@ -2438,6 +2655,25 @@ namespace Carbon.Plugins
                     player.ChatMessage("/ulp check is for boxes and other protected storage containers.");
                     return;
                 }
+                BaseEntity vehicle;
+                if (VehicleStorageRulesOn() && IsVehicleInventory(entity, out vehicle))
+                {
+                    object vehicleDecision;
+                    bool handled = TryVehicleStorageAccess(subject, entity, out vehicleDecision, false);
+                    bool hasCupboard;
+                    bool privilege = HasCupboardAuth(subject, vehicle ?? entity, out hasCupboard);
+                    player.ChatMessage("<color=#B084FF>NLP VEHICLE STORAGE</color> " + subject.displayName + " | " + entity.ShortPrefabName
+                        + " | Vehicle owner: " + (vehicle == null ? 0UL : vehicle.OwnerID)
+                        + " | Storage owner: " + entity.OwnerID
+                        + " | Lock: " + (CarHasLock(vehicle) ? "yes" : "no")
+                        + " | Lock permission: " + (CarLockPermission(subject, vehicle) ? "yes" : "no")
+                        + " | Team/owner: " + (OwnedByPlayerOrTeam(subject, vehicle, entity) ? "yes" : "no")
+                        + " | Cupboard: " + (hasCupboard ? "yes" : "no")
+                        + " | Cupboard access: " + (privilege ? "yes" : "no")
+                        + " | Decision: " + (handled && vehicleDecision == null ? "ALLOW" : "DENY")
+                        + " | Code lock: still enforced by vanilla");
+                    return;
+                }
                 string why;
                 bool weekdayPermit = CanPlayerUseStorage(subject, entity, out why);
                 bool placed = IsPlayerPlacedStorage(entity);
@@ -2536,6 +2772,156 @@ namespace Carbon.Plugins
         }
 
         #endregion
+    }
+#endif
+
+#if NIGHTSHADE_LOOT_TESTS
+    public static class NightshadeLootRulesTest
+    {
+        public static int Main()
+        {
+            int failed = 0;
+            failed += Expect(true, Owner(), "owner opens vehicle storage");
+            failed += Expect(true, Team(), "team opens vehicle storage");
+            failed += Expect(true, Privilege(), "building privilege opens vehicle storage");
+            failed += Expect(true, UnownedInCupboardWithPrivilege(), "unowned car in your cupboard");
+            failed += Expect(true, UnownedOutside(), "unowned car with no cupboard");
+            failed += Expect(false, UnownedInForeignCupboard(), "unowned car in someone else's cupboard");
+            failed += Expect(false, OwnedByOther(), "someone else's unlocked car");
+            failed += Expect(true, LockPermission(), "player on the car lock whitelist");
+            failed += Expect(true, Mounted(), "player mounted on the vehicle");
+            failed += Expect(true, Admin(), "admin");
+            failed += Expect(true, WeekendOpen(), "weekend outside raid protection");
+            failed += Expect(false, WeekendRaid(), "weekend inside raid protection");
+            failed += Expect(true, WeekendRaidOwner(), "owner during raid protection");
+            failed += Expect(true, ClaimedStorageOwner(), "claimed storage owner id");
+            if (failed != 0)
+            {
+                System.Console.Error.WriteLine(failed.ToString() + " vehicle storage rule checks failed");
+                return 1;
+            }
+            System.Console.WriteLine("ok");
+            return 0;
+        }
+
+        private static NightshadeLootRules.VehicleOpenRequest Base()
+        {
+            return new NightshadeLootRules.VehicleOpenRequest();
+        }
+
+        private static bool Owner()
+        {
+            NightshadeLootRules.VehicleOpenRequest request = Base();
+            request.OwnerOrTeam = true;
+            request.HasCupboard = true;
+            return NightshadeLootRules.AllowVehicleStorageOpen(request);
+        }
+
+        private static bool Team()
+        {
+            NightshadeLootRules.VehicleOpenRequest request = Base();
+            request.OwnerOrTeam = true;
+            return NightshadeLootRules.AllowVehicleStorageOpen(request);
+        }
+
+        private static bool Privilege()
+        {
+            NightshadeLootRules.VehicleOpenRequest request = Base();
+            request.BuildingPrivilege = true;
+            request.HasCupboard = true;
+            return NightshadeLootRules.AllowVehicleStorageOpen(request);
+        }
+
+        private static bool UnownedInCupboardWithPrivilege()
+        {
+            NightshadeLootRules.VehicleOpenRequest request = Base();
+            request.Unowned = true;
+            request.HasCupboard = true;
+            request.BuildingPrivilege = true;
+            return NightshadeLootRules.AllowVehicleStorageOpen(request);
+        }
+
+        private static bool UnownedOutside()
+        {
+            NightshadeLootRules.VehicleOpenRequest request = Base();
+            request.Unowned = true;
+            return NightshadeLootRules.AllowVehicleStorageOpen(request);
+        }
+
+        private static bool UnownedInForeignCupboard()
+        {
+            NightshadeLootRules.VehicleOpenRequest request = Base();
+            request.Unowned = true;
+            request.HasCupboard = true;
+            return NightshadeLootRules.AllowVehicleStorageOpen(request);
+        }
+
+        private static bool OwnedByOther()
+        {
+            NightshadeLootRules.VehicleOpenRequest request = Base();
+            return NightshadeLootRules.AllowVehicleStorageOpen(request);
+        }
+
+        private static bool LockPermission()
+        {
+            NightshadeLootRules.VehicleOpenRequest request = Base();
+            request.LockPermission = true;
+            return NightshadeLootRules.AllowVehicleStorageOpen(request);
+        }
+
+        private static bool Mounted()
+        {
+            NightshadeLootRules.VehicleOpenRequest request = Base();
+            request.MountedOnVehicle = true;
+            return NightshadeLootRules.AllowVehicleStorageOpen(request);
+        }
+
+        private static bool Admin()
+        {
+            NightshadeLootRules.VehicleOpenRequest request = Base();
+            request.Admin = true;
+            return NightshadeLootRules.AllowVehicleStorageOpen(request);
+        }
+
+        private static bool WeekendOpen()
+        {
+            NightshadeLootRules.VehicleOpenRequest request = Base();
+            request.WeekendOrPurge = true;
+            return NightshadeLootRules.AllowVehicleStorageOpen(request);
+        }
+
+        private static bool WeekendRaid()
+        {
+            NightshadeLootRules.VehicleOpenRequest request = Base();
+            request.WeekendOrPurge = true;
+            request.RaidProtectedAgainstOutsiders = true;
+            return NightshadeLootRules.AllowVehicleStorageOpen(request);
+        }
+
+        private static bool WeekendRaidOwner()
+        {
+            NightshadeLootRules.VehicleOpenRequest request = Base();
+            request.WeekendOrPurge = true;
+            request.RaidProtectedAgainstOutsiders = true;
+            request.OwnerOrTeam = true;
+            return NightshadeLootRules.AllowVehicleStorageOpen(request);
+        }
+
+        private static bool ClaimedStorageOwner()
+        {
+            NightshadeLootRules.VehicleOpenRequest request = Base();
+            request.OwnerOrTeam = true;
+            request.HasCupboard = true;
+            request.Unowned = false;
+            return NightshadeLootRules.AllowVehicleStorageOpen(request);
+        }
+
+        private static int Expect(bool want, bool got, string name)
+        {
+            if (want == got) return 0;
+            System.Console.Error.WriteLine(name + " wanted " + want.ToString() + " got " + got.ToString());
+            return 1;
+        }
     }
 #endif
 }

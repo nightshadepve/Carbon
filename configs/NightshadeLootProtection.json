@@ -36,7 +36,8 @@
     "Enabled": true,
     "UseTeams": true,
     "UseCupboard": true,
-    "OnlyInCupboardRange": true
+    "OnlyInCupboardRange": true,
+    "Allow vehicle storage for the owner, team, and building privilege": true
   },
   "CorpseProtection": {
     "Enabled": true,

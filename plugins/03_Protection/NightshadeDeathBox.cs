@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("NightshadeDeathBox", "Nightshade", "1.0.5")]
+    [Info("NightshadeDeathBox", "Nightshade", "1.0.6")]
     [Description("Puts a player's death loot in owner-only containers during the PvP weekend.")]
     public class NightshadeDeathBox : RustPlugin
     {
@@ -403,12 +403,13 @@ namespace Oxide.Plugins
         [HookMethod("API_IsNightshadeDeathBox")]
         public bool API_IsNightshadeDeathBox(BaseEntity entity)
         {
+            if (IsVehicleAttachment(entity)) return false;
             return IsTracked(entity);
         }
 
         private void OnLootEntity(BasePlayer player, BaseEntity entity)
         {
-            if (player == null || entity == null || !IsTracked(entity)) return;
+            if (player == null || entity == null || IsVehicleAttachment(entity) || !IsTracked(entity)) return;
             BoxRecord record;
             if (!TryRecord(entity, out record) || CanAccess(player, record)) return;
             NextTick(() => CloseLoot(player, record));
@@ -418,7 +419,7 @@ namespace Oxide.Plugins
         {
             if (item == null) return null;
             BaseEntity entity = item.parent == null ? null : item.parent.entityOwner;
-            if (entity == null || !IsTracked(entity)) return null;
+            if (entity == null || IsVehicleAttachment(entity) || !IsTracked(entity)) return null;
             BasePlayer player = inventory == null ? null : inventory.baseEntity;
             BoxRecord record;
             if (!TryRecord(entity, out record)) return null;
@@ -1234,8 +1235,25 @@ namespace Oxide.Plugins
         // null lets the open continue. true cancels it. false would also cancel,
         // but TruePVE returns true for the same deny and Carbon treats the two
         // boxed values as a hook conflict.
+        // Fuel tanks, engine parts, and storage modules are children of the car.
+        // A marked death box stays protected even if something parented it to a vehicle.
+        private static bool IsVehicleAttachment(BaseEntity entity)
+        {
+            if (entity == null || IsMarked(entity)) return false;
+            BaseEntity current = entity;
+            for (int i = 0; i < 6 && current != null; i++)
+            {
+                if (current is BaseVehicle) return true;
+                BaseEntity parent = current.GetParentEntity();
+                if (parent == null || parent == current) break;
+                current = parent;
+            }
+            return false;
+        }
+
         private object LootDecision(BasePlayer player, BaseEntity entity)
         {
+            if (IsVehicleAttachment(entity)) return null;
             BoxRecord record;
             if (!TryRecord(entity, out record)) return null;
             if (player != null && CanAccess(player, record)) return null;
