@@ -5,10 +5,11 @@
 // through ImageLibrary.AddImageData. They are never downloaded from a URL.
 //
 // The vanilla belt sits at anchor 0.5 0, roughly x -200..+180, bottom y 18 to 20.
-// The default row is 84 x 19.6875 (512:120, about 40 percent larger than 60 x 14),
-// gap 3, bottom Y 0, shifted -10 so the set stays centered on the belt. The top
-// sits just under the belt (about y 19.7). Six buttons are wider than the belt
-// and extend past it evenly. Hiding a button recenters the rest.
+// The bottom row is 84 x 19.6875 (512:120), gap 3, Y 0, shifted -10, and only
+// holds the public buttons. It recenters when one is hidden.
+// Admin and Event Manager are 60px squares in line with the belt, just to the
+// right of the 6th slot (x 184, then 248), bottom y 18. They are drawn only
+// while a loot panel is open. Pressing Tab does not tell the server.
 
 using System;
 using System.Collections.Generic;
@@ -44,6 +45,20 @@ namespace Oxide.Plugins
         public const float HotbarLeft = -200f;
         public const float HotbarRight = 180f;
         public const float HotbarBottom = 18f;
+        // Six 60px slots with a 4px gap fill -200..180. Tiles continue that row.
+        public const float BeltSlot = 60f;
+        public const float BeltSlotGap = 4f;
+        public const float DefaultTileSize = BeltSlot;
+        public const float DefaultTileGap = BeltSlotGap;
+        public const float DefaultTileX = HotbarRight + BeltSlotGap;
+        public const float DefaultTileY = HotbarBottom;
+        public const string DefaultTileLayer = "Overlay";
+        public const string LegacyAdminImage = "btn_admin.png";
+        public const string LegacyEventsImage = "btn_events.png";
+        public const string TileAdminImage = "tile_admin.png";
+        public const string TileEventsImage = "tile_events.png";
+        public const string AdminCommand = "chat.say /padmin";
+        public const string EventsCommand = "chat.say /nsevents";
 
         public struct StockButton
         {
@@ -51,19 +66,20 @@ namespace Oxide.Plugins
             public string Command;
             public string Permission;
             public int Order;
+            public bool InventoryOnly;
         }
 
         // INFO and SHOP stay public (including wipe day). OUTPOST and BANDIT use
         // nightshadeshop.wipelock, the permission default_unlocked grants.
-        // ADMIN and EVENT MANAGER use nightshadebuttons.admin.
+        // ADMIN and EVENT MANAGER are inventory tiles and use nightshadebuttons.admin.
         public static readonly StockButton[] Stock = new StockButton[]
         {
-            new StockButton { Image = "btn_info.png", Command = "chat.say /info", Permission = "", Order = 0 },
-            new StockButton { Image = "btn_outpost.png", Command = "chat.say /outpost", Permission = PermWipe, Order = 1 },
-            new StockButton { Image = "btn_shop.png", Command = "chat.say /shop", Permission = "", Order = 2 },
-            new StockButton { Image = "btn_bandit.png", Command = "chat.say /bandit", Permission = PermWipe, Order = 3 },
-            new StockButton { Image = "btn_admin.png", Command = "chat.say /padmin", Permission = PermAdmin, Order = 4 },
-            new StockButton { Image = "btn_events.png", Command = "chat.say /nsevents", Permission = PermAdmin, Order = 5 }
+            new StockButton { Image = "btn_info.png", Command = "chat.say /info", Permission = "", Order = 0, InventoryOnly = false },
+            new StockButton { Image = "btn_outpost.png", Command = "chat.say /outpost", Permission = PermWipe, Order = 1, InventoryOnly = false },
+            new StockButton { Image = "btn_shop.png", Command = "chat.say /shop", Permission = "", Order = 2, InventoryOnly = false },
+            new StockButton { Image = "btn_bandit.png", Command = "chat.say /bandit", Permission = PermWipe, Order = 3, InventoryOnly = false },
+            new StockButton { Image = TileAdminImage, Command = AdminCommand, Permission = PermAdmin, Order = 4, InventoryOnly = true },
+            new StockButton { Image = TileEventsImage, Command = EventsCommand, Permission = PermAdmin, Order = 5, InventoryOnly = true }
         };
 
         public static void Row(int count, float width, float height, float gap, float offsetX, float y, out float left, out float bottom, out float right, out float top)
@@ -75,6 +91,33 @@ namespace Oxide.Plugins
             right = left + total;
             bottom = y;
             top = y + height;
+        }
+
+        public static void Tile(int index, float originX, float originY, float size, float gap, out float x0, out float y0, out float x1, out float y1)
+        {
+            if (index < 0) index = 0;
+            if (gap < 0f) gap = 0f;
+            x0 = originX + (index * (size + gap));
+            y0 = originY;
+            x1 = x0 + size;
+            y1 = y0 + size;
+        }
+
+        public static bool IsLegacyWideAdmin(string image, string command, string permission)
+        {
+            return SameText(image, LegacyAdminImage) && SameText(command, AdminCommand) && SameText(permission, PermAdmin);
+        }
+
+        public static bool IsLegacyWideEvents(string image, string command, string permission)
+        {
+            return SameText(image, LegacyEventsImage) && SameText(command, EventsCommand) && SameText(permission, PermAdmin);
+        }
+
+        public static bool SameText(string a, string b)
+        {
+            if (a == null) a = "";
+            if (b == null) b = "";
+            return string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
         }
 
         public static void Slot(int index, float width, float gap, float height, out float x0, out float y0, out float x1, out float y1)
@@ -195,8 +238,9 @@ namespace Oxide.Plugins
             if (!Center(6, out c6) || !Center(4, out c4) || !Center(2, out c2)) return "row is not centered";
             if (Math.Abs(c6 - c4) > 0.01f || Math.Abs(c4 - c2) > 0.01f) return "hidden buttons do not collapse to the same center";
             if (!SlotsFit()) return "button slots overlap";
-            if (!IsOlder(null, "1.0.1") || !IsOlder("", "1.0.1") || !IsOlder("1.0.0", "1.0.1")) return "older configs are not detected";
-            if (IsOlder("1.0.1", "1.0.1") || IsOlder("1.1.0", "1.0.1")) return "current config is treated as older";
+            if (!TilesLineUp()) return "inventory tiles are not in line with the belt";
+            if (!IsOlder(null, "1.0.2") || !IsOlder("1.0.1", "1.0.2") || !IsOlder("1.0.0", "1.0.2")) return "older configs are not detected";
+            if (IsOlder("1.0.2", "1.0.2") || IsOlder("1.1.0", "1.0.2")) return "current config is treated as older";
             if (!Gate(false, false, false, false, true)) return "public button hidden";
             if (!Gate(true, true, false, false, true) || Gate(true, false, false, false, true)) return "permission gate";
             if (!Gate(false, false, true, true, true) || Gate(false, false, true, false, true)) return "group gate";
@@ -204,12 +248,17 @@ namespace Oxide.Plugins
             if (Gate(true, false, true, false, true)) return "any gate allowed nobody";
             if (Gate(true, true, true, false, false) || !Gate(true, true, true, true, false)) return "all gate";
             if (Stock == null || Stock.Length != 6) return "stock button count";
-            if (!StockOk(0, "btn_info.png", "chat.say /info", "")) return "info button";
-            if (!StockOk(1, "btn_outpost.png", "chat.say /outpost", PermWipe)) return "outpost button";
-            if (!StockOk(2, "btn_shop.png", "chat.say /shop", "")) return "shop button";
-            if (!StockOk(3, "btn_bandit.png", "chat.say /bandit", PermWipe)) return "bandit button";
-            if (!StockOk(4, "btn_admin.png", "chat.say /padmin", PermAdmin)) return "admin button";
-            if (!StockOk(5, "btn_events.png", "chat.say /nsevents", PermAdmin)) return "events button";
+            if (!StockOk(0, "btn_info.png", "chat.say /info", "", false)) return "info button";
+            if (!StockOk(1, "btn_outpost.png", "chat.say /outpost", PermWipe, false)) return "outpost button";
+            if (!StockOk(2, "btn_shop.png", "chat.say /shop", "", false)) return "shop button";
+            if (!StockOk(3, "btn_bandit.png", "chat.say /bandit", PermWipe, false)) return "bandit button";
+            if (!StockOk(4, TileAdminImage, AdminCommand, PermAdmin, true)) return "admin tile";
+            if (!StockOk(5, TileEventsImage, EventsCommand, PermAdmin, true)) return "events tile";
+            if (!IsLegacyWideAdmin(LegacyAdminImage, AdminCommand, PermAdmin)) return "legacy admin not detected";
+            if (IsLegacyWideAdmin(TileAdminImage, AdminCommand, PermAdmin)) return "new admin tile looks legacy";
+            if (IsLegacyWideAdmin(LegacyAdminImage, "chat.say /other", PermAdmin)) return "custom admin command looks legacy";
+            if (!IsLegacyWideEvents(LegacyEventsImage, EventsCommand, PermAdmin)) return "legacy events not detected";
+            if (IsLegacyWideEvents(TileEventsImage, EventsCommand, PermAdmin)) return "new events tile looks legacy";
             if (!SafeImageFile("btn_info.png")) return "safe file rejected a png";
             if (SafeImageFile("../x.png") || SafeImageFile("a/b.png") || SafeImageFile("http://x.png") || SafeImageFile("btn.txt")) return "safe file accepted a bad name";
             string anchor;
@@ -218,15 +267,38 @@ namespace Oxide.Plugins
             return null;
         }
 
-        private static bool StockOk(int index, string image, string command, string permission)
+        private static bool StockOk(int index, string image, string command, string permission, bool inventoryOnly)
         {
             if (index < 0 || index >= Stock.Length) return false;
             StockButton button = Stock[index];
             if (button.Order != index) return false;
+            if (button.InventoryOnly != inventoryOnly) return false;
             if (!string.Equals(button.Image, image, StringComparison.Ordinal)) return false;
             if (!string.Equals(button.Command, command, StringComparison.Ordinal)) return false;
             if (!string.Equals(button.Permission ?? "", permission ?? "", StringComparison.Ordinal)) return false;
             return SafeImageFile(button.Image);
+        }
+
+        private static bool TilesLineUp()
+        {
+            float x0;
+            float y0;
+            float x1;
+            float y1;
+            Tile(0, DefaultTileX, DefaultTileY, DefaultTileSize, DefaultTileGap, out x0, out y0, out x1, out y1);
+            if (Math.Abs(x0 - (HotbarRight + BeltSlotGap)) > 0.01f) return false;
+            if (Math.Abs(y0 - HotbarBottom) > 0.01f) return false;
+            if (Math.Abs((x1 - x0) - BeltSlot) > 0.01f) return false;
+            if (x0 < HotbarRight - 0.05f) return false;
+            float x2;
+            float y2;
+            float x3;
+            float y3;
+            Tile(1, DefaultTileX, DefaultTileY, DefaultTileSize, DefaultTileGap, out x2, out y2, out x3, out y3);
+            if (Math.Abs(x2 - (x1 + BeltSlotGap)) > 0.01f) return false;
+            if (Math.Abs(y2 - y0) > 0.01f) return false;
+            if (Math.Abs((y1 - y0) - BeltSlot) > 0.01f) return false;
+            return true;
         }
 
         private static bool Center(int count, out float center)
@@ -262,12 +334,13 @@ namespace Oxide.Plugins
 #if !NIGHTSHADE_BUTTONS_TESTS
 namespace Oxide.Plugins
 {
-    [Info("NightshadeButtons", "Nightshade", "1.0.1")]
+    [Info("NightshadeButtons", "Nightshade", "1.0.2")]
     [Description("Quick command buttons under the hotbar. Art is loaded from the data folder, not from a URL.")]
     public class NightshadeButtons : RustPlugin
     {
         private const string Root = "NightshadeButtons";
-        private const string ConfigVersion = "1.0.1";
+        private const string Tiles = "NightshadeButtons.Tiles";
+        private const string ConfigVersion = "1.0.2";
         private const int ImageMaxBytes = 3145728;
         private const string HitColor = "0 0 0 0.02";
 
@@ -285,6 +358,8 @@ namespace Oxide.Plugins
         private int artPolls;
         private Timer artTimer;
         private Timer retryTimer;
+        private Timer lootTimer;
+        private readonly Dictionary<ulong, string> tileShown = new Dictionary<ulong, string>();
         private readonly Dictionary<string, Art> arts = new Dictionary<string, Art>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> warned = new HashSet<string>(StringComparer.Ordinal);
 
@@ -306,6 +381,7 @@ namespace Oxide.Plugins
             [JsonProperty("Group")] public string Group = "";
             [JsonProperty("Order")] public int Order;
             [JsonProperty("Enabled")] public bool Enabled = true;
+            [JsonProperty("Show only in inventory")] public bool InventoryOnly;
         }
 
         [JsonObject(MemberSerialization.OptIn)]
@@ -323,6 +399,12 @@ namespace Oxide.Plugins
             [JsonProperty("Button width")] public float ButtonWidth = NightshadeButtonsRules.DefaultWidth;
             [JsonProperty("Button height")] public float ButtonHeight = NightshadeButtonsRules.DefaultHeight;
             [JsonProperty("Gap")] public float Gap = NightshadeButtonsRules.DefaultGap;
+            [JsonProperty("Inventory tile layer")] public string TileLayer = NightshadeButtonsRules.DefaultTileLayer;
+            [JsonProperty("Inventory tile anchor")] public string TileAnchor = NightshadeButtonsRules.DefaultAnchor;
+            [JsonProperty("Inventory tile X")] public float TileX = NightshadeButtonsRules.DefaultTileX;
+            [JsonProperty("Inventory tile Y")] public float TileY = NightshadeButtonsRules.DefaultTileY;
+            [JsonProperty("Inventory tile size")] public float TileSize = NightshadeButtonsRules.DefaultTileSize;
+            [JsonProperty("Inventory tile gap")] public float TileGap = NightshadeButtonsRules.DefaultTileGap;
             [JsonProperty("Button gate (any or all)")] public string Gate = "any";
             [JsonProperty("Buttons")] public List<ButtonDef> Buttons;
         }
@@ -341,6 +423,7 @@ namespace Oxide.Plugins
                 button.Group = "";
                 button.Order = item.Order;
                 button.Enabled = true;
+                button.InventoryOnly = item.InventoryOnly;
                 list.Add(button);
             }
             return list;
@@ -377,6 +460,7 @@ namespace Oxide.Plugins
                     if (NightshadeButtonsRules.Close(config.Y, NightshadeButtonsRules.LegacyY))
                         config.Y = NightshadeButtonsRules.DefaultY;
                 }
+                MigrateLegacyTiles();
                 config.Version = ConfigVersion;
                 changed = true;
             }
@@ -432,8 +516,39 @@ namespace Oxide.Plugins
             changed |= RepairNumber(ref config.ButtonWidth, NightshadeButtonsRules.DefaultWidth);
             changed |= RepairNumber(ref config.ButtonHeight, NightshadeButtonsRules.DefaultHeight);
             changed |= RepairNumber(ref config.Gap, NightshadeButtonsRules.DefaultGap);
+            changed |= RepairNumber(ref config.TileX, NightshadeButtonsRules.DefaultTileX);
+            changed |= RepairNumber(ref config.TileY, NightshadeButtonsRules.DefaultTileY);
+            changed |= RepairNumber(ref config.TileSize, NightshadeButtonsRules.DefaultTileSize);
+            changed |= RepairNumber(ref config.TileGap, NightshadeButtonsRules.DefaultTileGap);
+            if (string.IsNullOrWhiteSpace(config.TileLayer)) { config.TileLayer = NightshadeButtonsRules.DefaultTileLayer; changed = true; }
+            string tileAnchor;
+            if (!NightshadeButtonsRules.TryAnchor(config.TileAnchor, out tileAnchor))
+            {
+                config.TileAnchor = NightshadeButtonsRules.DefaultAnchor;
+                changed = true;
+            }
             if (config.Version == null) { config.Version = ConfigVersion; changed = true; }
             return changed;
+        }
+
+        private void MigrateLegacyTiles()
+        {
+            if (config == null || config.Buttons == null) return;
+            for (int i = 0; i < config.Buttons.Count; i++)
+            {
+                ButtonDef button = config.Buttons[i];
+                if (button == null || button.InventoryOnly) continue;
+                if (NightshadeButtonsRules.IsLegacyWideAdmin(button.Image, button.Command, button.Permission))
+                {
+                    button.Image = NightshadeButtonsRules.TileAdminImage;
+                    button.InventoryOnly = true;
+                }
+                else if (NightshadeButtonsRules.IsLegacyWideEvents(button.Image, button.Command, button.Permission))
+                {
+                    button.Image = NightshadeButtonsRules.TileEventsImage;
+                    button.InventoryOnly = true;
+                }
+            }
         }
 
         private static bool RepairNumber(ref float value, float fallback)
@@ -466,6 +581,7 @@ namespace Oxide.Plugins
         private void OnServerInitialized()
         {
             timer.Once(1f, delegate { QueueImages(false); });
+            lootTimer = timer.Every(0.25f, PollLoot);
         }
 
         private void Unload()
@@ -473,8 +589,10 @@ namespace Oxide.Plugins
             alive = false;
             if (artTimer != null) artTimer.Destroy();
             if (retryTimer != null) retryTimer.Destroy();
+            if (lootTimer != null) lootTimer.Destroy();
             artTimer = null;
             retryTimer = null;
+            lootTimer = null;
             DestroyAll();
         }
 
@@ -524,6 +642,34 @@ namespace Oxide.Plugins
         {
             if (player == null) return;
             CuiHelper.DestroyUi(player, Root);
+            CuiHelper.DestroyUi(player, Tiles);
+            ulong id;
+            if (ulong.TryParse(player.UserIDString, out id)) tileShown.Remove(id);
+        }
+
+        // Tab does not open a server loot session. CanBeLooted rejects the player
+        // looting themselves, PlayerTick has no inventory bit, and BUTTON has no
+        // inventory key. HasOpenedLoot only tracks radiation. These hooks, plus the
+        // IsLooting poll, are what the server actually reports.
+        private void OnLootEntity(BasePlayer player, BaseEntity entity)
+        {
+            NextTick(delegate { if (alive) SyncTiles(player); });
+        }
+
+        private void OnLootPlayer(BasePlayer player, BasePlayer target)
+        {
+            NextTick(delegate { if (alive) SyncTiles(player); });
+        }
+
+        private void OnPlayerLootEnd(PlayerLoot inventory)
+        {
+            BasePlayer player = PlayerOf(inventory);
+            NextTick(delegate { if (alive) SyncTiles(player); });
+        }
+
+        private void OnLootEntityEnd(BasePlayer player, BaseEntity entity)
+        {
+            NextTick(delegate { if (alive) SyncTiles(player); });
         }
 
         // Membership changes, including NightshadeDefaultUnlocked clearing default_unlocked on wipe.
@@ -895,18 +1041,33 @@ namespace Oxide.Plugins
             if (BasePlayer.activePlayerList != null)
             {
                 foreach (BasePlayer player in BasePlayer.activePlayerList)
-                    if (player != null) CuiHelper.DestroyUi(player, Root);
+                {
+                    if (player == null) continue;
+                    CuiHelper.DestroyUi(player, Root);
+                    CuiHelper.DestroyUi(player, Tiles);
+                }
             }
             if (BasePlayer.sleepingPlayerList != null)
             {
                 foreach (BasePlayer player in BasePlayer.sleepingPlayerList)
-                    if (player != null) CuiHelper.DestroyUi(player, Root);
+                {
+                    if (player == null) continue;
+                    CuiHelper.DestroyUi(player, Root);
+                    CuiHelper.DestroyUi(player, Tiles);
+                }
             }
+            tileShown.Clear();
         }
 
         private void Show(BasePlayer player)
         {
             if (!alive || player == null || !player.IsConnected) return;
+            ShowBar(player);
+            SyncTiles(player);
+        }
+
+        private void ShowBar(BasePlayer player)
+        {
             if (!imagesStarted || config == null || !CanSeeBar(player))
             {
                 CuiHelper.DestroyUi(player, Root);
@@ -949,7 +1110,7 @@ namespace Oxide.Plugins
             for (int i = 0; i < config.Buttons.Count; i++)
             {
                 ButtonDef button = config.Buttons[i];
-                if (button == null || !button.Enabled) continue;
+                if (button == null || !button.Enabled || button.InventoryOnly) continue;
                 if (!Allowed(player, button)) continue;
                 list.Add(button);
             }
@@ -1061,6 +1222,172 @@ namespace Oxide.Plugins
                 });
                 // The art already includes the label. A near-transparent hit target sits on top
                 // because a fully clear CUI button does not receive clicks.
+                ui.Add(new CuiButton
+                {
+                    Button = { Command = drawn[i].Command.Trim(), Color = HitColor },
+                    RectTransform = { AnchorMin = "0 0", AnchorMax = "1 1" },
+                    Text = { Text = "" }
+                }, name, name + ".Hit");
+            }
+            return ui;
+        }
+
+        // Pressing Tab does not notify the server. IsLooting is true only while a
+        // loot panel is open (a container, a corpse, another player). A short poll
+        // covers a hook the loot path did not raise.
+        private void PollLoot()
+        {
+            if (!alive || BasePlayer.activePlayerList == null) return;
+            foreach (BasePlayer player in BasePlayer.activePlayerList)
+            {
+                if (player == null) continue;
+                SyncTiles(player);
+            }
+        }
+
+        private void SyncTiles(BasePlayer player)
+        {
+            if (!alive || player == null || !player.IsConnected) return;
+            ulong id;
+            if (!ulong.TryParse(player.UserIDString, out id)) return;
+            string signature = TileSignature(player);
+            string previous;
+            if (tileShown.TryGetValue(id, out previous) && previous == signature) return;
+            tileShown[id] = signature;
+            if (signature.Length == 0)
+            {
+                CuiHelper.DestroyUi(player, Tiles);
+                return;
+            }
+            CuiHelper.AddUi(player, BuildTiles(player));
+        }
+
+        private string TileSignature(BasePlayer player)
+        {
+            if (!imagesStarted || config == null || !CanSeeTiles(player)) return "";
+            List<ButtonDef> tiles = InventoryTiles(player);
+            if (Waiting(tiles)) return "";
+            string text = "";
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                Art art;
+                if (!TryArt(tiles[i], out art) || art.Failed || string.IsNullOrEmpty(art.Png)) continue;
+                if (string.IsNullOrWhiteSpace(tiles[i].Command)) continue;
+                if (text.Length > 0) text += "|";
+                text += tiles[i].Image.Trim() + "=" + art.Png;
+            }
+            return text;
+        }
+
+        private bool CanSeeTiles(BasePlayer player)
+        {
+            if (player == null || !player.IsConnected) return false;
+            if (config.HideWhileDead && player.IsDead()) return false;
+            if (config.HideWhileWounded && player.IsWounded()) return false;
+            if (config.HideWhileSleeping && player.IsSleeping()) return false;
+            return IsInventoryOpen(player);
+        }
+
+        private static bool IsInventoryOpen(BasePlayer player)
+        {
+            if (player == null || player.inventory == null || player.inventory.loot == null) return false;
+            return player.inventory.loot.IsLooting();
+        }
+
+        private static BasePlayer PlayerOf(PlayerLoot inventory)
+        {
+            if (inventory == null) return null;
+            BasePlayer player = inventory.baseEntity as BasePlayer;
+            if (player != null) return player;
+            if (BasePlayer.activePlayerList == null) return null;
+            foreach (BasePlayer candidate in BasePlayer.activePlayerList)
+            {
+                if (candidate == null || candidate.inventory == null) continue;
+                if (candidate.inventory.loot == inventory) return candidate;
+            }
+            return null;
+        }
+
+        private List<ButtonDef> InventoryTiles(BasePlayer player)
+        {
+            List<ButtonDef> list = new List<ButtonDef>();
+            if (config == null || config.Buttons == null) return list;
+            for (int i = 0; i < config.Buttons.Count; i++)
+            {
+                ButtonDef button = config.Buttons[i];
+                if (button == null || !button.Enabled || !button.InventoryOnly) continue;
+                if (!Allowed(player, button)) continue;
+                list.Add(button);
+            }
+            list.Sort(CompareButtons);
+            return list;
+        }
+
+        private CuiElementContainer BuildTiles(BasePlayer player)
+        {
+            List<ButtonDef> drawn = new List<ButtonDef>();
+            List<ButtonDef> tiles = InventoryTiles(player);
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                Art art;
+                if (!TryArt(tiles[i], out art) || art.Failed || string.IsNullOrEmpty(art.Png)) continue;
+                if (string.IsNullOrWhiteSpace(tiles[i].Command)) continue;
+                drawn.Add(tiles[i]);
+            }
+            float size = config.TileSize;
+            float gap = config.TileGap;
+            if (float.IsNaN(size) || size <= 0f) size = NightshadeButtonsRules.DefaultTileSize;
+            if (float.IsNaN(gap) || gap < 0f) gap = 0f;
+            string anchor = config.TileAnchor;
+            string ignored;
+            if (!NightshadeButtonsRules.TryAnchor(anchor, out ignored)) anchor = NightshadeButtonsRules.DefaultAnchor;
+            string layer = string.IsNullOrEmpty(config.TileLayer) ? NightshadeButtonsRules.DefaultTileLayer : config.TileLayer;
+            float span = drawn.Count <= 0 ? 0f : (drawn.Count * size) + ((drawn.Count - 1) * gap);
+            CuiElementContainer ui = new CuiElementContainer();
+            ui.Add(new CuiPanel
+            {
+                Image = { Color = "0 0 0 0" },
+                RectTransform =
+                {
+                    AnchorMin = anchor,
+                    AnchorMax = anchor,
+                    OffsetMin = NightshadeButtonsRules.Px(config.TileX) + " " + NightshadeButtonsRules.Px(config.TileY),
+                    OffsetMax = NightshadeButtonsRules.Px(config.TileX + span) + " " + NightshadeButtonsRules.Px(config.TileY + size)
+                }
+            }, layer, Tiles, Tiles);
+            for (int i = 0; i < drawn.Count; i++)
+            {
+                Art art;
+                if (!TryArt(drawn[i], out art) || string.IsNullOrEmpty(art.Png)) continue;
+                float x0;
+                float y0;
+                float x1;
+                float y1;
+                NightshadeButtonsRules.Tile(i, 0f, 0f, size, gap, out x0, out y0, out x1, out y1);
+                string name = Tiles + "." + i.ToString(CultureInfo.InvariantCulture);
+                string boxMin = NightshadeButtonsRules.Px(x0) + " " + NightshadeButtonsRules.Px(y0);
+                string boxMax = NightshadeButtonsRules.Px(x1) + " " + NightshadeButtonsRules.Px(y1);
+                ui.Add(new CuiElement
+                {
+                    Name = name,
+                    Parent = Tiles,
+                    Components =
+                    {
+                        new CuiRawImageComponent
+                        {
+                            Png = art.Png,
+                            Color = "1 1 1 1",
+                            Sprite = "assets/content/textures/generic/fulltransparent.tga"
+                        },
+                        new CuiRectTransformComponent
+                        {
+                            AnchorMin = "0 0",
+                            AnchorMax = "0 0",
+                            OffsetMin = boxMin,
+                            OffsetMax = boxMax
+                        }
+                    }
+                });
                 ui.Add(new CuiButton
                 {
                     Button = { Command = drawn[i].Command.Trim(), Color = HitColor },

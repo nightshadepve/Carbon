@@ -1,5 +1,5 @@
 {
-  "Config version": "1.0.1",
+  "Config version": "1.0.2",
   "Require use permission": false,
   "Hide while dead": true,
   "Hide while wounded": true,
@@ -11,6 +11,12 @@
   "Button width": 84.0,
   "Button height": 19.6875,
   "Gap": 3.0,
+  "Inventory tile layer": "Overlay",
+  "Inventory tile anchor": "0.5 0",
+  "Inventory tile X": 184.0,
+  "Inventory tile Y": 18.0,
+  "Inventory tile size": 60.0,
+  "Inventory tile gap": 4.0,
   "Button gate (any or all)": "any",
   "Buttons": [
     {
@@ -19,7 +25,8 @@
       "Permission": "",
       "Group": "",
       "Order": 0,
-      "Enabled": true
+      "Enabled": true,
+      "Show only in inventory": false
     },
     {
       "Image": "btn_outpost.png",
@@ -27,7 +34,8 @@
       "Permission": "nightshadeshop.wipelock",
       "Group": "",
       "Order": 1,
-      "Enabled": true
+      "Enabled": true,
+      "Show only in inventory": false
     },
     {
       "Image": "btn_shop.png",
@@ -35,7 +43,8 @@
       "Permission": "",
       "Group": "",
       "Order": 2,
-      "Enabled": true
+      "Enabled": true,
+      "Show only in inventory": false
     },
     {
       "Image": "btn_bandit.png",
@@ -43,23 +52,26 @@
       "Permission": "nightshadeshop.wipelock",
       "Group": "",
       "Order": 3,
-      "Enabled": true
+      "Enabled": true,
+      "Show only in inventory": false
     },
     {
-      "Image": "btn_admin.png",
+      "Image": "tile_admin.png",
       "Command": "chat.say /padmin",
       "Permission": "nightshadebuttons.admin",
       "Group": "",
       "Order": 4,
-      "Enabled": true
+      "Enabled": true,
+      "Show only in inventory": true
     },
     {
-      "Image": "btn_events.png",
+      "Image": "tile_events.png",
       "Command": "chat.say /nsevents",
       "Permission": "nightshadebuttons.admin",
       "Group": "",
       "Order": 5,
-      "Enabled": true
+      "Enabled": true,
+      "Show only in inventory": true
     }
   ]
 }
