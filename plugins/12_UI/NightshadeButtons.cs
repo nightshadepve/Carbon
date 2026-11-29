@@ -4,9 +4,11 @@
 // Images are read from carbon/data/Nightshade/NightshadeButtons and sent
 // through ImageLibrary.AddImageData. They are never downloaded from a URL.
 //
-// The vanilla belt sits at anchor 0.5 0, roughly x -200..+180, bottom y 18.
-// The default row is 60 x 14.0625 (512:120), gap 2, bottom Y 2, shifted -10
-// so six buttons stay inside that belt. Hiding a button recenters the rest.
+// The vanilla belt sits at anchor 0.5 0, roughly x -200..+180, bottom y 18 to 20.
+// The default row is 84 x 19.6875 (512:120, about 40 percent larger than 60 x 14),
+// gap 3, bottom Y 0, shifted -10 so the set stays centered on the belt. The top
+// sits just under the belt (about y 19.7). Six buttons are wider than the belt
+// and extend past it evenly. Hiding a button recenters the rest.
 
 using System;
 using System.Collections.Generic;
@@ -29,11 +31,16 @@ namespace Oxide.Plugins
         public const string PermAdmin = "nightshadebuttons.admin";
         public const string PermWipe = "nightshadeshop.wipelock";
         public const string DefaultAnchor = "0.5 0";
-        public const float DefaultWidth = 60f;
-        public const float DefaultHeight = 14.0625f;
-        public const float DefaultGap = 2f;
-        public const float DefaultY = 2f;
+        public const float DefaultWidth = 84f;
+        public const float DefaultHeight = 19.6875f;
+        public const float DefaultGap = 3f;
+        public const float DefaultY = 0f;
         public const float DefaultOffsetX = -10f;
+        // 1.0.0 stock. Migrated only when a config still has these exact values.
+        public const float LegacyWidth = 60f;
+        public const float LegacyHeight = 14.0625f;
+        public const float LegacyGap = 2f;
+        public const float LegacyY = 2f;
         public const float HotbarLeft = -200f;
         public const float HotbarRight = 180f;
         public const float HotbarBottom = 18f;
@@ -88,6 +95,18 @@ namespace Oxide.Plugins
             if (permSet && groupSet) return any ? (permOk || groupOk) : (permOk && groupOk);
             if (permSet) return permOk;
             return groupOk;
+        }
+
+        public static bool Close(float value, float expected)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value)) return false;
+            return Math.Abs(value - expected) <= 0.02f;
+        }
+
+        // True only when width, height, and gap are all still the 1.0.0 defaults.
+        public static bool IsLegacySize(float width, float height, float gap)
+        {
+            return Close(width, LegacyWidth) && Close(height, LegacyHeight) && Close(gap, LegacyGap);
         }
 
         public static bool IsOlder(string haveText, string needText)
@@ -157,18 +176,27 @@ namespace Oxide.Plugins
             float expect = 120f / 512f;
             float aspect = DefaultHeight / DefaultWidth;
             if (Math.Abs(aspect - expect) > 0.00001f) return "button aspect is not 512:120";
-            float rowTop = DefaultY + DefaultHeight;
-            if (rowTop > HotbarBottom + 0.01f) return "default row overlaps the belt";
-            string fit = Fit(6);
-            if (fit != null) return fit;
+            float leftEdge;
+            float bottomEdge;
+            float rightEdge;
+            float topEdge;
+            Row(6, DefaultWidth, DefaultHeight, DefaultGap, DefaultOffsetX, DefaultY, out leftEdge, out bottomEdge, out rightEdge, out topEdge);
+            if (bottomEdge < -0.5f || bottomEdge > 1.5f) return "bottom is not near the screen edge";
+            // Belt slot bottom is about y 18. A top near 19.7 only crosses the lower padding.
+            if (topEdge < HotbarBottom - 0.6f || topEdge > HotbarBottom + 2.2f) return "top is not just under the belt";
+            if (Math.Abs(((leftEdge + rightEdge) * 0.5f) - DefaultOffsetX) > 0.01f) return "six-button row is not centered on the belt";
+            if (!IsLegacySize(LegacyWidth, LegacyHeight, LegacyGap)) return "legacy size not detected";
+            if (IsLegacySize(DefaultWidth, DefaultHeight, DefaultGap)) return "new size looks like the 1.0.0 size";
+            if (IsLegacySize(LegacyWidth, LegacyHeight, DefaultGap)) return "a custom gap looks like the 1.0.0 size";
+            if (!Close(LegacyY, 2f)) return "legacy Y";
             float c6;
             float c4;
             float c2;
             if (!Center(6, out c6) || !Center(4, out c4) || !Center(2, out c2)) return "row is not centered";
             if (Math.Abs(c6 - c4) > 0.01f || Math.Abs(c4 - c2) > 0.01f) return "hidden buttons do not collapse to the same center";
             if (!SlotsFit()) return "button slots overlap";
-            if (!IsOlder(null, "1.0.0") || !IsOlder("", "1.0.0") || !IsOlder("0.9.0", "1.0.0")) return "older configs are not detected";
-            if (IsOlder("1.0.0", "1.0.0") || IsOlder("1.0", "1.0.0") || IsOlder("1.2.0", "1.0.0")) return "current config is treated as older";
+            if (!IsOlder(null, "1.0.1") || !IsOlder("", "1.0.1") || !IsOlder("1.0.0", "1.0.1")) return "older configs are not detected";
+            if (IsOlder("1.0.1", "1.0.1") || IsOlder("1.1.0", "1.0.1")) return "current config is treated as older";
             if (!Gate(false, false, false, false, true)) return "public button hidden";
             if (!Gate(true, true, false, false, true) || Gate(true, false, false, false, true)) return "permission gate";
             if (!Gate(false, false, true, true, true) || Gate(false, false, true, false, true)) return "group gate";
@@ -199,18 +227,6 @@ namespace Oxide.Plugins
             if (!string.Equals(button.Command, command, StringComparison.Ordinal)) return false;
             if (!string.Equals(button.Permission ?? "", permission ?? "", StringComparison.Ordinal)) return false;
             return SafeImageFile(button.Image);
-        }
-
-        private static string Fit(int count)
-        {
-            float left;
-            float bottom;
-            float right;
-            float top;
-            Row(count, DefaultWidth, DefaultHeight, DefaultGap, DefaultOffsetX, DefaultY, out left, out bottom, out right, out top);
-            if (left < HotbarLeft - 0.05f || right > HotbarRight + 0.05f)
-                return "six buttons do not fit the belt (" + Px(left) + ".." + Px(right) + ")";
-            return null;
         }
 
         private static bool Center(int count, out float center)
@@ -246,12 +262,12 @@ namespace Oxide.Plugins
 #if !NIGHTSHADE_BUTTONS_TESTS
 namespace Oxide.Plugins
 {
-    [Info("NightshadeButtons", "Nightshade", "1.0.0")]
+    [Info("NightshadeButtons", "Nightshade", "1.0.1")]
     [Description("Quick command buttons under the hotbar. Art is loaded from the data folder, not from a URL.")]
     public class NightshadeButtons : RustPlugin
     {
         private const string Root = "NightshadeButtons";
-        private const string ConfigVersion = "1.0.0";
+        private const string ConfigVersion = "1.0.1";
         private const int ImageMaxBytes = 3145728;
         private const string HitColor = "0 0 0 0.02";
 
@@ -352,6 +368,15 @@ namespace Oxide.Plugins
             bool changed = Repair();
             if (NightshadeButtonsRules.IsOlder(raw == null ? null : Token(raw, "Config version"), ConfigVersion))
             {
+                // 1.0.0 shipped 60 x 14.0625, gap 2, Y 2. Only those untouched values move.
+                if (NightshadeButtonsRules.IsLegacySize(config.ButtonWidth, config.ButtonHeight, config.Gap))
+                {
+                    config.ButtonWidth = NightshadeButtonsRules.DefaultWidth;
+                    config.ButtonHeight = NightshadeButtonsRules.DefaultHeight;
+                    config.Gap = NightshadeButtonsRules.DefaultGap;
+                    if (NightshadeButtonsRules.Close(config.Y, NightshadeButtonsRules.LegacyY))
+                        config.Y = NightshadeButtonsRules.DefaultY;
+                }
                 config.Version = ConfigVersion;
                 changed = true;
             }
