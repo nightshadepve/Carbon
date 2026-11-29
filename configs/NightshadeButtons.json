@@ -1,5 +1,5 @@
 {
-  "Config version": "1.0.2",
+  "Config version": "1.0.3",
   "Require use permission": false,
   "Hide while dead": true,
   "Hide while wounded": true,
@@ -11,7 +11,7 @@
   "Button width": 84.0,
   "Button height": 19.6875,
   "Gap": 3.0,
-  "Inventory tile layer": "Overlay",
+  "Inventory tile layer": "Hud.Menu",
   "Inventory tile anchor": "0.5 0",
   "Inventory tile X": 184.0,
   "Inventory tile Y": 18.0,

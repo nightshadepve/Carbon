@@ -8,8 +8,9 @@
 // The bottom row is 84 x 19.6875 (512:120), gap 3, Y 0, shifted -10, and only
 // holds the public buttons. It recenters when one is hidden.
 // Admin and Event Manager are 60px squares in line with the belt, just to the
-// right of the 6th slot (x 184, then 248), bottom y 18. They are drawn only
-// while a loot panel is open. Pressing Tab does not tell the server.
+// right of the 6th slot (x 184, then 248), bottom y 18. They are sent once and
+// parented to Hud.Menu. The client only draws that layer while the inventory
+// is open, so Tab needs no server hook.
 
 using System;
 using System.Collections.Generic;
@@ -52,7 +53,8 @@ namespace Oxide.Plugins
         public const float DefaultTileGap = BeltSlotGap;
         public const float DefaultTileX = HotbarRight + BeltSlotGap;
         public const float DefaultTileY = HotbarBottom;
-        public const string DefaultTileLayer = "Overlay";
+        public const string DefaultTileLayer = "Hud.Menu";
+        public const string LegacyTileLayer = "Overlay";
         public const string LegacyAdminImage = "btn_admin.png";
         public const string LegacyEventsImage = "btn_events.png";
         public const string TileAdminImage = "tile_admin.png";
@@ -239,8 +241,9 @@ namespace Oxide.Plugins
             if (Math.Abs(c6 - c4) > 0.01f || Math.Abs(c4 - c2) > 0.01f) return "hidden buttons do not collapse to the same center";
             if (!SlotsFit()) return "button slots overlap";
             if (!TilesLineUp()) return "inventory tiles are not in line with the belt";
-            if (!IsOlder(null, "1.0.2") || !IsOlder("1.0.1", "1.0.2") || !IsOlder("1.0.0", "1.0.2")) return "older configs are not detected";
-            if (IsOlder("1.0.2", "1.0.2") || IsOlder("1.1.0", "1.0.2")) return "current config is treated as older";
+            if (!string.Equals(DefaultTileLayer, "Hud.Menu", StringComparison.Ordinal)) return "tile layer is not Hud.Menu";
+            if (!IsOlder(null, "1.0.3") || !IsOlder("1.0.2", "1.0.3") || !IsOlder("1.0.0", "1.0.3")) return "older configs are not detected";
+            if (IsOlder("1.0.3", "1.0.3") || IsOlder("1.1.0", "1.0.3")) return "current config is treated as older";
             if (!Gate(false, false, false, false, true)) return "public button hidden";
             if (!Gate(true, true, false, false, true) || Gate(true, false, false, false, true)) return "permission gate";
             if (!Gate(false, false, true, true, true) || Gate(false, false, true, false, true)) return "group gate";
@@ -334,13 +337,13 @@ namespace Oxide.Plugins
 #if !NIGHTSHADE_BUTTONS_TESTS
 namespace Oxide.Plugins
 {
-    [Info("NightshadeButtons", "Nightshade", "1.0.2")]
+    [Info("NightshadeButtons", "Nightshade", "1.0.3")]
     [Description("Quick command buttons under the hotbar. Art is loaded from the data folder, not from a URL.")]
     public class NightshadeButtons : RustPlugin
     {
         private const string Root = "NightshadeButtons";
         private const string Tiles = "NightshadeButtons.Tiles";
-        private const string ConfigVersion = "1.0.2";
+        private const string ConfigVersion = "1.0.3";
         private const int ImageMaxBytes = 3145728;
         private const string HitColor = "0 0 0 0.02";
 
@@ -358,7 +361,6 @@ namespace Oxide.Plugins
         private int artPolls;
         private Timer artTimer;
         private Timer retryTimer;
-        private Timer lootTimer;
         private readonly Dictionary<ulong, string> tileShown = new Dictionary<ulong, string>();
         private readonly Dictionary<string, Art> arts = new Dictionary<string, Art>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> warned = new HashSet<string>(StringComparer.Ordinal);
@@ -461,6 +463,8 @@ namespace Oxide.Plugins
                         config.Y = NightshadeButtonsRules.DefaultY;
                 }
                 MigrateLegacyTiles();
+                if (NightshadeButtonsRules.SameText(config.TileLayer, NightshadeButtonsRules.LegacyTileLayer))
+                    config.TileLayer = NightshadeButtonsRules.DefaultTileLayer;
                 config.Version = ConfigVersion;
                 changed = true;
             }
@@ -581,7 +585,6 @@ namespace Oxide.Plugins
         private void OnServerInitialized()
         {
             timer.Once(1f, delegate { QueueImages(false); });
-            lootTimer = timer.Every(0.25f, PollLoot);
         }
 
         private void Unload()
@@ -589,10 +592,8 @@ namespace Oxide.Plugins
             alive = false;
             if (artTimer != null) artTimer.Destroy();
             if (retryTimer != null) retryTimer.Destroy();
-            if (lootTimer != null) lootTimer.Destroy();
             artTimer = null;
             retryTimer = null;
-            lootTimer = null;
             DestroyAll();
         }
 
@@ -645,31 +646,6 @@ namespace Oxide.Plugins
             CuiHelper.DestroyUi(player, Tiles);
             ulong id;
             if (ulong.TryParse(player.UserIDString, out id)) tileShown.Remove(id);
-        }
-
-        // Tab does not open a server loot session. CanBeLooted rejects the player
-        // looting themselves, PlayerTick has no inventory bit, and BUTTON has no
-        // inventory key. HasOpenedLoot only tracks radiation. These hooks, plus the
-        // IsLooting poll, are what the server actually reports.
-        private void OnLootEntity(BasePlayer player, BaseEntity entity)
-        {
-            NextTick(delegate { if (alive) SyncTiles(player); });
-        }
-
-        private void OnLootPlayer(BasePlayer player, BasePlayer target)
-        {
-            NextTick(delegate { if (alive) SyncTiles(player); });
-        }
-
-        private void OnPlayerLootEnd(PlayerLoot inventory)
-        {
-            BasePlayer player = PlayerOf(inventory);
-            NextTick(delegate { if (alive) SyncTiles(player); });
-        }
-
-        private void OnLootEntityEnd(BasePlayer player, BaseEntity entity)
-        {
-            NextTick(delegate { if (alive) SyncTiles(player); });
         }
 
         // Membership changes, including NightshadeDefaultUnlocked clearing default_unlocked on wipe.
@@ -1232,19 +1208,7 @@ namespace Oxide.Plugins
             return ui;
         }
 
-        // Pressing Tab does not notify the server. IsLooting is true only while a
-        // loot panel is open (a container, a corpse, another player). A short poll
-        // covers a hook the loot path did not raise.
-        private void PollLoot()
-        {
-            if (!alive || BasePlayer.activePlayerList == null) return;
-            foreach (BasePlayer player in BasePlayer.activePlayerList)
-            {
-                if (player == null) continue;
-                SyncTiles(player);
-            }
-        }
-
+        // Hud.Menu is sent once. The client draws that layer only while the inventory is open.
         private void SyncTiles(BasePlayer player)
         {
             if (!alive || player == null || !player.IsConnected) return;
@@ -1285,27 +1249,7 @@ namespace Oxide.Plugins
             if (config.HideWhileDead && player.IsDead()) return false;
             if (config.HideWhileWounded && player.IsWounded()) return false;
             if (config.HideWhileSleeping && player.IsSleeping()) return false;
-            return IsInventoryOpen(player);
-        }
-
-        private static bool IsInventoryOpen(BasePlayer player)
-        {
-            if (player == null || player.inventory == null || player.inventory.loot == null) return false;
-            return player.inventory.loot.IsLooting();
-        }
-
-        private static BasePlayer PlayerOf(PlayerLoot inventory)
-        {
-            if (inventory == null) return null;
-            BasePlayer player = inventory.baseEntity as BasePlayer;
-            if (player != null) return player;
-            if (BasePlayer.activePlayerList == null) return null;
-            foreach (BasePlayer candidate in BasePlayer.activePlayerList)
-            {
-                if (candidate == null || candidate.inventory == null) continue;
-                if (candidate.inventory.loot == inventory) return candidate;
-            }
-            return null;
+            return true;
         }
 
         private List<ButtonDef> InventoryTiles(BasePlayer player)
