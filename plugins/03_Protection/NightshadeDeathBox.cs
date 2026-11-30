@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Reflection;
 using System.Text;
 using Newtonsoft.Json;
@@ -10,7 +11,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("NightshadeDeathBox", "Nightshade", "1.0.6")]
+    [Info("NightshadeDeathBox", "Nightshade", "1.0.7")]
     [Description("Puts a player's death loot in owner-only containers during the PvP weekend.")]
     public class NightshadeDeathBox : RustPlugin
     {
@@ -82,7 +83,12 @@ namespace Oxide.Plugins
         private readonly Dictionary<ulong, string> _removeReason = new Dictionary<ulong, string>();
         private readonly Dictionary<int, ProtectionProperties> _previousProtection = new Dictionary<int, ProtectionProperties>();
         private readonly Dictionary<ulong, float> _npcBlockLog = new Dictionary<ulong, float>();
+        private readonly object _logSync = new object();
         private ProtectionProperties _npcImmunity;
+        private TimeZoneInfo _logZone;
+        private string _logZoneId;
+        private bool _logZoneWarned;
+        private bool _logPathWarned;
 
         [PluginReference] private Plugin NightshadePVPWeekend;
 
@@ -123,6 +129,9 @@ namespace Oxide.Plugins
             [JsonProperty("Log successful conversions")] public bool LogConversions = true;
             [JsonProperty("Log backpack conversion diagnostics")] public bool LogBackpackDiagnostics = false;
             [JsonProperty("Debug Logging")] public bool DebugLogging = true;
+            [JsonProperty("Log bag creation to file")] public bool LogBagCreation = true;
+            [JsonProperty("Log bag removal to file")] public bool LogBagRemoval = true;
+            [JsonProperty("Log time zone id")] public string LogTimeZoneId = "America/New_York";
             [JsonProperty("Container Prefab")] public string ContainerPrefab = BackpackPrefab;
         }
 
@@ -158,6 +167,7 @@ namespace Oxide.Plugins
             public DeathDecision Decision;
             public List<ulong> CreatedNets = new List<ulong>();
             public List<VanillaMark> Vanilla = new List<VanillaMark>();
+            public string Cause;
         }
 
         private class VanillaMark
@@ -217,6 +227,10 @@ namespace Oxide.Plugins
             if (float.IsNaN(_config.BoxSpacing) || _config.BoxSpacing < 0.2f) _config.BoxSpacing = 0.75f;
             if (string.IsNullOrWhiteSpace(_config.ContainerPrefab)) _config.ContainerPrefab = BackpackPrefab;
             else _config.ContainerPrefab = _config.ContainerPrefab.Trim();
+            // Older configs have no file-log keys. Newtonsoft leaves the new bools at
+            // their defaults (both true) and keeps every value that is already in the file.
+            if (string.IsNullOrWhiteSpace(_config.LogTimeZoneId)) _config.LogTimeZoneId = "America/New_York";
+            else _config.LogTimeZoneId = _config.LogTimeZoneId.Trim();
             SaveConfig();
         }
 
@@ -294,11 +308,12 @@ namespace Oxide.Plugins
             _worldReady = true;
             _maintainTimer = timer.Every(60f, Maintain);
             WarnMissingDefaultPermission();
-            Puts("NightshadeDeathBox 1.0.5. Debug logging is " + (_config.DebugLogging ? "on" : "off")
+            Puts("NightshadeDeathBox 1.0.7. Debug logging is " + (_config.DebugLogging ? "on" : "off")
                 + ". NPC damage block is " + (_config != null && _config.BlockNpcDamage ? "on" : "off")
                 + ". Container prefab: " + ContainerPrefabPath()
                 + ". New boxes follow NightshadePVPWeekend.API_IsPvPActive (Eastern weekend, test clock, and nspvp.pvpweekend)."
-                + " Admin locate: nsdeathbox.list [name|steamid], nsdeathbox.tp <netId|index>.");
+                + " Admin locate: nsdeathbox.list [name|steamid], nsdeathbox.tp <netId|index>."
+                + " Bag file log: " + BagLogStatus() + ".");
         }
 
         private void Unload()
@@ -608,7 +623,8 @@ namespace Oxide.Plugins
                 ItemsMoved = 0,
                 Until = Time.realtimeSinceStartup + PendingSeconds,
                 Convert = true,
-                Decision = decision
+                Decision = decision,
+                Cause = DescribeCause(player, info)
             };
             _pending[player.userID] = session;
             if (_config.ForceBackpackDrop) ForceBackpack(player, session);
@@ -1638,6 +1654,14 @@ namespace Oxide.Plugins
             string name = record == null || string.IsNullOrEmpty(record.OwnerName) ? "unknown" : record.OwnerName;
             string id = record == null || record.OwnerId == 0UL ? "unknown" : record.OwnerId.ToString(CultureInfo.InvariantCulture);
             Puts("Removed death container. owner " + name + " (" + id + ") net " + netId.ToString(CultureInfo.InvariantCulture) + " pos " + FormatPos(position) + " grid " + GridOf(position) + " reason " + reason + ".");
+            if (_config != null && _config.LogBagRemoval)
+            {
+                AppendBagLog("removed victim " + OneLine(name, 32) + " (" + OneLine(id, 24) + ")"
+                    + " grid " + OneLine(GridOf(position), 16)
+                    + " pos " + FormatPos(position)
+                    + " net " + netId.ToString(CultureInfo.InvariantCulture)
+                    + " reason " + OneLine(reason, 80));
+            }
         }
 
         private bool GroupHasBoxes(long groupId)
@@ -2440,7 +2464,7 @@ namespace Oxide.Plugins
                 return "No active death containers. Total: 0";
             }
             StringBuilder builder = new StringBuilder();
-            builder.Append("NightshadeDeathBox 1.0.5");
+            builder.Append("NightshadeDeathBox 1.0.7");
             if (!string.IsNullOrEmpty(filter))
                 builder.Append(" matching \"").Append(OneLine(filter, 64)).Append("\"");
             for (int i = 0; i < count; i++)
@@ -2589,6 +2613,8 @@ namespace Oxide.Plugins
             PendingDeath session;
             if (!_pending.TryGetValue(userId, out session) || session == null) return;
             _pending.Remove(userId);
+            if (session.CreatedNets != null && session.CreatedNets.Count > 0)
+                LogCreatedBags(session);
             DeathDecision decision = session.Decision;
             if (decision == null || decision.Logged) return;
             decision.ItemsMoved = session.ItemsMoved;
@@ -2724,7 +2750,7 @@ namespace Oxide.Plugins
             try { granted = permission.GroupHasPermission("default", PermUse); }
             catch { granted = false; }
             StringBuilder builder = new StringBuilder();
-            builder.Append("NightshadeDeathBox 1.0.5");
+            builder.Append("NightshadeDeathBox 1.0.7");
             builder.Append("\nadmin: nsdeathbox.list [name|steamid]   nsdeathbox.tp <netId|index> (player F1 only)");
             builder.Append("\ncontainer prefab: ").Append(ContainerPrefabPath());
             builder.Append("\ndefault group nightshadedeathbox.use: ").Append(granted ? "yes" : "NO");
@@ -2732,6 +2758,7 @@ namespace Oxide.Plugins
             builder.Append("\ntracked containers: ").Append(_byNet.Count.ToString(CultureInfo.InvariantCulture));
             builder.Append("\ndebug logging: ").Append(_config != null && _config.DebugLogging ? "on" : "off");
             builder.Append("\nblock npc damage: ").Append(_config != null && _config.BlockNpcDamage ? "on" : "off");
+            builder.Append("\nbag log: ").Append(BagLogStatus());
             builder.Append("\nlast deaths (newest first):");
             if (_decisions.Count == 0) builder.Append("\n(none since this load)");
             for (int i = 0; i < _decisions.Count; i++)
@@ -2777,6 +2804,374 @@ namespace Oxide.Plugins
             StorageContainer storage = entity as StorageContainer;
             if (storage != null) return storage.inventory;
             return null;
+        }
+
+        #endregion
+
+        #region File log
+
+        // Daily file from Carbon.Core.Defines.GetLogsFolder(): carbon/logs/NightshadeDeathBox/YYYY-MM-DD.txt.
+        // The date and the timestamp use "Log time zone id" (default America/New_York), not the host clock.
+        // One appended line per write. Creation is logged when the death session closes, after loot has moved.
+
+        private void LogCreatedBags(PendingDeath session)
+        {
+            if (session == null || _config == null || !_config.LogBagCreation || session.CreatedNets == null) return;
+            string victim = OneLine(session.Name, 32);
+            string id = session.UserId == 0UL ? "unknown" : session.UserId.ToString(CultureInfo.InvariantCulture);
+            string cause = OneLine(string.IsNullOrEmpty(session.Cause) ? "unknown" : session.Cause, 160);
+            string team = TeamAccessText(session.UserId);
+            for (int i = 0; i < session.CreatedNets.Count; i++)
+            {
+                ulong netId = session.CreatedNets[i];
+                BaseEntity entity = FindEntity(netId);
+                Vector3 position = entity != null && entity.transform != null ? entity.transform.position : session.Position;
+                string items;
+                try { items = SummarizeItems(entity); }
+                catch { items = "0: unknown"; }
+                AppendBagLog("created victim " + victim + " (" + id + ")"
+                    + " cause " + cause
+                    + " grid " + OneLine(GridOf(position), 16)
+                    + " pos " + FormatPos(position)
+                    + " net " + netId.ToString(CultureInfo.InvariantCulture)
+                    + " items " + items
+                    + " team " + team);
+            }
+        }
+
+        private void AppendBagLog(string line)
+        {
+            if (string.IsNullOrEmpty(line)) return;
+            try
+            {
+                DateTime local = LogNow();
+                string directory = LogDirectory();
+                if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
+                string path = Path.Combine(directory, local.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".txt");
+                string text = local.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
+                    + " " + OneLine(line, 4000) + "\n";
+                lock (_logSync)
+                {
+                    using (StreamWriter writer = new StreamWriter(path, true, new UTF8Encoding(false)))
+                        writer.Write(text);
+                }
+            }
+            catch (Exception ex)
+            {
+                PrintWarning("Death box log write failed. " + ex.Message);
+            }
+        }
+
+        private string BagLogStatus()
+        {
+            bool create = _config == null || _config.LogBagCreation;
+            bool remove = _config == null || _config.LogBagRemoval;
+            string zone = _config == null || string.IsNullOrWhiteSpace(_config.LogTimeZoneId)
+                ? "America/New_York"
+                : _config.LogTimeZoneId.Trim();
+            return "creation " + (create ? "on" : "off")
+                + ", removal " + (remove ? "on" : "off")
+                + ", " + LogDirectory() + "/YYYY-MM-DD.txt"
+                + ", zone " + zone;
+        }
+
+        private string LogDirectory()
+        {
+            string root = null;
+            try
+            {
+                root = Carbon.Core.Defines.GetLogsFolder();
+            }
+            catch (Exception ex)
+            {
+                if (!_logPathWarned)
+                {
+                    _logPathWarned = true;
+                    PrintWarning("Carbon.Core.Defines.GetLogsFolder failed. Death box logs will use carbon/logs. " + ex.Message);
+                }
+            }
+            if (string.IsNullOrEmpty(root)) root = Path.Combine("carbon", "logs");
+            return Path.Combine(root, "NightshadeDeathBox");
+        }
+
+        private DateTime LogNow()
+        {
+            try
+            {
+                return TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc), LogZone());
+            }
+            catch
+            {
+                return DateTime.UtcNow;
+            }
+        }
+
+        private TimeZoneInfo LogZone()
+        {
+            string id = _config == null || string.IsNullOrWhiteSpace(_config.LogTimeZoneId)
+                ? "America/New_York"
+                : _config.LogTimeZoneId.Trim();
+            if (_logZone != null && string.Equals(_logZoneId, id, StringComparison.Ordinal)) return _logZone;
+            bool fallback;
+            _logZone = ResolveLogZone(id, out fallback);
+            _logZoneId = id;
+            if (fallback && !_logZoneWarned)
+            {
+                _logZoneWarned = true;
+                PrintWarning("Log time zone '" + id + "' was not found. Using " + _logZone.Id + " for death box logs.");
+            }
+            return _logZone;
+        }
+
+        private static TimeZoneInfo ResolveLogZone(string id, out bool fallback)
+        {
+            fallback = false;
+            TimeZoneInfo zone = TryLogZone(id);
+            if (zone != null) return zone;
+            fallback = true;
+            string[] ids = { "America/New_York", "Eastern Standard Time", "US/Eastern" };
+            for (int i = 0; i < ids.Length; i++)
+            {
+                if (string.Equals(ids[i], id, StringComparison.OrdinalIgnoreCase)) continue;
+                zone = TryLogZone(ids[i]);
+                if (zone != null) return zone;
+            }
+            try
+            {
+                TimeZoneInfo.TransitionTime start = TimeZoneInfo.TransitionTime.CreateFloatingDateRule(new DateTime(1, 1, 1, 2, 0, 0), 3, 2, DayOfWeek.Sunday);
+                TimeZoneInfo.TransitionTime end = TimeZoneInfo.TransitionTime.CreateFloatingDateRule(new DateTime(1, 1, 1, 2, 0, 0), 11, 1, DayOfWeek.Sunday);
+                TimeZoneInfo.AdjustmentRule rule = TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(new DateTime(2007, 1, 1), new DateTime(9999, 12, 31), TimeSpan.FromHours(1), start, end);
+                return TimeZoneInfo.CreateCustomTimeZone("Nightshade-Eastern", TimeSpan.FromHours(-5), "Eastern Time (fallback)", "Eastern Standard Time", "Eastern Daylight Time", new[] { rule });
+            }
+            catch
+            {
+                return TimeZoneInfo.CreateCustomTimeZone("Nightshade-Eastern-EST", TimeSpan.FromHours(-5), "Eastern Time (fixed EST)", "EST");
+            }
+        }
+
+        private static TimeZoneInfo TryLogZone(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
+            try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
+            catch (TimeZoneNotFoundException) { return null; }
+            catch (InvalidTimeZoneException) { return null; }
+        }
+
+        private string DescribeCause(BasePlayer player, HitInfo info)
+        {
+            try
+            {
+                if (info == null) return DescribeWithoutHit(player);
+                if (IsExplicitSuicide(player, info)) return "suicide";
+                Rust.DamageType majority = Rust.DamageType.Generic;
+                if (info.damageTypes != null) majority = info.damageTypes.GetMajorityDamageType();
+                if (majority == Rust.DamageType.Suicide) return "suicide";
+
+                BasePlayer killer = info.InitiatorPlayer;
+                if (IsRealPlayer(killer) && (player == null || killer.userID != player.userID))
+                    return "killer " + PlayerLabel(killer.userID) + CauseVia(info);
+                if (IsRealPlayer(killer) && player != null && killer.userID == player.userID)
+                {
+                    if (majority == Rust.DamageType.Fall) return "fall";
+                    return "self" + CauseVia(info);
+                }
+
+                ulong ownerId = CauseOwner(info);
+                if (ownerId != 0UL && (player == null || ownerId != player.userID))
+                    return "killer " + PlayerLabel(ownerId) + CauseVia(info);
+                if (ownerId != 0UL) return "self" + CauseVia(info);
+
+                if (IsNpcDamage(info) || (killer != null && (killer.IsNpc || !killer.userID.IsSteamId())))
+                    return "NPC " + OneLine(DamageSourceName(info), 48);
+
+                if (majority == Rust.DamageType.Fall) return "fall";
+                if (majority == Rust.DamageType.Bleeding) return "bleed";
+                if (majority == Rust.DamageType.Drowned) return "drowned";
+                if (majority == Rust.DamageType.Collision) return "collision";
+                if (majority == Rust.DamageType.Hunger) return "hunger";
+                if (majority == Rust.DamageType.Thirst) return "thirst";
+                if (majority == Rust.DamageType.Cold || majority == Rust.DamageType.ColdExposure) return "cold";
+                if (majority == Rust.DamageType.Heat) return "heat";
+                if (majority == Rust.DamageType.Poison) return "poison";
+                if (majority == Rust.DamageType.Radiation || majority == Rust.DamageType.RadiationExposure) return "radiation";
+                string kind = majority.ToString().ToLowerInvariant();
+                string source = DamageSourceName(info);
+                if (source == "unknown") return kind;
+                return kind + " " + OneLine(source, 48);
+            }
+            catch
+            {
+                return "unknown";
+            }
+        }
+
+        // OnEntityKill has no HitInfo. lastDamage is the damage type on this build, not a HitInfo.
+        private static string DescribeWithoutHit(BasePlayer player)
+        {
+            if (player == null) return "unknown";
+            string kind = DamageKind(player.lastDamage.ToString());
+            BaseEntity attacker = player.lastAttacker;
+            if (attacker == null) return kind;
+            BasePlayer killer = attacker as BasePlayer;
+            if (IsRealPlayer(killer))
+                return "killer " + PlayerLabel(killer.userID) + (kind == "unknown" ? "" : " " + kind);
+            if (attacker.OwnerID.IsSteamId())
+                return "killer " + PlayerLabel(attacker.OwnerID) + " via " + OneLine(attacker.ShortPrefabName, 48);
+            if (IsNpcEntity(attacker) || (killer != null && (killer.IsNpc || !killer.userID.IsSteamId())))
+                return "NPC " + OneLine(string.IsNullOrEmpty(attacker.ShortPrefabName) ? kind : attacker.ShortPrefabName, 48);
+            if (string.IsNullOrEmpty(attacker.ShortPrefabName)) return kind;
+            return (kind == "unknown" ? "" : kind + " ") + OneLine(attacker.ShortPrefabName, 48);
+        }
+
+        private static string DamageKind(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return "unknown";
+            if (raw.Equals("Bleeding", StringComparison.OrdinalIgnoreCase)) return "bleed";
+            if (raw.Equals("Drowned", StringComparison.OrdinalIgnoreCase)) return "drowned";
+            if (raw.Equals("Suicide", StringComparison.OrdinalIgnoreCase)) return "suicide";
+            if (raw.Equals("Fall", StringComparison.OrdinalIgnoreCase)) return "fall";
+            if (raw.Equals("Cold", StringComparison.OrdinalIgnoreCase) || raw.Equals("ColdExposure", StringComparison.OrdinalIgnoreCase)) return "cold";
+            if (raw.Equals("Heat", StringComparison.OrdinalIgnoreCase)) return "heat";
+            if (raw.Equals("Hunger", StringComparison.OrdinalIgnoreCase)) return "hunger";
+            if (raw.Equals("Thirst", StringComparison.OrdinalIgnoreCase)) return "thirst";
+            if (raw.Equals("Poison", StringComparison.OrdinalIgnoreCase)) return "poison";
+            if (raw.Equals("Radiation", StringComparison.OrdinalIgnoreCase) || raw.Equals("RadiationExposure", StringComparison.OrdinalIgnoreCase)) return "radiation";
+            if (raw.Equals("Collision", StringComparison.OrdinalIgnoreCase)) return "collision";
+            if (raw.Equals("Explosion", StringComparison.OrdinalIgnoreCase)) return "explosion";
+            if (raw.Equals("Bullet", StringComparison.OrdinalIgnoreCase)) return "bullet";
+            if (raw.Equals("Slash", StringComparison.OrdinalIgnoreCase)) return "slash";
+            if (raw.Equals("Blunt", StringComparison.OrdinalIgnoreCase)) return "blunt";
+            if (raw.Equals("Stab", StringComparison.OrdinalIgnoreCase)) return "stab";
+            if (raw.Equals("Bite", StringComparison.OrdinalIgnoreCase)) return "bite";
+            if (raw.Equals("Arrow", StringComparison.OrdinalIgnoreCase)) return "arrow";
+            if (raw.Equals("Generic", StringComparison.OrdinalIgnoreCase)) return "unknown";
+            return raw.ToLowerInvariant();
+        }
+
+        private static ulong CauseOwner(HitInfo info)
+        {
+            if (info == null) return 0UL;
+            BaseEntity owned = info.Initiator != null ? info.Initiator : info.WeaponPrefab;
+            if (owned == null) owned = info.Weapon as BaseEntity;
+            if (owned == null) return 0UL;
+            if (owned.OwnerID.IsSteamId()) return owned.OwnerID;
+            BasePlayer creator = owned.creatorEntity as BasePlayer;
+            if (IsRealPlayer(creator)) return creator.userID;
+            return 0UL;
+        }
+
+        private static string CauseVia(HitInfo info)
+        {
+            string source = DamageSourceName(info);
+            if (string.IsNullOrEmpty(source) || source == "unknown") return "";
+            if (source.IndexOf("player", StringComparison.OrdinalIgnoreCase) >= 0) return "";
+            return " via " + OneLine(source, 48);
+        }
+
+        private string TeamAccessText(ulong ownerId)
+        {
+            try
+            {
+                if (_config == null || !_config.AllowTeamToLoot) return "off";
+                if (ownerId == 0UL) return "none";
+                RelationshipManager manager = RelationshipManager.ServerInstance;
+                if (manager == null) return "none";
+                RelationshipManager.PlayerTeam team = manager.FindPlayersTeam(ownerId);
+                if (team == null || team.members == null || team.members.Count == 0) return "none";
+                StringBuilder builder = new StringBuilder();
+                int shown = 0;
+                for (int i = 0; i < team.members.Count; i++)
+                {
+                    ulong memberId = team.members[i];
+                    if (memberId == 0UL || memberId == ownerId) continue;
+                    if (shown >= 8)
+                    {
+                        builder.Append(", and more");
+                        break;
+                    }
+                    if (shown > 0) builder.Append(", ");
+                    builder.Append(PlayerLabel(memberId));
+                    shown++;
+                }
+                if (shown == 0) return "none";
+                return OneLine(builder.ToString(), 400);
+            }
+            catch
+            {
+                return "unknown";
+            }
+        }
+
+        private static string PlayerLabel(ulong userId)
+        {
+            string id = userId.ToString(CultureInfo.InvariantCulture);
+            BasePlayer player = FindPlayer(userId);
+            string name = player == null || string.IsNullOrEmpty(player.displayName) ? "offline" : player.displayName;
+            return OneLine(name, 32) + " (" + id + ")";
+        }
+
+        private static string SummarizeItems(BaseEntity entity)
+        {
+            int count = CountItems(entity);
+            string countText = count.ToString(CultureInfo.InvariantCulture);
+            if (entity == null || entity.IsDestroyed) return countText + ": gone";
+            List<string> names = new List<string>();
+            List<int> amounts = new List<int>();
+            LootableCorpse corpse = entity as LootableCorpse;
+            if (corpse != null && corpse.containers != null)
+            {
+                for (int i = 0; i < corpse.containers.Length; i++)
+                    AddItems(corpse.containers[i], names, amounts, 0);
+            }
+            else
+            {
+                AddItems(InventoryOf(entity), names, amounts, 0);
+            }
+            if (names.Count == 0) return countText + ": none";
+            StringBuilder builder = new StringBuilder();
+            builder.Append(countText).Append(": ");
+            int shown = 0;
+            for (int i = 0; i < names.Count; i++)
+            {
+                if (shown >= 60)
+                {
+                    builder.Append(", and ").Append((names.Count - i).ToString(CultureInfo.InvariantCulture)).Append(" more");
+                    break;
+                }
+                if (shown > 0) builder.Append(", ");
+                builder.Append(names[i]).Append(" x ").Append(amounts[i].ToString(CultureInfo.InvariantCulture));
+                shown++;
+            }
+            return builder.ToString();
+        }
+
+        private static void AddItems(ItemContainer container, List<string> names, List<int> amounts, int depth)
+        {
+            if (container == null || container.itemList == null || depth > 3) return;
+            for (int i = 0; i < container.itemList.Count; i++)
+            {
+                Item item = container.itemList[i];
+                if (item == null) continue;
+                string shortname = "unknown";
+                if (item.info != null && !string.IsNullOrEmpty(item.info.shortname)) shortname = item.info.shortname;
+                int amount = item.amount < 1 ? 1 : item.amount;
+                int index = -1;
+                for (int n = 0; n < names.Count; n++)
+                {
+                    if (string.Equals(names[n], shortname, StringComparison.Ordinal))
+                    {
+                        index = n;
+                        break;
+                    }
+                }
+                if (index < 0)
+                {
+                    names.Add(shortname);
+                    amounts.Add(amount);
+                }
+                else amounts[index] = amounts[index] + amount;
+                if (item.contents != null) AddItems(item.contents, names, amounts, depth + 1);
+            }
         }
 
         #endregion
