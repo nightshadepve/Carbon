@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("NightshadeHud", "Nightshade", "1.3.6")]
+    [Info("NightshadeHud", "Nightshade", "1.3.7")]
     [Description("Top-right HUD: clock, PvP countdown, PvP shield, and teleport prices.")]
     public class NightshadeHud : RustPlugin
     {
@@ -33,7 +33,7 @@ namespace Oxide.Plugins
         private const string DefaultLogoFile = "logo.png";
         private const string DefaultPurgeLogoFile = "purge_logo.png";
         private const string DefaultPvpLogoFile = "pvp_logo.png";
-        private const string ConfigVersion = "1.3.6";
+        private const string ConfigVersion = "1.3.7";
         private const float DefaultScale = 0.75f;
         private const float DefaultLogoScale = 1.5f;
         private const float StockLogoScale = 1.3f;
@@ -1423,14 +1423,14 @@ namespace Oxide.Plugins
             if (PurgeActive())
             {
                 PurgeView view = ReadPurge();
-                double seconds;
+                double wipeSeconds;
                 if (view.WipeUnix > 1000000000d)
                 {
-                    seconds = view.WipeUnix - DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                    if (seconds < 0d || double.IsNaN(seconds) || double.IsInfinity(seconds)) seconds = 0d;
+                    wipeSeconds = view.WipeUnix - DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                    if (wipeSeconds < 0d || double.IsNaN(wipeSeconds) || double.IsInfinity(wipeSeconds)) wipeSeconds = 0d;
                 }
-                else seconds = SecondsUntilWipe();
-                text = "Purge \u00B7 Server wipe in " + FormatWipe(seconds);
+                else wipeSeconds = SecondsUntilWipe();
+                text = "Purge \u00B7 Server wipe in " + FormatWipe(wipeSeconds);
                 color = Hex(config.CountdownActive);
                 return;
             }
