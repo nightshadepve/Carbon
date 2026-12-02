@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("NightshadeHud", "Nightshade", "1.3.5")]
+    [Info("NightshadeHud", "Nightshade", "1.3.6")]
     [Description("Top-right HUD: clock, PvP countdown, PvP shield, and teleport prices.")]
     public class NightshadeHud : RustPlugin
     {
@@ -33,7 +33,7 @@ namespace Oxide.Plugins
         private const string DefaultLogoFile = "logo.png";
         private const string DefaultPurgeLogoFile = "purge_logo.png";
         private const string DefaultPvpLogoFile = "pvp_logo.png";
-        private const string ConfigVersion = "1.3.5";
+        private const string ConfigVersion = "1.3.6";
         private const float DefaultScale = 0.75f;
         private const float DefaultLogoScale = 1.5f;
         private const float StockLogoScale = 1.3f;
@@ -77,11 +77,33 @@ namespace Oxide.Plugins
         [PluginReference("Nightshade Purge Status")] private Plugin PurgeStatus;
         [PluginReference] private Plugin ImageLibrary;
 
+        // The field name is not the plugin name. Find the title and the class name.
+        private Plugin PurgePlugin()
+        {
+            if (PurgeStatus != null && PurgeStatus.IsLoaded) return PurgeStatus;
+            Plugin byTitle = plugins.Find("Nightshade Purge Status");
+            if (byTitle != null && byTitle.IsLoaded) return byTitle;
+            Plugin byClass = plugins.Find("NightshadePurgeStatus");
+            if (byClass != null && byClass.IsLoaded) return byClass;
+            return null;
+        }
+
+        private static bool IsPurgePlugin(Plugin plugin)
+        {
+            if (plugin == null || string.IsNullOrEmpty(plugin.Name)) return false;
+            return string.Equals(plugin.Name, "Nightshade Purge Status", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(plugin.Name, "NightshadePurgeStatus", StringComparison.OrdinalIgnoreCase);
+        }
+
         private Settings config;
         private Stored stored;
         private TimeZoneInfo zone;
         private bool zoneFallback;
         private bool purge;
+        private PurgeView purgeView;
+        private float purgeViewAt = -100f;
+        private float rulesetChecked = -100f;
+        private bool rulesetCache;
         private Timer clockTimer;
         private Timer artTimer;
         private Coroutine startupRoutine;
@@ -201,6 +223,9 @@ namespace Oxide.Plugins
             [JsonProperty("Wipe day of week")] public string WipeDay = "Thursday";
             [JsonProperty("Wipe time (24h HH:mm)")] public string WipeTime = "14:00";
             [JsonProperty("Wipe time zone id")] public string WipeTimeZoneId = "America/New_York";
+            [JsonProperty("Wipe ordinal in month (0 = every week, 1 = first)")] public int WipeOrdinal = 1;
+            [JsonProperty("Purge days before wipe")] public int PurgeDaysBeforeWipe = 2;
+            [JsonProperty("Purge start time (24h HH:mm)")] public string PurgeStartTime = "14:00";
             [JsonProperty("Show ET label")] public bool ShowZoneLabel = true;
             [JsonProperty("Show online count")] public bool ShowOnline = true;
             [JsonProperty("Show sleepers")] public bool ShowSleepers = true;
@@ -257,6 +282,7 @@ namespace Oxide.Plugins
             }
             bool migrate = IsOlderConfig(raw);
             if (migrate) MigrateOlderConfig(raw);
+            ApplyScheduleDefaults(raw);
             RepairImages();
             FillMissingText();
             ApplyScale();
@@ -326,6 +352,22 @@ namespace Oxide.Plugins
                 config.TagColor = "#9A9692";
             if (string.Equals(config.CountdownIdle, "#C8C8C8", StringComparison.OrdinalIgnoreCase))
                 config.CountdownIdle = "#FF4D4D";
+        }
+
+        // A missing ordinal is the monthly wipe (first Thursday), matching NightshadeInfo.
+        // An explicit 0 stays "every week".
+        private void ApplyScheduleDefaults(JObject raw)
+        {
+            if (config == null) return;
+            if (raw == null || raw["Wipe ordinal in month (0 = every week, 1 = first)"] == null)
+                config.WipeOrdinal = 1;
+            if (raw == null || raw["Purge days before wipe"] == null)
+                config.PurgeDaysBeforeWipe = 2;
+            if (raw == null || raw["Purge start time (24h HH:mm)"] == null || string.IsNullOrWhiteSpace(config.PurgeStartTime))
+                config.PurgeStartTime = "14:00";
+            if (config.WipeOrdinal < 0) config.WipeOrdinal = 0;
+            if (config.WipeOrdinal > 5) config.WipeOrdinal = 5;
+            if (config.PurgeDaysBeforeWipe < 0) config.PurgeDaysBeforeWipe = 0;
         }
 
         private void RepairImages()
@@ -1256,10 +1298,77 @@ namespace Oxide.Plugins
 
         #region Text
 
+        private struct PurgeView
+        {
+            public bool Active;
+            public bool Known;
+            public double WipeUnix;
+            public string Source;
+        }
+
+        private void InvalidatePurge()
+        {
+            purgeView.Known = false;
+            purgeViewAt = -100f;
+        }
+
+        // Nightshade Purge Status is the source of truth: manual toggle, wipe-week
+        // window, and a TruePVE ruleset named purge. The local window is only used
+        // when that plugin is missing or does not answer API_GetPurgeState.
+        private PurgeView ReadPurge()
+        {
+            float now = UnityEngine.Time.realtimeSinceStartup;
+            if (purgeView.Known && now - purgeViewAt < 1f) return purgeView;
+            var view = new PurgeView { Known = true, Source = "off" };
+            Plugin plugin = PurgePlugin();
+            bool fromPlugin = false;
+            if (plugin != null)
+            {
+                try
+                {
+                    object raw = plugin.Call("API_GetPurgeState");
+                    var dict = raw as System.Collections.IDictionary;
+                    if (dict != null && dict.Contains("active"))
+                    {
+                        view.Active = DictBool(dict, "active");
+                        view.WipeUnix = ToDouble(DictValue(dict, "wipeUnix"));
+                        view.Source = DictString(dict, "source") ?? (view.Active ? "plugin" : "off");
+                        fromPlugin = true;
+                    }
+                }
+                catch (Exception)
+                {
+                    fromPlugin = false;
+                }
+            }
+            if (!fromPlugin)
+            {
+                double wipe;
+                bool scheduled = LocalPurge(out wipe);
+                bool ruleset = RulesetLooksLikePurge();
+                bool manual = false;
+                if (plugin != null)
+                {
+                    try { manual = CallBool(plugin, "API_IsPurgeActive"); }
+                    catch (Exception) { manual = false; }
+                }
+                view.Active = manual || scheduled || ruleset;
+                view.WipeUnix = wipe;
+                if (manual && scheduled) view.Source = "manual+hud-schedule";
+                else if (manual) view.Source = "manual-api";
+                else if (scheduled) view.Source = "hud-schedule";
+                else if (ruleset) view.Source = "ruleset";
+                else view.Source = "off";
+            }
+            purge = view.Active;
+            purgeView = view;
+            purgeViewAt = now;
+            return view;
+        }
+
         private bool PurgeActive()
         {
-            if (purge) return true;
-            return CallBool(PurgeStatus, "API_IsPurgeActive");
+            return ReadPurge().Active;
         }
 
         private bool CombatPvp()
@@ -1313,7 +1422,15 @@ namespace Oxide.Plugins
             }
             if (PurgeActive())
             {
-                text = "Server wipe in " + FormatWipe(SecondsUntilWipe());
+                PurgeView view = ReadPurge();
+                double seconds;
+                if (view.WipeUnix > 1000000000d)
+                {
+                    seconds = view.WipeUnix - DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                    if (seconds < 0d || double.IsNaN(seconds) || double.IsInfinity(seconds)) seconds = 0d;
+                }
+                else seconds = SecondsUntilWipe();
+                text = "Purge \u00B7 Server wipe in " + FormatWipe(seconds);
                 color = Hex(config.CountdownActive);
                 return;
             }
@@ -1331,29 +1448,120 @@ namespace Oxide.Plugins
             color = Hex(active ? config.CountdownActive : config.CountdownIdle);
         }
 
-        // Same schedule Nightshade Purge Status uses for an automatic purge: Thursday 14:00 America/New_York.
-        private double SecondsUntilWipe()
+        // Fallback when Nightshade Purge Status is not loaded. Same window as that plugin:
+        // first Thursday of the month at the wipe clock, opening PurgeDaysBeforeWipe days earlier.
+        private bool LocalPurge(out double wipeUnix)
         {
+            DateTime startUtc;
+            DateTime wipeUtc;
+            if (!LocalWindow(out startUtc, out wipeUtc))
+            {
+                wipeUnix = 0d;
+                return false;
+            }
+            wipeUnix = new DateTimeOffset(DateTime.SpecifyKind(wipeUtc, DateTimeKind.Utc)).ToUnixTimeSeconds();
+            DateTime now = DateTime.UtcNow;
+            return now >= startUtc && now < wipeUtc;
+        }
+
+        private bool LocalWindow(out DateTime startUtc, out DateTime wipeUtc)
+        {
+            startUtc = DateTime.UtcNow;
+            wipeUtc = DateTime.UtcNow;
+            if (config == null) return false;
             bool ignored;
             string zoneId = string.IsNullOrEmpty(config.WipeTimeZoneId) ? "America/New_York" : config.WipeTimeZoneId;
             TimeZoneInfo tz = ResolveZone(zoneId, out ignored);
-            int hour = 14;
-            int minute = 0;
-            ParseWipeClock(config.WipeTime, ref hour, ref minute);
-            DayOfWeek day = ParseWipeDay(config.WipeDay);
             DateTime utc = DateTime.UtcNow;
             DateTime local;
             try { local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), tz); }
-            catch { local = utc; }
-            int days = ((int)day - (int)local.DayOfWeek + 7) % 7;
-            DateTime target = local.Date.AddDays(days).AddHours(hour).AddMinutes(minute);
-            if (local >= target) target = target.AddDays(7);
-            DateTime targetUtc;
-            try { targetUtc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(target, DateTimeKind.Unspecified), tz); }
-            catch { targetUtc = DateTime.SpecifyKind(target, DateTimeKind.Utc); }
-            double seconds = (targetUtc - utc).TotalSeconds;
+            catch { return false; }
+            int wipeHour = 14;
+            int wipeMinute = 0;
+            ParseWipeClock(config.WipeTime, ref wipeHour, ref wipeMinute);
+            DateTime wipeLocal = NextWipeLocal(local, ParseWipeDay(config.WipeDay), config.WipeOrdinal, wipeHour, wipeMinute);
+            int startHour = wipeHour;
+            int startMinute = wipeMinute;
+            ParseWipeClock(config.PurgeStartTime, ref startHour, ref startMinute);
+            int days = config.PurgeDaysBeforeWipe < 0 ? 0 : config.PurgeDaysBeforeWipe;
+            DateTime startLocal = wipeLocal.Date.AddDays(-days).AddHours(startHour).AddMinutes(startMinute);
+            try
+            {
+                startUtc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(startLocal, DateTimeKind.Unspecified), tz);
+                wipeUtc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(wipeLocal, DateTimeKind.Unspecified), tz);
+            }
+            catch { return false; }
+            return startUtc < wipeUtc;
+        }
+
+        private static DateTime NextWipeLocal(DateTime localNow, DayOfWeek day, int ordinal, int hour, int minute)
+        {
+            if (ordinal <= 0)
+            {
+                int daysUntil = ((int)day - (int)localNow.DayOfWeek + 7) % 7;
+                DateTime weekly = localNow.Date.AddDays(daysUntil).AddHours(hour).AddMinutes(minute);
+                if (localNow >= weekly) weekly = weekly.AddDays(7);
+                return weekly;
+            }
+            int year = localNow.Year;
+            int month = localNow.Month;
+            DateTime candidate = NthWeekday(year, month, day, ordinal, hour, minute);
+            if (localNow >= candidate)
+            {
+                month++;
+                if (month > 12)
+                {
+                    month = 1;
+                    year++;
+                }
+                candidate = NthWeekday(year, month, day, ordinal, hour, minute);
+            }
+            return candidate;
+        }
+
+        private static DateTime NthWeekday(int year, int month, DayOfWeek day, int ordinal, int hour, int minute)
+        {
+            if (ordinal < 1) ordinal = 1;
+            if (ordinal > 5) ordinal = 5;
+            var first = new DateTime(year, month, 1, hour, minute, 0, DateTimeKind.Unspecified);
+            int delta = ((int)day - (int)first.DayOfWeek + 7) % 7;
+            DateTime result = first.AddDays(delta + (7 * (ordinal - 1)));
+            if (result.Month != month) result = result.AddDays(-7);
+            return result;
+        }
+
+        private double SecondsUntilWipe()
+        {
+            DateTime startUtc;
+            DateTime wipeUtc;
+            if (!LocalWindow(out startUtc, out wipeUtc)) return 0d;
+            double seconds = (wipeUtc - DateTime.UtcNow).TotalSeconds;
             if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0d) return 0d;
             return seconds;
+        }
+
+        private bool RulesetLooksLikePurge()
+        {
+            float now = UnityEngine.Time.realtimeSinceStartup;
+            if (now - rulesetChecked < 5f) return rulesetCache;
+            rulesetChecked = now;
+            rulesetCache = false;
+            try
+            {
+                string root = Interface.Oxide.ConfigDirectory;
+                if (string.IsNullOrEmpty(root)) return false;
+                string path = Path.Combine(root, "TruePVE.json");
+                if (!File.Exists(path)) return false;
+                JObject obj = JObject.Parse(File.ReadAllText(path));
+                JToken token = obj["Default RuleSet"];
+                string name = token == null || token.Type == JTokenType.Null ? string.Empty : token.ToString().Trim();
+                rulesetCache = string.Equals(name, "purge", StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                rulesetCache = false;
+            }
+            return rulesetCache;
         }
 
         private static DayOfWeek ParseWipeDay(string name)
@@ -1448,9 +1656,12 @@ namespace Oxide.Plugins
             BuildingPrivlidge tc = player.GetBuildingPrivilege();
             bool authed = tc != null && tc.authorizedPlayers != null && tc.authorizedPlayers.Contains(player.userID);
             string ruleset = DictString(weekendRaw, "ruleset") ?? "(no weekend result)";
+            PurgeView purgeNow = ReadPurge();
             player.ChatMessage("<color=#b084ff>[Nightshade HUD]</color> mode " + StateOf(player)
                 + " | pvp weekend plugin " + (WeekendPlugin() != null && WeekendPlugin().IsLoaded ? "loaded" : "MISSING")
-                + " | purge " + (PurgeActive() ? "active" : "off"));
+                + " | purge plugin " + (PurgePlugin() != null ? "loaded" : "MISSING")
+                + " | purge " + (purgeNow.Active ? "active" : "off")
+                + " via " + purgeNow.Source);
             player.ChatMessage("PvP active raw: " + (activeRaw == null ? "null" : activeRaw.GetType().Name + " " + activeRaw)
                 + " | seconds raw: " + (secondsRaw == null ? "null" : secondsRaw.GetType().Name + " " + secondsRaw)
                 + " | ruleset: " + ruleset);
@@ -1480,7 +1691,7 @@ namespace Oxide.Plugins
         private IEnumerator BootHud()
         {
             yield return null;
-            purge = CallBool(PurgeStatus, "API_IsPurgeActive");
+            InvalidatePurge();
             var players = new List<BasePlayer>();
             if (BasePlayer.activePlayerList != null)
                 foreach (var connected in BasePlayer.activePlayerList)
@@ -1507,13 +1718,20 @@ namespace Oxide.Plugins
                 ResetArt(backgroundArt);
                 QueueImages();
             }
-            if (plugin.Name == "Nightshade Purge Status")
+            if (IsPurgePlugin(plugin))
             {
-                purge = CallBool(PurgeStatus, "API_IsPurgeActive");
+                InvalidatePurge();
                 RedrawAll();
             }
             else if (plugin.Name == "NightshadePVPWeekend" || plugin.Name == "NightshadeRaidProtection")
                 PushModeLine();
+        }
+
+        private void OnPluginUnloaded(Plugin plugin)
+        {
+            if (!IsPurgePlugin(plugin)) return;
+            InvalidatePurge();
+            RedrawAll();
         }
 
         private void OnNightshadePvPStarted(long startUtcTicks, long endUtcTicks) => PushModeLine();
@@ -1521,13 +1739,13 @@ namespace Oxide.Plugins
 
         private void OnPurgeStarted(double endTimestamp)
         {
-            purge = true;
+            InvalidatePurge();
             RedrawAll();
         }
 
         private void OnPurgeEnded()
         {
-            purge = false;
+            InvalidatePurge();
             RedrawAll();
         }
 
