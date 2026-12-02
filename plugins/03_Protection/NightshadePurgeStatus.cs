@@ -4,14 +4,15 @@ using Oxide.Core;
 using Oxide.Core.Plugins;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
 
 namespace Oxide.Plugins
 {
-    [Info("Nightshade Purge Status", "Nightshade", "1.1.2")]
-    [Description("Manual purge period toggle: join notification, AdvancedStatus countdown bar, and a small API.")]
+    [Info("Nightshade Purge Status", "Nightshade", "1.1.3")]
+    [Description("Wipe-week purge window plus a manual toggle: status API, join notice, and an AdvancedStatus bar while a manual purge is on.")]
     public class NightshadePurgeStatus : RustPlugin
     {
         [PluginReference] private Plugin AdvancedStatus;
@@ -23,6 +24,13 @@ namespace Oxide.Plugins
 
         private PurgeData _data;
         private Timer _endTimer;
+        private Timer _scheduleTimer;
+        private bool _announcedEffective;
+        private bool _scheduleReady;
+        private DateTime _rulesetCheckedUtc = DateTime.MinValue;
+        private bool _rulesetIsPurge;
+        private Dictionary<string, object> _stateCache;
+        private DateTime _stateCachedUtc = DateTime.MinValue;
 
         #region Data
 
@@ -93,6 +101,35 @@ namespace Oxide.Plugins
 
             [JsonProperty("TruePVE config file path (blank = auto-detect oxide/config/TruePVE.json)")]
             public string TruePveConfigPath = "";
+
+            // The window NightshadeInfo already shows: Tuesday of wipe week (2 days
+            // before the first Thursday) at 14:00 America/New_York, until that wipe.
+            [JsonProperty("Automatic purge enabled")]
+            public bool AutomaticPurge = true;
+
+            [JsonProperty("Automatic purge time zone id")]
+            public string AutomaticTimeZoneId = "America/New_York";
+
+            [JsonProperty("Wipe weekday")]
+            public string WipeWeekday = "Thursday";
+
+            [JsonProperty("Wipe ordinal in month (0 = every week, 1 = first)")]
+            public int WipeOrdinal = 1;
+
+            [JsonProperty("Wipe hour")]
+            public int WipeHour = 14;
+
+            [JsonProperty("Wipe minute")]
+            public int WipeMinute = 0;
+
+            [JsonProperty("Days before wipe")]
+            public int DaysBeforeWipe = 2;
+
+            [JsonProperty("Automatic purge start hour")]
+            public int AutomaticStartHour = 14;
+
+            [JsonProperty("Automatic purge start minute")]
+            public int AutomaticStartMinute = 0;
         }
 
         protected override void LoadDefaultConfig() => _config = new PluginConfig();
@@ -100,6 +137,9 @@ namespace Oxide.Plugins
         protected override void LoadConfig()
         {
             base.LoadConfig();
+            JObject raw = null;
+            try { raw = Config.ReadObject<JObject>(); }
+            catch { raw = null; }
             try
             {
                 _config = Config.ReadObject<PluginConfig>();
@@ -110,7 +150,40 @@ namespace Oxide.Plugins
                 PrintWarning("Config file is corrupt, creating a new one.");
                 LoadDefaultConfig();
             }
+            FillScheduleDefaults(raw, _config);
             SaveConfig();
+        }
+
+        // Missing keys keep the wipe-week window. An explicit 0 stays 0 (every week).
+        private static void FillScheduleDefaults(JObject raw, PluginConfig config)
+        {
+            if (config == null) return;
+            if (raw == null || raw["Automatic purge enabled"] == null) config.AutomaticPurge = true;
+            if (raw == null || raw["Automatic purge time zone id"] == null || string.IsNullOrEmpty(config.AutomaticTimeZoneId))
+                config.AutomaticTimeZoneId = "America/New_York";
+            if (raw == null || raw["Wipe weekday"] == null || string.IsNullOrEmpty(config.WipeWeekday))
+                config.WipeWeekday = "Thursday";
+            if (raw == null || raw["Wipe ordinal in month (0 = every week, 1 = first)"] == null)
+                config.WipeOrdinal = 1;
+            if (raw == null || raw["Wipe hour"] == null) config.WipeHour = 14;
+            if (raw == null || raw["Wipe minute"] == null) config.WipeMinute = 0;
+            if (raw == null || raw["Days before wipe"] == null) config.DaysBeforeWipe = 2;
+            if (raw == null || raw["Automatic purge start hour"] == null) config.AutomaticStartHour = 14;
+            if (raw == null || raw["Automatic purge start minute"] == null) config.AutomaticStartMinute = 0;
+            if (config.WipeOrdinal < 0) config.WipeOrdinal = 0;
+            if (config.WipeOrdinal > 5) config.WipeOrdinal = 5;
+            if (config.DaysBeforeWipe < 0) config.DaysBeforeWipe = 0;
+            config.WipeHour = ClampInt(config.WipeHour, 0, 23);
+            config.WipeMinute = ClampInt(config.WipeMinute, 0, 59);
+            config.AutomaticStartHour = ClampInt(config.AutomaticStartHour, 0, 23);
+            config.AutomaticStartMinute = ClampInt(config.AutomaticStartMinute, 0, 59);
+        }
+
+        private static int ClampInt(int value, int min, int max)
+        {
+            if (value < min) return min;
+            if (value > max) return max;
+            return value;
         }
 
         protected override void SaveConfig() => Config.WriteObject(_config);
@@ -143,11 +216,17 @@ namespace Oxide.Plugins
                         timer.Once(1f, ReassertPurgeRuleset);
                 }
             }
+
+            // Hooks stay quiet on this pass. Other plugins poll the API for a purge
+            // that was already open when this plugin loaded.
+            RefreshSchedule(false);
+            _scheduleTimer = timer.Every(15f, () => RefreshSchedule(true));
         }
 
         private void Unload()
         {
             _endTimer?.Destroy();
+            _scheduleTimer?.Destroy();
             RemoveBar();
         }
 
@@ -261,9 +340,7 @@ namespace Oxide.Plugins
                     break;
 
                 case "status":
-                    reply(_data.Active
-                        ? $"Purge is active. Time remaining: {FormatTimeSpan(_data.EndTime - Network.TimeEx.currentTimestamp)}."
-                        : "Purge is not active.");
+                    reply(StatusText());
                     break;
 
                 default:
@@ -295,11 +372,13 @@ namespace Oxide.Plugins
             }
 
             SaveData();
+            _stateCachedUtc = DateTime.MinValue;
 
             double remaining = endTimestamp - now;
             ScheduleEndTimer(remaining);
             ApplyBarToAll();
             Broadcast(_config.StartBroadcast.Replace("{time}", FormatTimeSpan(remaining)));
+            _announcedEffective = true;
             Interface.CallHook("OnPurgeStarted", endTimestamp);
         }
 
@@ -325,11 +404,15 @@ namespace Oxide.Plugins
             }
 
             SaveData();
+            _stateCachedUtc = DateTime.MinValue;
 
             RemoveBar();
 
             if (announce)
                 Broadcast(_config.StopBroadcast);
+            // A manual stop does not cancel the wipe-week window. Remember the
+            // combined state so the schedule timer does not immediately start it again.
+            _announcedEffective = IsEffectiveActive();
             Interface.CallHook("OnPurgeEnded");
         }
 
@@ -342,13 +425,28 @@ namespace Oxide.Plugins
 
         #region API
         // API_IsPurgeActive() -> bool
-        // API_GetPurgeEndTimestamp() -> double unix seconds, or 0 when inactive
-        // API_GetActiveRulesetOverride() -> string TruePVE ruleset while a purge is active, otherwise null
+        //     Manual /purge only. NightshadePVPWeekend still asks API_GetActiveRulesetOverride
+        //     before it changes TruePVE, so the automatic window does not rewrite the ruleset.
+        // API_IsPurgePeriod() -> bool
+        //     True when the manual purge, the wipe-week window, or the TruePVE purge ruleset is on.
+        // API_GetPurgeState() -> Dictionary
+        //     active, manual, scheduled, ruleset (bool), source (string),
+        //     startUnix, endUnix, wipeUnix (double, unix seconds; 0 when unknown)
+        // API_GetPurgeEndTimestamp() -> double unix seconds of the manual purge, or 0 when that toggle is off
+        // API_GetActiveRulesetOverride() -> string TruePVE ruleset while a manual purge is active, otherwise null
         // Hooks: OnPurgeStarted(double endUnixTimestamp), OnPurgeEnded()
-        // Hooks fire when a purge starts or ends, not when this plugin reloads onto an active purge.
+        // Hooks fire when a manual purge starts or ends, and when the combined period
+        // opens or closes on the schedule timer. They do not fire for a period that
+        // was already open when this plugin loaded. Poll the API for that.
 
         [HookMethod("API_IsPurgeActive")]
         public bool API_IsPurgeActive() => _data != null && _data.Active;
+
+        [HookMethod("API_IsPurgePeriod")]
+        public bool API_IsPurgePeriod() => IsEffectiveActive();
+
+        [HookMethod("API_GetPurgeState")]
+        public Dictionary<string, object> API_GetPurgeState() => new Dictionary<string, object>(BuildState(false));
 
         [HookMethod("API_GetPurgeEndTimestamp")]
         public double API_GetPurgeEndTimestamp() => _data != null && _data.Active ? _data.EndTime : 0d;
@@ -499,6 +597,275 @@ namespace Oxide.Plugins
 
         #endregion
 
+        #region Schedule
+
+        private void RefreshSchedule(bool announce)
+        {
+            Dictionary<string, object> state = BuildState(true);
+            bool active = state["active"] is bool flag && flag;
+            if (!_scheduleReady || !announce)
+            {
+                _announcedEffective = active;
+                _scheduleReady = true;
+                Puts("Purge status: " + state["source"] + (active ? " (active)." : " (not active)."));
+                return;
+            }
+            if (active == _announcedEffective) return;
+            _announcedEffective = active;
+            double end = state["endUnix"] is double stamp ? stamp : 0d;
+            if (active) Interface.CallHook("OnPurgeStarted", end);
+            else Interface.CallHook("OnPurgeEnded");
+        }
+
+        private bool IsEffectiveActive()
+        {
+            object value = BuildState(true)["active"];
+            return value is bool flag && flag;
+        }
+
+        private string StatusText()
+        {
+            Dictionary<string, object> state = BuildState(true);
+            bool active = state["active"] is bool flag && flag;
+            bool manual = state["manual"] is bool manualFlag && manualFlag;
+            bool scheduled = state["scheduled"] is bool scheduledFlag && scheduledFlag;
+            bool ruleset = state["ruleset"] is bool rulesetFlag && rulesetFlag;
+            string source = state["source"] as string ?? "off";
+            double start = StateDouble(state, "startUnix");
+            double end = StateDouble(state, "endUnix");
+            double wipe = StateDouble(state, "wipeUnix");
+            string manualText = manual
+                ? "Manual purge is on (" + FormatTimeSpan(_data.EndTime - Network.TimeEx.currentTimestamp) + " left)."
+                : "Manual purge is off.";
+            if (!active)
+            {
+                string next = _config != null && _config.AutomaticPurge && start > 0d ? " Next automatic purge " + FormatWall(start) + "." : "";
+                string wipeText = wipe > 0d ? " Wipe " + FormatWall(wipe) + "." : "";
+                return "Purge is not active. " + manualText + " Schedule " + (scheduled ? "open" : "waiting") + ", ruleset " + (ruleset ? "purge" : "other") + "." + next + wipeText;
+            }
+            string until = wipe > 0d ? " Server wipe " + FormatWall(wipe) + "." : "";
+            if (end > 0d) until += " Period ends " + FormatWall(end) + " (" + FormatTimeSpan(end - UnixNow()) + ").";
+            return "Purge is active via " + source + "." + until + " " + manualText;
+        }
+
+        private static double StateDouble(Dictionary<string, object> state, string key)
+        {
+            if (state == null || !state.ContainsKey(key) || state[key] == null) return 0d;
+            object value = state[key];
+            if (value is double number) return number;
+            if (value is float floating) return floating;
+            if (value is int integer) return integer;
+            if (value is long longer) return longer;
+            double parsed;
+            return double.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) ? parsed : 0d;
+        }
+
+        private Dictionary<string, object> BuildState(bool fresh)
+        {
+            DateTime now = DateTime.UtcNow;
+            if (!fresh && _stateCache != null && (now - _stateCachedUtc).TotalSeconds < 2d)
+                return _stateCache;
+
+            bool manual = _data != null && _data.Active;
+            DateTime startUtc = now;
+            DateTime wipeUtc = now;
+            bool haveWindow = TryWindow(now, out startUtc, out wipeUtc);
+            bool haveWipe = haveWindow || TryWipeUtc(now, out wipeUtc);
+            bool inWindow = haveWindow && _config != null && _config.AutomaticPurge && now >= startUtc && now < wipeUtc;
+            bool ruleset = RulesetIsPurge(fresh);
+            bool active = manual || inWindow || ruleset;
+            double wipeUnix = haveWipe ? Unix(wipeUtc) : 0d;
+            double startUnix = haveWipe ? Unix(startUtc) : 0d;
+            double manualEnd = manual ? _data.EndTime : 0d;
+            double endUnix = 0d;
+            if (manual && inWindow) endUnix = Math.Max(manualEnd, wipeUnix);
+            else if (manual) endUnix = manualEnd;
+            else if (inWindow || ruleset) endUnix = wipeUnix;
+
+            var state = new Dictionary<string, object>
+            {
+                ["active"] = active,
+                ["manual"] = manual,
+                ["scheduled"] = inWindow,
+                ["ruleset"] = ruleset,
+                ["source"] = SourceOf(manual, inWindow, ruleset),
+                ["startUnix"] = startUnix,
+                ["endUnix"] = endUnix,
+                ["wipeUnix"] = wipeUnix
+            };
+            _stateCache = state;
+            _stateCachedUtc = now;
+            return state;
+        }
+
+        private static string SourceOf(bool manual, bool scheduled, bool ruleset)
+        {
+            if (!manual && !scheduled && !ruleset) return "off";
+            var parts = new List<string>();
+            if (manual) parts.Add("manual");
+            if (scheduled) parts.Add("scheduled");
+            if (ruleset) parts.Add("ruleset");
+            return string.Join("+", parts);
+        }
+
+        private bool RulesetIsPurge(bool fresh)
+        {
+            DateTime now = DateTime.UtcNow;
+            if (!fresh && (now - _rulesetCheckedUtc).TotalSeconds < 5d) return _rulesetIsPurge;
+            _rulesetCheckedUtc = now;
+            _rulesetIsPurge = false;
+            if (_config == null || string.IsNullOrEmpty(_config.TruePvePurgeRuleset)) return false;
+            try
+            {
+                string path = GetTruePveConfigPath();
+                if (!File.Exists(path)) return false;
+                JObject obj = JObject.Parse(File.ReadAllText(path));
+                JToken token = obj["Default RuleSet"];
+                string name = token == null || token.Type == JTokenType.Null ? string.Empty : token.ToString().Trim();
+                _rulesetIsPurge = string.Equals(name, _config.TruePvePurgeRuleset, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                _rulesetIsPurge = false;
+            }
+            return _rulesetIsPurge;
+        }
+
+        // Wipe instant in UTC. Ordinal 0 is the next weekday. Ordinal 1 is the first of that weekday this month.
+        private bool TryWipeUtc(DateTime utcNow, out DateTime wipeUtc)
+        {
+            wipeUtc = utcNow;
+            if (_config == null) return false;
+            TimeZoneInfo zone = ResolveZone(_config.AutomaticTimeZoneId);
+            DateTime localNow;
+            try { localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), zone); }
+            catch { return false; }
+            DateTime wipeLocal = NextWipeLocal(localNow);
+            try { wipeUtc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(wipeLocal, DateTimeKind.Unspecified), zone); }
+            catch { return false; }
+            return true;
+        }
+
+        private bool TryWindow(DateTime utcNow, out DateTime startUtc, out DateTime wipeUtc)
+        {
+            startUtc = utcNow;
+            if (!TryWipeUtc(utcNow, out wipeUtc) || _config == null) return false;
+            TimeZoneInfo zone = ResolveZone(_config.AutomaticTimeZoneId);
+            DateTime wipeLocal;
+            try { wipeLocal = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(wipeUtc, DateTimeKind.Utc), zone); }
+            catch { return false; }
+            int days = _config.DaysBeforeWipe < 0 ? 0 : _config.DaysBeforeWipe;
+            DateTime startLocal = wipeLocal.Date.AddDays(-days).AddHours(_config.AutomaticStartHour).AddMinutes(_config.AutomaticStartMinute);
+            try { startUtc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(startLocal, DateTimeKind.Unspecified), zone); }
+            catch { return false; }
+            return startUtc < wipeUtc;
+        }
+
+        private DateTime NextWipeLocal(DateTime localNow)
+        {
+            int hour = ClampInt(_config.WipeHour, 0, 23);
+            int minute = ClampInt(_config.WipeMinute, 0, 59);
+            DayOfWeek day = ParseWeekday(_config.WipeWeekday);
+            if (_config.WipeOrdinal <= 0)
+            {
+                int daysUntil = ((int)day - (int)localNow.DayOfWeek + 7) % 7;
+                DateTime weekly = localNow.Date.AddDays(daysUntil).AddHours(hour).AddMinutes(minute);
+                if (localNow >= weekly) weekly = weekly.AddDays(7);
+                return weekly;
+            }
+            int year = localNow.Year;
+            int month = localNow.Month;
+            DateTime candidate = NthWeekday(year, month, day, _config.WipeOrdinal, hour, minute);
+            if (localNow >= candidate)
+            {
+                month++;
+                if (month > 12)
+                {
+                    month = 1;
+                    year++;
+                }
+                candidate = NthWeekday(year, month, day, _config.WipeOrdinal, hour, minute);
+            }
+            return candidate;
+        }
+
+        private static DateTime NthWeekday(int year, int month, DayOfWeek day, int ordinal, int hour, int minute)
+        {
+            if (ordinal < 1) ordinal = 1;
+            if (ordinal > 5) ordinal = 5;
+            var first = new DateTime(year, month, 1, hour, minute, 0, DateTimeKind.Unspecified);
+            int delta = ((int)day - (int)first.DayOfWeek + 7) % 7;
+            DateTime result = first.AddDays(delta + (7 * (ordinal - 1)));
+            if (result.Month != month) result = result.AddDays(-7);
+            return result;
+        }
+
+        private static DayOfWeek ParseWeekday(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return DayOfWeek.Thursday;
+            switch (name.Trim().ToLowerInvariant())
+            {
+                case "sunday": return DayOfWeek.Sunday;
+                case "monday": return DayOfWeek.Monday;
+                case "tuesday": return DayOfWeek.Tuesday;
+                case "wednesday": return DayOfWeek.Wednesday;
+                case "thursday": return DayOfWeek.Thursday;
+                case "friday": return DayOfWeek.Friday;
+                case "saturday": return DayOfWeek.Saturday;
+                default: return DayOfWeek.Thursday;
+            }
+        }
+
+        private static double Unix(DateTime utc)
+        {
+            return new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)).ToUnixTimeSeconds();
+        }
+
+        private static double UnixNow()
+        {
+            return DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        }
+
+        private string FormatWall(double unixTimestamp)
+        {
+            TimeZoneInfo zone = ResolveZone(_config == null ? null : _config.AutomaticTimeZoneId);
+            DateTime utc = DateTimeOffset.FromUnixTimeSeconds((long)unixTimestamp).UtcDateTime;
+            DateTime local;
+            try { local = TimeZoneInfo.ConvertTimeFromUtc(utc, zone); }
+            catch { local = utc; }
+            return local.ToString("ddd MMM d, h:mm tt", CultureInfo.InvariantCulture) + " " + zone.Id;
+        }
+
+        private static TimeZoneInfo ResolveZone(string id)
+        {
+            if (!string.IsNullOrEmpty(id))
+            {
+                try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
+                catch (TimeZoneNotFoundException) { }
+                catch (InvalidTimeZoneException) { }
+            }
+            string[] ids = { "America/New_York", "Eastern Standard Time", "US/Eastern" };
+            foreach (string candidate in ids)
+            {
+                try { return TimeZoneInfo.FindSystemTimeZoneById(candidate); }
+                catch (TimeZoneNotFoundException) { }
+                catch (InvalidTimeZoneException) { }
+            }
+            try
+            {
+                var start = TimeZoneInfo.TransitionTime.CreateFloatingDateRule(new DateTime(1, 1, 1, 2, 0, 0), 3, 2, DayOfWeek.Sunday);
+                var end = TimeZoneInfo.TransitionTime.CreateFloatingDateRule(new DateTime(1, 1, 1, 2, 0, 0), 11, 1, DayOfWeek.Sunday);
+                var rule = TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(new DateTime(2007, 1, 1), new DateTime(9999, 12, 31), TimeSpan.FromHours(1), start, end);
+                return TimeZoneInfo.CreateCustomTimeZone("Nightshade-Eastern", TimeSpan.FromHours(-5), "Eastern Time (fallback)", "Eastern Standard Time", "Eastern Daylight Time", new[] { rule });
+            }
+            catch
+            {
+                return TimeZoneInfo.CreateCustomTimeZone("Nightshade-Eastern-EST", TimeSpan.FromHours(-5), "Eastern Time (fixed EST)", "EST");
+            }
+        }
+
+        #endregion
+
         #region Helpers
 
         // Parses combined duration strings like "5d", "12h", "2d6h", "90m"
@@ -545,16 +912,8 @@ namespace Oxide.Plugins
             return string.Join(" ", parts);
         }
 
-        // Tries the IANA id first (Linux/most Rust hosting), falls back to the Windows id.
-        private static TimeZoneInfo GetEasternTimeZone()
-        {
-            try { return TimeZoneInfo.FindSystemTimeZoneById("America/New_York"); }
-            catch
-            {
-                try { return TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time"); }
-                catch { return TimeZoneInfo.Utc; }
-            }
-        }
+        // IANA first, then the Windows id, then the same built-in US Eastern zone the HUD uses.
+        private static TimeZoneInfo GetEasternTimeZone() => ResolveZone("America/New_York");
 
         // Returns the unix timestamp for 2:00 PM Eastern on the Thursday of the current
         // Eastern-time week. If that moment has already passed (e.g. starting the purge

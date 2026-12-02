@@ -13,5 +13,14 @@
   "Use filling progress bar (false = plain countdown text)": false,
   "Sync TruePVE default ruleset with purge state": true,
   "TruePVE ruleset name to switch to when purge starts": "purge",
-  "TruePVE config file path (blank = auto-detect oxide/config/TruePVE.json)": ""
+  "TruePVE config file path (blank = auto-detect oxide/config/TruePVE.json)": "",
+  "Automatic purge enabled": true,
+  "Automatic purge time zone id": "America/New_York",
+  "Wipe weekday": "Thursday",
+  "Wipe ordinal in month (0 = every week, 1 = first)": 1,
+  "Wipe hour": 14,
+  "Wipe minute": 0,
+  "Days before wipe": 2,
+  "Automatic purge start hour": 14,
+  "Automatic purge start minute": 0
 }
