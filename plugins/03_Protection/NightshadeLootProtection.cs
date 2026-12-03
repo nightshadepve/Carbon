@@ -101,17 +101,17 @@ namespace Carbon.Plugins
     }
 
 #if !NIGHTSHADE_LOOT_TESTS
-    [Info("NightshadeLootProtection", "Nightshade", "1.3.4")]
-    [Description("Team-shared player containers. Vehicle storage follows the vehicle owner, their team, and building privilege. Everyone else has to destroy the container. Raid protection still blocks that damage.")]
+    [Info("NightshadeLootProtection", "Nightshade", "1.3.5")]
+    [Description("Team-shared player containers. Vehicle storage follows the vehicle owner, their team, and building privilege. NPC corpses and backpacks stay open. Everyone else has to destroy a player container. Raid protection still blocks that damage.")]
     public class NightshadeLootProtection : CarbonPlugin
     {
         #region Fields
 
         // entity net ID -> ownership data
-        private readonly Dictionary<ulong, OwnershipData> _entityOwnership = new();
+        private readonly Dictionary<ulong, OwnershipData> _entityOwnership = new Dictionary<ulong, OwnershipData>();
 
         // set of prefab short names that are always publicly accessible
-        private static readonly HashSet<string> PublicEntities = new(StringComparer.OrdinalIgnoreCase)
+        private static readonly HashSet<string> PublicEntities = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "mailbox.deployed", "repairbench_deployed",
             "workbench1", "workbench2", "workbench3", "iotable",
@@ -123,25 +123,21 @@ namespace Carbon.Plugins
         private PluginConfig _config;
 
         // entityNetId -> set of steamIds who have been granted access to that specific entity
-        private Dictionary<ulong, HashSet<ulong>> _shareData = new();
+        private Dictionary<ulong, HashSet<ulong>> _shareData = new Dictionary<ulong, HashSet<ulong>>();
 
         // Raid-base zones registered by NightshadeRaidbase. Not saved. Re-registered when a raid starts.
-        private readonly Dictionary<string, ExemptZone> _exemptZones = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, ExemptZone> _exemptZones = new Dictionary<string, ExemptZone>(StringComparer.OrdinalIgnoreCase);
 
         private bool _dataReady;
 
         // item UID -> thrower steamId  -  tracks in-flight supply signals (fixes race condition)
-        private readonly Dictionary<ulong, ulong> _pendingSupplyOwners = new();
+        private readonly Dictionary<ulong, ulong> _pendingSupplyOwners = new Dictionary<ulong, ulong>();
 
         // net IDs of CH47s currently carrying a Bradley drop  -  immune to damage until cargo drops
-        private readonly HashSet<ulong> _immuneCh47s = new();
-
-        // Tracks NPC death positions so we can match ownership to the spawned LootableCorpse
-        // position -> OwnershipData, written in OnEntityDeath, consumed in OnEntitySpawned(LootableCorpse)
-        private readonly Dictionary<Vector3, OwnershipData> _npcDeathPositions = new();
+        private readonly HashSet<ulong> _immuneCh47s = new HashSet<ulong>();
 
         // steamId -> last known display name for offline share lookups
-        private Dictionary<ulong, string> _knownPlayers = new();
+        private Dictionary<ulong, string> _knownPlayers = new Dictionary<ulong, string>();
 
         // Auto turret net id -> steam ids this plugin added from the covering TC.
         // Manual turret authorization is not stored here, so a TC deauth does not remove it.
@@ -175,40 +171,40 @@ namespace Carbon.Plugins
         private class PluginConfig
         {
             [JsonProperty("Bradley")]
-            public BradleyConfig Bradley { get; set; } = new();
+            public BradleyConfig Bradley { get; set; } = new BradleyConfig();
 
             [JsonProperty("Helicopter")]
-            public HeliConfig Helicopter { get; set; } = new();
+            public HeliConfig Helicopter { get; set; } = new HeliConfig();
 
             [JsonProperty("HackableCrate")]
-            public HackableCrateConfig HackableCrate { get; set; } = new();
+            public HackableCrateConfig HackableCrate { get; set; } = new HackableCrateConfig();
 
             [JsonProperty("NPC")]
-            public NpcConfig NPC { get; set; } = new();
+            public NpcConfig NPC { get; set; } = new NpcConfig();
 
             [JsonProperty("SupplyDrop")]
-            public SupplyDropConfig SupplyDrop { get; set; } = new();
+            public SupplyDropConfig SupplyDrop { get; set; } = new SupplyDropConfig();
 
             [JsonProperty("StorageProtection")]
-            public StorageConfig StorageProtection { get; set; } = new();
+            public StorageConfig StorageProtection { get; set; } = new StorageConfig();
 
             [JsonProperty("CorpseProtection")]
-            public CorpseConfig CorpseProtection { get; set; } = new();
+            public CorpseConfig CorpseProtection { get; set; } = new CorpseConfig();
 
             [JsonProperty("WeaponRackProtection")]
-            public WeaponRackConfig WeaponRackProtection { get; set; } = new();
+            public WeaponRackConfig WeaponRackProtection { get; set; } = new WeaponRackConfig();
 
             [JsonProperty("ChatAlerts")]
-            public ChatAlertsConfig ChatAlerts { get; set; } = new();
+            public ChatAlertsConfig ChatAlerts { get; set; } = new ChatAlertsConfig();
 
             [JsonProperty("WeekendPvP")]
-            public WeekendPvPConfig WeekendPvP { get; set; } = new();
+            public WeekendPvPConfig WeekendPvP { get; set; } = new WeekendPvPConfig();
 
             [JsonProperty("TrapTeamSafety")]
-            public TrapTeamSafetyConfig TrapTeamSafety { get; set; } = new();
+            public TrapTeamSafetyConfig TrapTeamSafety { get; set; } = new TrapTeamSafetyConfig();
 
             [JsonProperty("TurretTcAuth")]
-            public TurretTcAuthConfig TurretTcAuth { get; set; } = new();
+            public TurretTcAuthConfig TurretTcAuth { get; set; } = new TurretTcAuthConfig();
 
             // Off by default. The save-timer cleanup stays silent unless this is true.
             [JsonProperty("Log cleanup summary")]
@@ -305,6 +301,7 @@ namespace Carbon.Plugins
             public int LockForSeconds { get; set; } = 900;
         }
 
+        // Older files still have this block. NPC corpses, backpacks, and drops are not locked.
         private class NpcConfig
         {
             public bool Enabled { get; set; } = true;
@@ -489,7 +486,7 @@ namespace Carbon.Plugins
             permission.RegisterPermission(PermAdmin, this);
             MigrateAdminPermission();
             LoadPersistentData(false);
-            if (!_config.StorageProtection.Enabled)
+            if (_config == null || _config.StorageProtection == null || !_config.StorageProtection.Enabled)
                 PrintWarning("StorageProtection.Enabled is FALSE. Player-placed storage will not be protected. Enable StorageProtection in NightshadeLootProtection.json.");
         }
 
@@ -723,7 +720,6 @@ namespace Carbon.Plugins
             _turretSyncDirty = false;
             _entityOwnership.Clear();
             _pendingSupplyOwners.Clear();
-            _npcDeathPositions.Clear();
             _immuneCh47s.Clear();
             SaveShareData();
             SaveKnownPlayers();
@@ -796,8 +792,8 @@ namespace Carbon.Plugins
         {
             public ulong OwnerId { get; set; }
             public string OwnerName { get; set; }
-            public HashSet<ulong> Contributors { get; set; } = new();
-            public Dictionary<ulong, float> DamageMap { get; set; } = new();
+            public HashSet<ulong> Contributors { get; set; } = new HashSet<ulong>();
+            public Dictionary<ulong, float> DamageMap { get; set; } = new Dictionary<ulong, float>();
             public float TotalDamage { get; set; }
             public float EntityMaxHealth { get; set; }
             public DateTime LockedAt { get; set; }
@@ -812,7 +808,8 @@ namespace Carbon.Plugins
 
             public bool CanAccess(ulong playerId)
             {
-                return OwnerId == playerId || Contributors.Contains(playerId);
+                if (OwnerId == playerId) return true;
+                return Contributors != null && Contributors.Contains(playerId);
             }
         }
 
@@ -930,8 +927,11 @@ namespace Carbon.Plugins
             return value is bool && (bool)value;
         }
 
-        private bool SkipEventOwnership(BasePlayer player = null) =>
-            IsWeekendPvp(player) && _config.WeekendPvP.DisableEventOwnershipLocks;
+        private bool SkipEventOwnership(BasePlayer player = null)
+        {
+            if (_config == null || _config.WeekendPvP == null) return false;
+            return IsWeekendPvp(player) && _config.WeekendPvP.DisableEventOwnershipLocks;
+        }
 
         private bool IsPlayerOrTeamOwner(BasePlayer player, ulong ownerId)
         {
@@ -954,7 +954,7 @@ namespace Carbon.Plugins
         {
             if (player == null || entity?.net == null) return false;
             HashSet<ulong> shared;
-            return _shareData.TryGetValue(entity.net.ID.Value, out shared) && shared.Contains(player.userID);
+            return _shareData.TryGetValue(entity.net.ID.Value, out shared) && shared != null && shared.Contains(player.userID);
         }
 
         private bool CanPlayerUseStorage(BasePlayer player, BaseEntity entity, out string explanation)
@@ -1074,7 +1074,7 @@ namespace Carbon.Plugins
                 OpenPlayerStorageOnWeekend = _config.WeekendPvP != null && _config.WeekendPvP.OpenPlayerStorageToNonTeammates,
                 RaidProtectedAgainstOutsiders = IsRaidProtectedAgainstOutsiders(entity),
                 FrontUse = frontUse,
-                ExemptZone = InExemptZone(entity) || (entity != null && IsRaidableBase(entity.transform.position))
+                ExemptZone = InExemptZone(entity) || (entity != null && entity.transform != null && IsRaidableBase(entity.transform.position))
             };
         }
 
@@ -1083,7 +1083,7 @@ namespace Carbon.Plugins
             NightshadeLootRules.OpenRequest request = BuildOpenRequest(
                 player, entity, IsVendingOpen(player, entity) || IsDropBoxOpen(player, entity));
             if (NightshadeLootRules.AllowPlayerPlacedOpen(request)) return null;
-            if (player != null && storageMessage && _config.ChatAlerts.StorageBlocked)
+            if (player != null && storageMessage && _config != null && _config.ChatAlerts != null && _config.ChatAlerts.StorageBlocked)
             {
                 if (request.RaidProtectedAgainstOutsiders)
                     player.ChatMessage("<color=#A04A4A>This container is in a raid-protected base. It cannot be damaged right now.</color>");
@@ -1138,6 +1138,66 @@ namespace Carbon.Plugins
         private static bool IsRealPlayer(BasePlayer player)
         {
             return player != null && !player.IsNpc && NightshadeLootRules.IsPlayerSteamId(player.userID);
+        }
+
+        // Scientists, HumanNPC, animals, and custom bots. A sleeper or a disconnected
+        // player still has a Steam64 id and IsNpc false, so that player is not an NPC.
+        // Custom plugins are included when IsNpc is set or the id is not a Steam64 id.
+        private static bool IsNpcCombatant(BaseCombatEntity entity)
+        {
+            if (entity == null) return false;
+            BasePlayer player = entity as BasePlayer;
+            if (player != null) return !IsRealPlayer(player);
+            if (entity is BaseNpc) return true;
+            return false;
+        }
+
+        // True for a scientist corpse, an animal corpse, a HumanNPC body, and a backpack
+        // whose playerSteamID is not a Steam64 id. A real player's corpse and backpack
+        // keep the Steam64 id and stay on the player rules.
+        private static bool IsNpcLoot(BaseEntity entity)
+        {
+            if (entity == null) return false;
+            if (entity is NPCPlayerCorpse) return true;
+            LootableCorpse corpse = entity as LootableCorpse;
+            if (corpse != null) return !corpse.playerSteamID.IsSteamId();
+            DroppedItemContainer bag = entity as DroppedItemContainer;
+            if (bag != null) return !bag.playerSteamID.IsSteamId();
+            BasePlayer body = entity as BasePlayer;
+            if (body != null) return !IsRealPlayer(body);
+            return false;
+        }
+
+        // A box stamped with an NPC id (not a Steam64 id, and not zero). Vehicle parts
+        // stay on the vehicle rules even when that id is not a Steam id.
+        private static bool IsNpcStampedContainer(BaseEntity entity)
+        {
+            if (entity == null || entity.OwnerID == 0UL) return false;
+            if (NightshadeLootRules.IsPlayerSteamId(entity.OwnerID)) return false;
+            BaseEntity vehicle;
+            bool vehiclePart = IsVehicleInventory(entity, out vehicle);
+            // Fuel, engine, and module storage stay on the vehicle rules.
+            if (vehiclePart && vehicle != null) return false;
+            if (vehiclePart) return false;
+            return true;
+        }
+
+        private static bool TryNetId(BaseNetworkable target, out ulong id)
+        {
+            id = 0UL;
+            if (target == null || target.net == null) return false;
+            id = target.net.ID.Value;
+            return true;
+        }
+
+        private static void AddTeamMembers(OwnershipData record, BasePlayer player)
+        {
+            if (record == null || record.Contributors == null || player == null) return;
+            if (player.currentTeam == 0UL || RelationshipManager.ServerInstance == null) return;
+            RelationshipManager.PlayerTeam squad = RelationshipManager.ServerInstance.FindTeam(player.currentTeam);
+            if (squad == null || squad.members == null) return;
+            for (int index = 0; index < squad.members.Count; index++)
+                record.Contributors.Add(squad.members[index]);
         }
 
         // SAM sites and NPC safe-zone turrets are not base traps.
@@ -1436,8 +1496,11 @@ namespace Carbon.Plugins
             // Belt-and-suspenders: add to immune set here in case OnEntitySpawned missed it
             if (entity is CH47Helicopter)
             {
-                _immuneCh47s.Add(entity.net.ID.Value);
-                info.damageTypes.ScaleAll(0f);
+                ulong ch47Id;
+                if (TryNetId(entity, out ch47Id))
+                    _immuneCh47s.Add(ch47Id);
+                if (info.damageTypes != null)
+                    info.damageTypes.ScaleAll(0f);
                 return true;
             }
 
@@ -1450,60 +1513,60 @@ namespace Carbon.Plugins
                 return true;
             }
 
+            // NPC hits do not create a killer lock. Their corpses stay public.
+            // This also avoids entity.net on bots whose network id is already gone.
+            if (IsNpcCombatant(entity)) return null;
+
             if (SkipEventOwnership(info.InitiatorPlayer)) return null;
 
-            if (!(entity is BradleyAPC || entity is PatrolHelicopter ||
-                  entity is BaseNpc || entity is ScientistNPC))
+            if (!(entity is BradleyAPC || entity is PatrolHelicopter))
                 return null;
+            if (_config == null) return null;
+            if (entity is BradleyAPC && _config.Bradley == null) return null;
+            if (entity is PatrolHelicopter && _config.Helicopter == null) return null;
 
-            var attacker = info.InitiatorPlayer;
+            BasePlayer attacker = info.InitiatorPlayer;
             if (attacker == null || attacker.IsNpc) return null;
+            if (info.damageTypes == null) return null;
 
-            var uid = entity.net.ID.Value;
-            float damage = info.damageTypes.Total();
+            ulong trackedId;
+            if (!TryNetId(entity, out trackedId)) return null;
 
-            if (!_entityOwnership.TryGetValue(uid, out var data))
+            float dealt = info.damageTypes.Total();
+            OwnershipData record;
+            if (!_entityOwnership.TryGetValue(trackedId, out record) || record == null)
             {
-                data = new OwnershipData
+                record = new OwnershipData
                 {
                     EntityMaxHealth = entity.MaxHealth(),
                     TooHotSeconds = GetTooHotSeconds(entity),
                     LockDurationSeconds = GetLockDuration(entity)
                 };
-                _entityOwnership[uid] = data;
+                _entityOwnership[trackedId] = record;
             }
 
-            data.TotalDamage += damage;
-            data.DamageMap.TryGetValue(attacker.userID, out float existing);
-            data.DamageMap[attacker.userID] = existing + damage;
+            if (record.DamageMap == null) record.DamageMap = new Dictionary<ulong, float>();
+            if (record.Contributors == null) record.Contributors = new HashSet<ulong>();
+
+            record.TotalDamage += dealt;
+            float prior;
+            record.DamageMap.TryGetValue(attacker.userID, out prior);
+            record.DamageMap[attacker.userID] = prior + dealt;
 
             float threshold = GetDamageThreshold(entity);
-            float playerFraction = data.DamageMap[attacker.userID] / data.EntityMaxHealth;
+            float playerFraction = record.DamageMap[attacker.userID] / record.EntityMaxHealth;
 
-            if (data.OwnerId == 0 && playerFraction >= threshold)
+            if (record.OwnerId == 0 && playerFraction >= threshold)
             {
-                data.OwnerId = attacker.userID;
-                data.OwnerName = attacker.displayName;
-                data.LockedAt = DateTime.UtcNow;
-
-                if (attacker.currentTeam != 0)
-                {
-                    var team = RelationshipManager.ServerInstance.FindTeam(attacker.currentTeam);
-                    if (team != null)
-                        foreach (var memberId in team.members)
-                            data.Contributors.Add(memberId);
-                }
+                record.OwnerId = attacker.userID;
+                record.OwnerName = attacker.displayName;
+                record.LockedAt = DateTime.UtcNow;
+                AddTeamMembers(record, attacker);
             }
-            else if (data.OwnerId != 0)
+            else if (record.OwnerId != 0)
             {
-                data.Contributors.Add(attacker.userID);
-                if (attacker.currentTeam != 0)
-                {
-                    var team = RelationshipManager.ServerInstance.FindTeam(attacker.currentTeam);
-                    if (team != null)
-                        foreach (var memberId in team.members)
-                            data.Contributors.Add(memberId);
-                }
+                record.Contributors.Add(attacker.userID);
+                AddTeamMembers(record, attacker);
             }
 
             return null;
@@ -1512,31 +1575,37 @@ namespace Carbon.Plugins
         private void OnEntityDeath(BaseCombatEntity entity, HitInfo info)
         {
             if (entity == null) return;
-            if (SkipEventOwnership(info?.InitiatorPlayer)) return;
-            var uid = entity.net.ID.Value;
+            // Scientists, animals, HumanNPC, and custom bots. Loot stays public.
+            // entity.net is null when the networkable was already destroyed, which
+            // is the live null-ref at the old network-id read.
+            if (IsNpcCombatant(entity)) return;
+            if (entity.net == null) return;
+            if (SkipEventOwnership(info == null ? null : info.InitiatorPlayer)) return;
+            if (_config == null || _config.ChatAlerts == null) return;
 
-            if (!_entityOwnership.TryGetValue(uid, out var data)) return;
-            if (data.OwnerId == 0) return;
+            ulong deadId = entity.net.ID.Value;
+            OwnershipData owned;
+            if (!_entityOwnership.TryGetValue(deadId, out owned) || owned == null || owned.OwnerId == 0UL)
+                return;
 
-            // For NPCs, record death position so OnEntitySpawned(LootableCorpse) can match it
-            if (entity is BaseNpc || entity is ScientistNPC)
-                _npcDeathPositions[entity.transform.position] = data;
+            BasePlayer killer = BasePlayer.FindByID(owned.OwnerId);
+            if (killer == null) return;
+            if (!_config.ChatAlerts.KillLockNotifyOwner) return;
 
-            var owner = BasePlayer.FindByID(data.OwnerId);
-            if (owner == null) return;
+            string kind = null;
+            if (entity is BradleyAPC)
+            {
+                if (_config.Bradley != null && _config.Bradley.BroadcastKillToKiller)
+                    kind = "Bradley APC";
+            }
+            else if (entity is PatrolHelicopter)
+            {
+                if (_config.Helicopter != null && _config.Helicopter.BroadcastKillToKiller)
+                    kind = "Patrol Helicopter";
+            }
 
-            bool shouldNotify = false;
-            string entityType = "";
-
-            if (entity is BradleyAPC && _config.Bradley.BroadcastKillToKiller)
-            { shouldNotify = true; entityType = "Bradley APC"; }
-            else if (entity is PatrolHelicopter && _config.Helicopter.BroadcastKillToKiller)
-            { shouldNotify = true; entityType = "Patrol Helicopter"; }
-            else if ((entity is BaseNpc || entity is ScientistNPC) && _config.NPC.BroadcastKillToKiller)
-            { shouldNotify = true; entityType = "NPC"; }
-
-            if (shouldNotify && _config.ChatAlerts.KillLockNotifyOwner)
-                owner.ChatMessage($"<color=#88D66C>You killed the {entityType}! Loot is locked to you and your team.</color>");
+            if (kind != null)
+                killer.ChatMessage("<color=#88D66C>You killed the " + kind + "! Loot is locked to you and your team.</color>");
         }
 
         #endregion
@@ -1750,6 +1819,8 @@ namespace Carbon.Plugins
             // NightshadeDeathBox owns these containers. Any non-null CanLootEntity
             // result aborts PlayerOpenLoot, so this plugin must not add a false.
             if (IsNightshadeDeathBox(entity)) return null;
+            // Scientist, HumanNPC, animal, and custom-bot corpses and backpacks.
+            if (IsNpcLoot(entity)) return null;
             // Fuel tanks, engine parts, and module storage are not player boxes.
             // Their OwnerID stays 0 unless a lock or claim stamped one on.
             object vehicleDecision;
@@ -1758,11 +1829,12 @@ namespace Carbon.Plugins
             if (DeferBradleyHeliLoot(entity)) return null;
             if (IsPlayerPlacedStorage(entity))
                 return DecidePlayerPlaced(player, entity, true);
+            if (IsNpcStampedContainer(entity)) return null;
             if (IsWeekendPvp(player))
             {
                 if (IsLootProtectedByRaidShield(player, entity))
                 {
-                    if (_config.ChatAlerts.StorageBlocked)
+                    if (_config != null && _config.ChatAlerts != null && _config.ChatAlerts.StorageBlocked)
                         player.ChatMessage("<color=#A04A4A>This base has active Nightshade raid protection.</color>");
                     return false;
                 }
@@ -1787,46 +1859,50 @@ namespace Carbon.Plugins
                 return null;
             }
 
-            var uid = entity.net.ID.Value;
-
-            if (_entityOwnership.TryGetValue(uid, out var data) && data.OwnerId != 0)
+            if (entity.net != null)
             {
-                if (data.IsExpired)
+                ulong lootId = entity.net.ID.Value;
+
+                OwnershipData locked;
+                if (_entityOwnership.TryGetValue(lootId, out locked) && locked != null && locked.OwnerId != 0UL)
                 {
-                    _entityOwnership.Remove(uid);
-                    _shareData.Remove(uid); // FIX 3: clean shares on inline expiry check
+                    if (locked.IsExpired)
+                    {
+                        _entityOwnership.Remove(lootId);
+                        _shareData.Remove(lootId);
+                        return null;
+                    }
+
+                    if (locked.IsTooHot)
+                    {
+                        if (_config != null && _config.ChatAlerts != null && _config.ChatAlerts.TooHot)
+                            player.ChatMessage("<color=#A04A4A>This loot is too hot right now. Wait a moment.</color>");
+                        return false;
+                    }
+
+                    if (!locked.CanAccess(player.userID))
+                    {
+                        if (_config != null && _config.ChatAlerts != null && _config.ChatAlerts.LootBlocked)
+                            player.ChatMessage("<color=#A04A4A>This loot belongs to another player.</color>");
+                        return false;
+                    }
+
                     return null;
                 }
 
-                if (data.IsTooHot)
-                {
-                    if (_config.ChatAlerts.TooHot)
-                        player.ChatMessage("<color=#A04A4A>This loot is too hot right now. Wait a moment.</color>");
-                    return false;
-                }
-
-                if (!data.CanAccess(player.userID))
-                {
-                    if (_config.ChatAlerts.LootBlocked)
-                        player.ChatMessage("<color=#A04A4A>This loot belongs to another player.</color>");
-                    return false;
-                }
-
-                return null;
+                HashSet<ulong> sharedIds;
+                if (_shareData.TryGetValue(lootId, out sharedIds) && sharedIds != null && sharedIds.Contains(player.userID))
+                    return null;
             }
-
-            // Per-entity share check
-            if (_shareData.TryGetValue(uid, out var entityShared) && entityShared.Contains(player.userID))
-                return null;
 
             // Weekday PVE: only box owner, their Rust team, or an explicit share.
             // TC authorization ALONE does not grant box access to outsiders.
-            if (_config.StorageProtection.Enabled && IsStorage(entity))
+            if (_config != null && _config.StorageProtection != null && _config.StorageProtection.Enabled && IsStorage(entity))
             {
                 string explanation;
                 if (!CanPlayerUseStorage(player, entity, out explanation))
                 {
-                    if (_config.ChatAlerts.StorageBlocked)
+                    if (_config.ChatAlerts != null && _config.ChatAlerts.StorageBlocked)
                         player.ChatMessage("<color=#A04A4A>Storage is private during PvE (owner/team/shared only).</color>");
                     return false;
                 }
@@ -1843,13 +1919,16 @@ namespace Carbon.Plugins
             // Nightshade rule: sleeper inventories stay protected in ALL modes,
             // even if the generic CorpseProtection.Enabled config was disabled.
             if (looter == null || target == null) return null;
+            // Scientists, HumanNPC, and custom bots are not sleeper inventories.
+            if (!IsRealPlayer(target)) return null;
+            if (_config == null || _config.CorpseProtection == null) return null;
             if (looter.IsAdmin && _config.CorpseProtection.AdminCanLoot) return null;
             if (looter.userID == target.userID) return null;
 
             if (_config.CorpseProtection.UseTeams && AreTeammates(looter, target))
                 return null;
 
-            if (_config.ChatAlerts.CorpseBlocked)
+            if (_config.ChatAlerts != null && _config.ChatAlerts.CorpseBlocked)
                 looter.ChatMessage("<color=#A04A4A>You cannot loot another player's corpse.</color>");
             return false;
         }
@@ -1862,22 +1941,25 @@ namespace Carbon.Plugins
 
         private object CheckWeaponRack(BasePlayer player, WeaponRack rack)
         {
-            if (!_config.WeaponRackProtection.Enabled) return null;
+            if (_config == null || _config.WeaponRackProtection == null || !_config.WeaponRackProtection.Enabled) return null;
             if (player == null || rack == null) return null;
             if (NightshadeLootRules.IsPlayerSteamId(rack.OwnerID))
             {
                 if (NightshadeLootRules.AllowPlayerPlacedOpen(BuildOpenRequest(player, rack, false, true)))
                     return null;
-                if (_config.ChatAlerts.WeaponRackBlocked)
-                    player.ChatMessage("<color=#A04A4A>This weapon rack belongs to another player. Teammates can open it. Everyone else has to destroy it.</color>");
+            if (_config.ChatAlerts != null && _config.ChatAlerts.WeaponRackBlocked)
+                player.ChatMessage("<color=#A04A4A>This weapon rack belongs to another player. Teammates can open it. Everyone else has to destroy it.</color>");
                 return false;
             }
             if (IsWeekendPvp(player)) return null;
             if (player.IsAdmin) return null;
 
-            if (rack.net != null && _shareData.TryGetValue(rack.net.ID.Value, out var rackShared) && rackShared.Contains(player.userID))
+            ulong rackId;
+            HashSet<ulong> rackShared;
+            if (TryNetId(rack, out rackId) && _shareData.TryGetValue(rackId, out rackShared) && rackShared != null && rackShared.Contains(player.userID))
                 return null;
 
+            if (rack.transform == null) return null;
             var privs = new List<BuildingPrivlidge>();
             Vis.Entities(rack.transform.position, 16f, privs);
             if (privs.Count == 0) return null;
@@ -1888,7 +1970,7 @@ namespace Carbon.Plugins
                     return null;
             }
 
-            if (_config.ChatAlerts.WeaponRackBlocked)
+            if (_config.ChatAlerts != null && _config.ChatAlerts.WeaponRackBlocked)
                 player.ChatMessage("<color=#A04A4A>You cannot access this weapon rack.</color>");
             return false;
         }
@@ -1896,17 +1978,18 @@ namespace Carbon.Plugins
         // CanHackCrate gives us the actual initiating player  -  no proximity guessing needed
         private void CanHackCrate(BasePlayer player, HackableLockedCrate crate)
         {
-            if (!_config.HackableCrate.Enabled) return;
+            if (_config == null || _config.HackableCrate == null || !_config.HackableCrate.Enabled) return;
             if (crate == null || player == null) return;
             if (SkipEventOwnership(player)) return;
             if (DeferBradleyHeliLoot(crate)) return;
 
+            ulong crateId;
+            if (!TryNetId(crate, out crateId)) return;
+
             // Set OwnerID directly on the crate so storage protection handles it automatically
             crate.OwnerID = player.userID;
 
-            // Also register in _entityOwnership for the lock timer and contributor tracking
-            var uid = crate.net.ID.Value;
-            _entityOwnership[uid] = new OwnershipData
+            OwnershipData hackLock = new OwnershipData
             {
                 OwnerId = player.userID,
                 OwnerName = player.displayName,
@@ -1914,86 +1997,49 @@ namespace Carbon.Plugins
                 LockDurationSeconds = _config.HackableCrate.LockForSeconds,
                 EntityMaxHealth = 1f
             };
+            if (hackLock.Contributors == null) hackLock.Contributors = new HashSet<ulong>();
+            AddTeamMembers(hackLock, player);
+            _entityOwnership[crateId] = hackLock;
 
-            if (player.currentTeam != 0)
-            {
-                var team = RelationshipManager.ServerInstance.FindTeam(player.currentTeam);
-                if (team != null)
-                    foreach (var memberId in team.members)
-                        _entityOwnership[uid].Contributors.Add(memberId);
-            }
-
-            player.ChatMessage($"<color=#88D66C>Hackable crate locked to you for {_config.HackableCrate.LockForSeconds / 60} minutes.</color>");
+            player.ChatMessage("<color=#88D66C>Hackable crate locked to you for " + (_config.HackableCrate.LockForSeconds / 60) + " minutes.</color>");
         }
 
         // Fired when a supply signal is thrown  -  track signal item UID -> thrower
         private void OnExplosiveDropped(BaseEntity entity, Item item, BasePlayer player)
         {
-            if (!_config.SupplyDrop.Enabled) return;
-            if (item?.info?.shortname != "supply.signal") return;
+            if (_config == null || _config.SupplyDrop == null || !_config.SupplyDrop.Enabled) return;
+            if (item == null || item.info == null || item.info.shortname != "supply.signal") return;
             if (player == null || entity == null) return;
             if (SkipEventOwnership(player)) return;
-            _pendingSupplyOwners[entity.net.ID.Value] = player.userID;
+            ulong signalId;
+            if (!TryNetId(entity, out signalId)) return;
+            _pendingSupplyOwners[signalId] = player.userID;
         }
 
-        // Fired when an NPC corpse spawns  -  transfer ownership from the NPC death position
-        private void OnEntitySpawned(LootableCorpse corpse)
-        {
-            if (corpse == null || corpse.playerSteamID.IsSteamId()) return; // skip player corpses
-            if (SkipEventOwnership()) return;
-
-            // Find the closest recorded NPC death position within 1m
-            Vector3 corpsePos = corpse.transform.position;
-            Vector3 bestMatch = default;
-            float bestDist = float.MaxValue;
-
-            foreach (var pos in _npcDeathPositions.Keys)
-            {
-                float dist = Vector3.Distance(pos, corpsePos);
-                if (dist < bestDist)
-                {
-                    bestDist = dist;
-                    bestMatch = pos;
-                }
-            }
-
-            if (bestDist > 1f || bestMatch == default) return; // no close match
-
-            var data = _npcDeathPositions[bestMatch];
-            _npcDeathPositions.Remove(bestMatch);
-
-            var uid = corpse.net.ID.Value;
-            _entityOwnership[uid] = new OwnershipData
-            {
-                OwnerId = data.OwnerId,
-                OwnerName = data.OwnerName,
-                Contributors = new HashSet<ulong>(data.Contributors),
-                LockedAt = data.LockedAt,
-                LockDurationSeconds = data.LockDurationSeconds,
-                EntityMaxHealth = 1f
-            };
-        }
+        // NPC corpses are not given a killer lock. Player corpses were never locked here.
 
         // Fired when a CH47 spawns  -  mark all CH47s immune until they drop cargo
         // We can't reliably detect Bradley-drop CH47s at spawn time so we protect all of them;
         // regular patrol/transport CH47s don't carry lootable cargo so there's no downside
         private void OnEntitySpawned(CH47Helicopter ch47)
         {
-            if (ch47 == null) return;
-            _immuneCh47s.Add(ch47.net.ID.Value);
+            ulong spawnedId;
+            if (!TryNetId(ch47, out spawnedId)) return;
+            _immuneCh47s.Add(spawnedId);
         }
 
         // Fired when a CH47 drops its cargo  -  lift immunity so it can be engaged normally
         private void OnCh47DropCargo(CH47Helicopter ch47, BaseEntity cargo)
         {
-            if (ch47 == null) return;
-            _immuneCh47s.Remove(ch47.net.ID.Value);
+            ulong flyingId;
+            if (!TryNetId(ch47, out flyingId)) return;
+            _immuneCh47s.Remove(flyingId);
         }
 
         private void OnSupplyDropLanded(SupplyDrop drop)
         {
-            if (!_config.SupplyDrop.Enabled) return;
-            if (drop == null) return;
+            if (_config == null || _config.SupplyDrop == null || !_config.SupplyDrop.Enabled) return;
+            if (drop == null || drop.transform == null) return;
             if (SkipEventOwnership()) return;
 
             // Match this drop to the signal entity closest to the drop position
@@ -2005,8 +2051,8 @@ namespace Carbon.Plugins
             foreach (var kvp in _pendingSupplyOwners)
             {
                 // The signal entity may already be destroyed; use position fallback
-                var signalEntity = BaseNetworkable.serverEntities.Find(new NetworkableId(kvp.Key)) as BaseEntity;
-                if (signalEntity == null) continue;
+                var signalEntity = BaseNetworkable.serverEntities == null ? null : BaseNetworkable.serverEntities.Find(new NetworkableId(kvp.Key)) as BaseEntity;
+                if (signalEntity == null || signalEntity.transform == null) continue;
                 float dist = Vector3.Distance(signalEntity.transform.position, drop.transform.position);
                 if (dist < closestDist)
                 {
@@ -2031,25 +2077,22 @@ namespace Carbon.Plugins
 
             _pendingSupplyOwners.Remove(matchedSignalId);
 
-            var uid = drop.net.ID.Value;
-            var owner = BasePlayer.FindByID(ownerId);
+            ulong dropId;
+            if (!TryNetId(drop, out dropId)) return;
+            BasePlayer supplyOwner = BasePlayer.FindByID(ownerId);
+            string supplyName = supplyOwner != null && supplyOwner.displayName != null ? supplyOwner.displayName : "Unknown";
 
-            _entityOwnership[uid] = new OwnershipData
+            OwnershipData supplyLock = new OwnershipData
             {
                 OwnerId = ownerId,
-                OwnerName = owner?.displayName ?? "Unknown",
+                OwnerName = supplyName,
                 LockedAt = DateTime.UtcNow,
                 LockDurationSeconds = _config.SupplyDrop.LockForSeconds,
                 EntityMaxHealth = 1f
             };
-
-            if (owner != null && owner.currentTeam != 0)
-            {
-                var team = RelationshipManager.ServerInstance.FindTeam(owner.currentTeam);
-                if (team != null)
-                    foreach (var memberId in team.members)
-                        _entityOwnership[uid].Contributors.Add(memberId);
-            }
+            if (supplyLock.Contributors == null) supplyLock.Contributors = new HashSet<ulong>();
+            AddTeamMembers(supplyLock, supplyOwner);
+            _entityOwnership[dropId] = supplyLock;
         }
 
         #endregion
@@ -2063,27 +2106,27 @@ namespace Carbon.Plugins
             if (privilege == null || player == null) return null;
             // Keep TC authorization protected during raid windows by default.
             // Letting an attacker authorize on a TC could defeat offline protection.
-            if (IsWeekendPvp(player) && !_config.WeekendPvP.KeepTcAuthProtected) return null;
+            if (_config != null && _config.WeekendPvP != null && IsWeekendPvp(player) && !_config.WeekendPvP.KeepTcAuthProtected) return null;
             if (player.IsAdmin) return null;
 
             // Allow TC auth inside RaidableBases zones
-            if (IsRaidableBase(privilege.transform.position)) return null;
+            if (privilege.transform != null && IsRaidableBase(privilege.transform.position)) return null;
 
             var ownerId = privilege.OwnerID;
             if (ownerId == 0) return null;           // unowned TC, allow
             if (ownerId == player.userID) return null; // it's their TC
 
             // Team check
-            if (player.currentTeam != 0)
+            if (player.currentTeam != 0UL && RelationshipManager.ServerInstance != null)
             {
-                var team = RelationshipManager.ServerInstance.FindTeam(player.currentTeam);
-                if (team != null && team.members.Contains(ownerId)) return null;
+                RelationshipManager.PlayerTeam authTeam = RelationshipManager.ServerInstance.FindTeam(player.currentTeam);
+                if (authTeam != null && authTeam.members != null && authTeam.members.Contains(ownerId)) return null;
             }
 
             // Already authed players can re-auth (refresh)
             if (privilege.IsAuthed(player)) return null;
 
-            if (_config.ChatAlerts.TCAuthBlocked)
+            if (_config != null && _config.ChatAlerts != null && _config.ChatAlerts.TCAuthBlocked)
                 player.ChatMessage("<color=#A04A4A>You are not authorized to use this tool cupboard.</color>");
             return false;
         }
@@ -2106,11 +2149,11 @@ namespace Carbon.Plugins
         // Buying (PlayerInfront) is always allowed  -  handled by IsVendingOpen in CanLootEntity
         private object CanAdministerVending(BasePlayer player, VendingMachine machine)
         {
-            if (machine == null || player == null) return null;
+            if (machine == null || player == null || machine.transform == null) return null;
             if (IsPlayerPlacedStorage(machine))
             {
                 object decision = DecidePlayerPlaced(player, machine, false);
-                if (decision != null && _config.ChatAlerts.VendingAdminBlocked)
+                if (decision != null && _config != null && _config.ChatAlerts != null && _config.ChatAlerts.VendingAdminBlocked)
                     player.ChatMessage("<color=#A04A4A>You cannot administer this vending machine.</color>");
                 return decision;
             }
@@ -2122,13 +2165,13 @@ namespace Carbon.Plugins
             if (machine.OwnerID == 0) return null;
 
             // Team check against the machine owner
-            if (player.currentTeam != 0)
+            if (player.currentTeam != 0UL && RelationshipManager.ServerInstance != null)
             {
-                var ownerPlayer = BasePlayer.FindByID(machine.OwnerID);
-                if (ownerPlayer != null && AreTeammates(player, ownerPlayer)) return null;
+                BasePlayer machineOwner = BasePlayer.FindByID(machine.OwnerID);
+                if (machineOwner != null && AreTeammates(player, machineOwner)) return null;
 
-                var team = RelationshipManager.ServerInstance.FindTeam(player.currentTeam);
-                if (team != null && team.members.Contains(machine.OwnerID)) return null;
+                RelationshipManager.PlayerTeam vendorTeam = RelationshipManager.ServerInstance.FindTeam(player.currentTeam);
+                if (vendorTeam != null && vendorTeam.members != null && vendorTeam.members.Contains(machine.OwnerID)) return null;
             }
 
             // TC auth check
@@ -2137,7 +2180,7 @@ namespace Carbon.Plugins
             foreach (var priv in privs)
                 if (IsAuthorizedOrTeammate(player, priv)) return null;
 
-            if (_config.ChatAlerts.VendingAdminBlocked)
+            if (_config != null && _config.ChatAlerts != null && _config.ChatAlerts.VendingAdminBlocked)
                 player.ChatMessage("<color=#A04A4A>You cannot administer this vending machine.</color>");
             return false;
         }
@@ -2149,8 +2192,9 @@ namespace Carbon.Plugins
         // Prevents picking up entities the player doesn't own or have TC auth for
         private object CanPickupEntity(BasePlayer player, BaseCombatEntity entity)
         {
-            if (entity == null || player == null) return null;
+            if (entity == null || player == null || entity.transform == null) return null;
             if (IsNightshadeDeathBox(entity)) return null;
+            if (IsNpcLoot(entity) || IsNpcStampedContainer(entity)) return null;
             if (DeferBradleyHeliLoot(entity)) return null;
 
             // Vehicles stay on their own rules. A player-owned storage box still cannot be picked up by a stranger.
@@ -2158,7 +2202,7 @@ namespace Carbon.Plugins
             if (IsPlayerPlacedStorage(entity))
             {
                 object decision = DecidePlayerPlaced(player, entity, false);
-                if (decision != null && _config.ChatAlerts.PickupBlocked)
+                if (decision != null && _config != null && _config.ChatAlerts != null && _config.ChatAlerts.PickupBlocked)
                     player.ChatMessage("<color=#A04A4A>You cannot pick up another player's container. Teammates can. Everyone else has to destroy it.</color>");
                 return decision;
             }
@@ -2173,10 +2217,10 @@ namespace Carbon.Plugins
             if (ownerId == player.userID) return null; // their own
 
             // Team check
-            if (player.currentTeam != 0)
+            if (player.currentTeam != 0UL && RelationshipManager.ServerInstance != null)
             {
-                var team = RelationshipManager.ServerInstance.FindTeam(player.currentTeam);
-                if (team != null && team.members.Contains(ownerId)) return null;
+                RelationshipManager.PlayerTeam pickupTeam = RelationshipManager.ServerInstance.FindTeam(player.currentTeam);
+                if (pickupTeam != null && pickupTeam.members != null && pickupTeam.members.Contains(ownerId)) return null;
             }
 
             // TC auth check
@@ -2185,7 +2229,7 @@ namespace Carbon.Plugins
             foreach (var priv in privs)
                 if (IsAuthorizedOrTeammate(player, priv)) return null;
 
-            if (_config.ChatAlerts.PickupBlocked)
+            if (_config != null && _config.ChatAlerts != null && _config.ChatAlerts.PickupBlocked)
                 player.ChatMessage("<color=#A04A4A>You cannot pick up what isn't yours.</color>");
             return false;
         }
@@ -2196,11 +2240,11 @@ namespace Carbon.Plugins
 
         private object CanToggle(BaseOven oven, BasePlayer player)
         {
-            if (oven == null || player == null) return null;
+            if (oven == null || player == null || oven.transform == null) return null;
             if (IsPlayerPlacedStorage(oven))
             {
                 object decision = DecidePlayerPlaced(player, oven, false);
-                if (decision != null && _config.ChatAlerts.OvenToggleBlocked)
+                if (decision != null && _config != null && _config.ChatAlerts != null && _config.ChatAlerts.OvenToggleBlocked)
                     player.ChatMessage("<color=#A04A4A>You cannot toggle another player's oven.</color>");
                 return decision;
             }
@@ -2217,7 +2261,7 @@ namespace Carbon.Plugins
                     return null;
             }
 
-            if (_config.ChatAlerts.OvenToggleBlocked)
+            if (_config != null && _config.ChatAlerts != null && _config.ChatAlerts.OvenToggleBlocked)
                 player.ChatMessage("<color=#A04A4A>You cannot toggle this oven.</color>");
             return false;
         }
@@ -2251,34 +2295,38 @@ namespace Carbon.Plugins
 
         private bool AreTeammates(BasePlayer a, BasePlayer b)
         {
-            if (a.currentTeam == 0) return false;
+            if (a == null || b == null || a.currentTeam == 0UL) return false;
             return a.currentTeam == b.currentTeam;
         }
 
         private bool IsAuthorizedOrTeammate(BasePlayer player, BuildingPrivlidge priv)
         {
-            // Direct TC auth only  -  being a teammate of someone who is authed is NOT sufficient
+            // Direct TC auth only. Being a teammate of someone who is authed is not enough.
+            if (player == null || priv == null) return false;
             return priv.IsAuthed(player);
         }
 
         private float GetDamageThreshold(BaseCombatEntity entity)
         {
-            if (entity is BradleyAPC) return _config.Bradley.DamageLockThreshold;
-            if (entity is PatrolHelicopter) return _config.Helicopter.DamageLockThreshold;
-            return _config.NPC.DamageLockThreshold;
+            if (_config == null) return 1f;
+            if (entity is BradleyAPC) return _config.Bradley != null ? _config.Bradley.DamageLockThreshold : 1f;
+            if (entity is PatrolHelicopter) return _config.Helicopter != null ? _config.Helicopter.DamageLockThreshold : 1f;
+            return _config.NPC != null ? _config.NPC.DamageLockThreshold : 1f;
         }
 
         private int GetLockDuration(BaseCombatEntity entity)
         {
-            if (entity is BradleyAPC) return _config.Bradley.LockForSeconds;
-            if (entity is PatrolHelicopter) return _config.Helicopter.LockForSeconds;
-            return _config.NPC.LockForSeconds;
+            if (_config == null) return 0;
+            if (entity is BradleyAPC) return _config.Bradley != null ? _config.Bradley.LockForSeconds : 0;
+            if (entity is PatrolHelicopter) return _config.Helicopter != null ? _config.Helicopter.LockForSeconds : 0;
+            return _config.NPC != null ? _config.NPC.LockForSeconds : 0;
         }
 
         private float GetTooHotSeconds(BaseCombatEntity entity)
         {
-            if (entity is BradleyAPC) return _config.Bradley.TooHotSeconds;
-            if (entity is PatrolHelicopter) return _config.Helicopter.TooHotSeconds;
+            if (_config == null) return 0f;
+            if (entity is BradleyAPC) return _config.Bradley != null ? _config.Bradley.TooHotSeconds : 0f;
+            if (entity is PatrolHelicopter) return _config.Helicopter != null ? _config.Helicopter.TooHotSeconds : 0f;
             return 0f;
         }
 
@@ -2290,7 +2338,7 @@ namespace Carbon.Plugins
         {
             var expired = new List<ulong>();
             foreach (var kvp in _entityOwnership)
-                if (kvp.Value.IsExpired)
+                if (kvp.Value != null && kvp.Value.IsExpired)
                     expired.Add(kvp.Key);
 
             foreach (var uid in expired)
@@ -2298,14 +2346,6 @@ namespace Carbon.Plugins
                 _entityOwnership.Remove(uid);
                 _shareData.Remove(uid); // FIX 2: clean up shares for expired ownership records
             }
-
-            // Also clear stale NPC death positions older than 10 seconds
-            var stalePositions = new List<Vector3>();
-            foreach (var kvp in _npcDeathPositions)
-                if ((DateTime.UtcNow - kvp.Value.LockedAt).TotalSeconds > 10)
-                    stalePositions.Add(kvp.Key);
-            foreach (var pos in stalePositions)
-                _npcDeathPositions.Remove(pos);
 
             if (_config != null && _config.LogCleanupSummary)
                 Puts("NightshadeLootProtection cleaned " + expired.Count + " expired ownership records. Active: " + _entityOwnership.Count);
@@ -2354,28 +2394,29 @@ namespace Carbon.Plugins
         [ChatCommand("loot")]
         private void CmdLoot(BasePlayer player, string command, string[] args)
         {
+            if (player == null || player.eyes == null) return;
             var ray = player.eyes.HeadRay();
             if (!Physics.Raycast(ray, out var hit, 5f)) return;
 
             var entity = hit.GetEntity();
-            if (entity == null)
+            ulong uid;
+            if (entity == null || !TryNetId(entity, out uid))
             {
                 player.ChatMessage("No entity found.");
                 return;
             }
-
-            var uid = entity.net.ID.Value;
             var msg = new System.Text.StringBuilder();
             msg.AppendLine($"<color=#88D66C>Entity:</color> {entity.ShortPrefabName}");
 
-            if (_entityOwnership.TryGetValue(uid, out var data) && data.OwnerId != 0)
+            if (_entityOwnership.TryGetValue(uid, out var data) && data != null && data.OwnerId != 0)
             {
                 var remaining = data.LockDurationSeconds > 0
                     ? $"{Math.Max(0, data.LockDurationSeconds - (DateTime.UtcNow - data.LockedAt).TotalSeconds):F0}s remaining"
                     : "no expiry";
+                int contributorCount = data.Contributors == null ? 0 : data.Contributors.Count;
                 msg.AppendLine($"<color=#88D66C>Owner:</color> {data.OwnerName}");
                 msg.AppendLine($"<color=#88D66C>Lock:</color> {remaining}");
-                msg.AppendLine($"<color=#88D66C>Contributors:</color> {data.Contributors.Count}");
+                msg.AppendLine($"<color=#88D66C>Contributors:</color> {contributorCount}");
                 msg.AppendLine($"<color=#88D66C>Too Hot:</color> {data.IsTooHot}");
             }
             else
@@ -2384,8 +2425,9 @@ namespace Carbon.Plugins
             }
 
             var privs = new List<BuildingPrivlidge>();
-            Vis.Entities(entity.transform.position, 16f, privs);
-            if (privs.Count > 0)
+            if (entity.transform != null)
+                Vis.Entities(entity.transform.position, 16f, privs);
+            if (privs.Count > 0 && privs[0] != null)
             {
                 msg.AppendLine($"<color=#88D66C>TC Coverage:</color> {privs.Count} cupboard(s)");
                 msg.AppendLine($"<color=#88D66C>You are authed:</color> {privs[0].IsAuthed(player)}");
@@ -2395,7 +2437,7 @@ namespace Carbon.Plugins
                 msg.AppendLine("<color=#88D66C>TC Coverage:</color> None (publicly accessible)");
             }
 
-            if (_shareData.TryGetValue(uid, out var shared) && shared.Count > 0)
+            if (_shareData.TryGetValue(uid, out var shared) && shared != null && shared.Count > 0)
             {
                 var names = new List<string>();
                 foreach (var sid in shared)
@@ -2441,7 +2483,12 @@ namespace Carbon.Plugins
                 return;
             }
 
-            var entityId = entity.net.ID.Value;
+            ulong entityId;
+            if (!TryNetId(entity, out entityId))
+            {
+                player.ChatMessage("<color=#A04A4A>You must be looking at a container to use this command.</color>");
+                return;
+            }
             var entityName = entity.ShortPrefabName;
 
             if (args[0].ToLower() == "list")
@@ -2568,6 +2615,7 @@ namespace Carbon.Plugins
         // FIX 4: bumped raycast from 3m to 5m to match loot interaction range
         private BaseEntity GetLookedAtEntity(BasePlayer player)
         {
+            if (player == null || player.eyes == null) return null;
             var ray = player.eyes.HeadRay();
             if (!Physics.Raycast(ray, out var hit, 5f)) return null;
             return hit.GetEntity();
@@ -2575,13 +2623,14 @@ namespace Carbon.Plugins
 
         private bool PlayerCanShare(BasePlayer player, BaseEntity entity)
         {
-            if (player == null || entity == null || entity.net == null) return false;
+            if (player == null || entity == null) return false;
             if (player.IsAdmin) return true;
-            var uid = entity.net.ID.Value;
+            ulong uid;
+            if (!TryNetId(entity, out uid)) return false;
 
             // Event owners/contributors may share their event rewards.
             OwnershipData data;
-            if (_entityOwnership.TryGetValue(uid, out data) && data.OwnerId != 0UL)
+            if (_entityOwnership.TryGetValue(uid, out data) && data != null && data.OwnerId != 0UL)
                 return data.CanAccess(player.userID);
 
             // A TC authorization by itself does NOT let a stranger add themselves
@@ -2634,7 +2683,12 @@ namespace Carbon.Plugins
                 return;
             }
 
-            var uid = entity.net.ID.Value;
+            ulong uid;
+            if (!TryNetId(entity, out uid))
+            {
+                player.ChatMessage("<color=#A04A4A>No entity found. Look directly at something within 5 m.</color>");
+                return;
+            }
 
             if (args[0].Equals("check", StringComparison.OrdinalIgnoreCase))
             {
@@ -2685,14 +2739,14 @@ namespace Carbon.Plugins
                     ? NightshadeLootRules.AllowPlayerPlacedOpen(request)
                     : open
                         ? !IsLootProtectedByRaidShield(subject, entity)
-                        : IsUtilityPublic(entity) || PublicEntities.Contains(entity.ShortPrefabName) || !_config.StorageProtection.Enabled || weekdayPermit;
+                        : IsUtilityPublic(entity) || PublicEntities.Contains(entity.ShortPrefabName) || _config == null || _config.StorageProtection == null || !_config.StorageProtection.Enabled || weekdayPermit;
                 player.ChatMessage($"<color=#B084FF>NLP STORAGE CHECK</color> {subject.displayName} | {entity.ShortPrefabName} | Box owner: {entity.OwnerID} | Own building TC owner: {(tc == null ? 0UL : tc.OwnerID)} | Team: {subject.currentTeam} | Player-placed: {placed} | PvP/Purge: {open} | Outsider raid block: {raidProtected} | Non-team weekend open: {request.OpenPlayerStorageOnWeekend} | Other storage rule: {weekdayPermit} ({why}) | Storage decision: {(permitted ? "ALLOW" : "DENY")} | Code lock: still enforced");
                 return;
             }
 
             if (args[0].ToLower() == "unlock")
             {
-                if (!_entityOwnership.TryGetValue(uid, out var data) || data.OwnerId == 0)
+                if (!_entityOwnership.TryGetValue(uid, out var data) || data == null || data.OwnerId == 0)
                 {
                     player.ChatMessage("<color=#A04A4A>This entity has no ownership lock.</color>");
                     return;
@@ -2710,14 +2764,15 @@ namespace Carbon.Plugins
                 var msg = new System.Text.StringBuilder();
                 msg.AppendLine($"<color=#88D66C>Entity:</color> {entity.ShortPrefabName} (uid: {uid})");
 
-                if (_entityOwnership.TryGetValue(uid, out var data) && data.OwnerId != 0)
+                if (_entityOwnership.TryGetValue(uid, out var data) && data != null && data.OwnerId != 0)
                 {
                     var remaining = data.LockDurationSeconds > 0
                         ? $"{Math.Max(0, data.LockDurationSeconds - (DateTime.UtcNow - data.LockedAt).TotalSeconds):F0}s remaining"
                         : "no expiry";
+                    int infoContributors = data.Contributors == null ? 0 : data.Contributors.Count;
                     msg.AppendLine($"<color=#88D66C>Owner:</color> {data.OwnerName} ({data.OwnerId})");
                     msg.AppendLine($"<color=#88D66C>Lock:</color> {remaining}");
-                    msg.AppendLine($"<color=#88D66C>Contributors:</color> {data.Contributors.Count}");
+                    msg.AppendLine($"<color=#88D66C>Contributors:</color> {infoContributors}");
                     msg.AppendLine($"<color=#88D66C>Too Hot:</color> {data.IsTooHot}");
                     msg.AppendLine($"<color=#88D66C>Expired:</color> {data.IsExpired}");
                 }
@@ -2727,12 +2782,13 @@ namespace Carbon.Plugins
                 }
 
                 var privs = new List<BuildingPrivlidge>();
-                Vis.Entities(entity.transform.position, 16f, privs);
-                msg.AppendLine(privs.Count > 0
+                if (entity.transform != null)
+                    Vis.Entities(entity.transform.position, 16f, privs);
+                msg.AppendLine(privs.Count > 0 && privs[0] != null
                     ? $"<color=#88D66C>TC Coverage:</color> {privs.Count} cupboard(s), you authed: {privs[0].IsAuthed(player)}"
                     : "<color=#88D66C>TC Coverage:</color> None");
 
-                if (_shareData.TryGetValue(uid, out var shared) && shared.Count > 0)
+                if (_shareData.TryGetValue(uid, out var shared) && shared != null && shared.Count > 0)
                 {
                     var names = new List<string>();
                     foreach (var sid in shared)
@@ -2758,10 +2814,12 @@ namespace Carbon.Plugins
 
         private BasePlayer FindPlayerByName(string name)
         {
+            if (string.IsNullOrEmpty(name) || BasePlayer.activePlayerList == null) return null;
             name = name.ToLower();
             BasePlayer found = null;
             foreach (var p in BasePlayer.activePlayerList)
             {
+                if (p == null || string.IsNullOrEmpty(p.displayName)) continue;
                 if (p.displayName.ToLower().Contains(name))
                 {
                     if (found != null) return null;
