@@ -5943,4 +5943,4 @@ namespace Oxide.Plugins
 
         #endregion Public Helpers
     }
-} 
+}

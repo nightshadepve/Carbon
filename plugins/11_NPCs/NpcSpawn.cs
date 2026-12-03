@@ -24,7 +24,7 @@ using UnityEngine.UI;
 
 namespace Oxide.Plugins
 {
-    [Info("NpcSpawn", "KpucTaJl", "3.5.1")]
+    [Info("NpcSpawn", "KpucTaJl", "3.5.2")]
     internal class NpcSpawn : RustPlugin
     {
         #region Config
@@ -3581,7 +3581,6 @@ namespace Oxide.Plugins
                 else
                 {
                     Vector3 sample = GetSamplePosition(pos, radius);
-                    if (ConVar.AI.useUnityNavmesh) sample.y += 2f;
                     if (!EntityManager.PositionEquals(sample, Brain.Navigator.Destination)) Brain.Navigator.SetDestination(sample, speed);
                 }
             }
@@ -5478,11 +5477,7 @@ namespace Oxide.Plugins
         {
             if (serverStartup)
             {
-                if (!ConVar.AI.useUnityNavmesh)
-                {
-                    while (!IsNavmeshInitialized)
-                        yield return CoroutineEx.waitForSeconds(1f);
-                }
+                while (!IsNavmeshInitialized) yield return CoroutineEx.waitForSeconds(1f);
                 yield return CoroutineEx.waitForSeconds(Cfg.GeneratePositionDelay);
             }
 

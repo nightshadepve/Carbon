@@ -21,7 +21,7 @@ using static SeekerTarget;
 
 namespace Oxide.Plugins
 {
-    [Info("RustCar", "Karuza", "1.27.02")]
+    [Info("RustCar", "Karuza", "1.28.00")]
     public class RustCar : RustPlugin, IKaruzaEntityPlugin
     {
         public static RustCar Instance;

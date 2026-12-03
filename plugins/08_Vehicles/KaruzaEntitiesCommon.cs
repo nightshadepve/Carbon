@@ -46,7 +46,7 @@ using static SeekerTarget;
 
 namespace Oxide.Plugins
 {
-    [Info("KaruzaEntitiesCommon", "Karuza", "1.13.02")]
+    [Info("KaruzaEntitiesCommon", "Karuza", "1.14.0")]
     public class KaruzaEntitiesCommon : RustPlugin
     {
         [PluginReference]
@@ -12848,7 +12848,7 @@ namespace Oxide.Plugins
 
                 using (FlagsUpdateScope flagsUpdateScope = StartSetFlags(FlagsUpdateMode.SendNetworkUpdate))
                 {
-                    if (canReverseOpen)
+                    if (opensAwayFromPlayer)
                     {
                         flagsUpdateScope.Set(Flags.Reserved1, base.transform.InverseTransformPoint(rpc.player.transform.position).x > 0f);
                     }
@@ -22855,7 +22855,7 @@ namespace Oxide.Plugins
                 replacementEntity.canHandOpen = oldDoor.canHandOpen;
                 replacementEntity.canBeDemolished = oldDoor.canBeDemolished;
                 replacementEntity.canNpcOpen = oldDoor.canNpcOpen;
-                replacementEntity.canReverseOpen = oldDoor.canReverseOpen;
+                replacementEntity.opensAwayFromPlayer = oldDoor.opensAwayFromPlayer;
                 replacementEntity.canTakeCloser = false;
                 replacementEntity.canTakeKnocker = false;
                 replacementEntity.canTakeLock = false;
