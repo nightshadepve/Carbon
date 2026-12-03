@@ -17,6 +17,10 @@ using Rust.Ai.Gen2;
  * - Add a scoreboard
  */
 
+/* 1.0.17
+ * The event window now stretches to fit the width set under "UI anchor settings". The title bar and text fill the extra space and the icon stays on the left, so longer text can fit.
+ */
+
 /* 1.0.16
  * "Send a discord notification when an event starts?" is now used. Setting it to false stops the Discord message.
  * Catfish now count towards fish events when SkillTree reports them as CatchCatfish.
@@ -36,7 +40,7 @@ using Rust.Ai.Gen2;
 
 namespace Oxide.Plugins
 {
-	[Info("SkillTreeXPEvent", "imthenewguy", "1.0.16")]
+	[Info("SkillTreeXPEvent", "imthenewguy", "1.0.17")]
 	[Description("Creates random events that temporarily boost the xp gain of a randomly selected skill.")]
 	class SkillTreeXPEvent : RustPlugin
 	{
@@ -1074,7 +1078,7 @@ namespace Oxide.Plugins
             {
                 CursorEnabled = false,
                 Image = { Color = config.uiColourSettings.backPanelCol },
-                RectTransform = { AnchorMin = "0.5 0.5", AnchorMax = "0.5 0.5", OffsetMin = "-78.865 6", OffsetMax = "78.865 22" }
+                RectTransform = { AnchorMin = "0 0.5", AnchorMax = "1 0.5", OffsetMin = "0 6", OffsetMax = "0 22" }
             }, "BonusXPUI", "Panel_9145");
 
             container.Add(new CuiElement
@@ -1084,7 +1088,7 @@ namespace Oxide.Plugins
                 Components = {
                     new CuiTextComponent { Text = lang.GetMessage(source.ToString(), this, player.UserIDString), Font = "robotocondensed-bold.ttf", FontSize = 12, Align = TextAnchor.MiddleLeft, Color = "1 1 1 1" },
                     new CuiOutlineComponent { Color = "0 0 0 0.5", Distance = "1 -1" },
-                    new CuiRectTransformComponent { AnchorMin = "0.5 0.5", AnchorMax = "0.5 0.5", OffsetMin = "-32.257 6", OffsetMax = "123.103 22" }
+                    new CuiRectTransformComponent { AnchorMin = "0 0.5", AnchorMax = "1 0.5", OffsetMin = "46.608 6", OffsetMax = "44.238 22" }
                 }
             });
 
@@ -1095,7 +1099,7 @@ namespace Oxide.Plugins
                 Components = {
                     new CuiTextComponent { Text = string.Format(lang.GetMessage("UIMultiplier", this, player.UserIDString), multiplier * 100), Font = "robotocondensed-regular.ttf", FontSize = 10, Align = TextAnchor.UpperLeft, Color = "1 1 1 1" },
                     new CuiOutlineComponent { Color = "0 0 0 0.5", Distance = "1 -1" },
-                    new CuiRectTransformComponent { AnchorMin = "0.5 0.5", AnchorMax = "0.5 0.5", OffsetMin = "-32.257 -8", OffsetMax = "78.863 6" }
+                    new CuiRectTransformComponent { AnchorMin = "0 0.5", AnchorMax = "1 0.5", OffsetMin = "46.608 -8", OffsetMax = "0 6" }
                 }
             });
 
@@ -1107,7 +1111,7 @@ namespace Oxide.Plugins
                     new CuiTextComponent { Text = lang.GetMessage("UITimeNew", this, player.UserIDString), Font = "robotocondensed-regular.ttf", FontSize = 10, Align = TextAnchor.UpperLeft, Color = "1 1 1 1" },
                     new CuiOutlineComponent { Color = "0 0 0 0.5", Distance = "1 -1" },
                     new CuiCountdownComponent { StartTime = timeLeft, EndTime = 0, Step = 1, Interval = 1f, TimerFormat = timerFormat, DestroyIfDone = false },
-                    new CuiRectTransformComponent { AnchorMin = "0.5 0.5", AnchorMax = "0.5 0.5", OffsetMin = "-32.262 -22", OffsetMax = "78.868 -8" }
+                    new CuiRectTransformComponent { AnchorMin = "0 0.5", AnchorMax = "1 0.5", OffsetMin = "46.603 -22", OffsetMax = "0 -8" }
                 }
             });
 
@@ -1115,7 +1119,7 @@ namespace Oxide.Plugins
             {
                 CursorEnabled = false,
                 Image = { Color = config.uiColourSettings.backPanelCol },
-                RectTransform = { AnchorMin = "0.5 0.5", AnchorMax = "0.5 0.5", OffsetMin = "-78.867 -22", OffsetMax = "-34.867 22" }
+                RectTransform = { AnchorMin = "0 0.5", AnchorMax = "0 0.5", OffsetMin = "0 -22", OffsetMax = "44 22" }
             }, "BonusXPUI", "imgPanel");
 
             container.Add(new CuiElement
@@ -1594,4 +1598,3 @@ namespace Oxide.Plugins
         #endregion
     }
 }
- 

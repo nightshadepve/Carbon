@@ -34,7 +34,7 @@ using Carbon.Modules;
 
 namespace Oxide.Plugins;
 
-[Info("Cases", "Mevent", "2.0.14")]
+[Info("Cases", "Mevent", "2.1.0")]
 public class Cases : RustPlugin
 {
     #region Fields
@@ -1218,7 +1218,17 @@ public class Cases : RustPlugin
                 Color18 = new IColor("#5D7238", 100),
                 Color19 = new IColor("#2F2F2F", 100),
                 Color20 = new IColor("#FFFFFF", 100),
-                Color21 = new IColor("#5D7238", 100)
+                Color21 = new IColor("#5D7238", 100),
+                Color22 = new IColor("#F7EBE1", 10),
+                Color23 = new IColor("#CF432D", 88),
+                Color24 = new IColor("#738D45", 100),
+                Color25 = new IColor("#E4EFD1", 100),
+                Color26 = new IColor("#1D201F", 56),
+                Color27 = new IColor("#F7EBE1", 14),
+                Color28 = new IColor("#CF432D", 100),
+                Color29 = new IColor("#E2DBD3", 100),
+                Color30 = new IColor("#E2DBD3", 70),
+                Color31 = new IColor("#E8D77F", 100)
             }
         };
 
@@ -1249,7 +1259,8 @@ public class Cases : RustPlugin
         V4,
         Fullscreen,
         FS,
-        Auto
+        Auto,
+        V5
     }
 
     private class LogSettings
@@ -1372,6 +1383,36 @@ public class Cases : RustPlugin
 
             [JsonName("Цвет 21 (Активные кнопки V4)", "Color 21 (V4 Active Buttons)")]
             public IColor Color21;
+
+            [JsonName("Цвет 22 (Фон панелей V5)", "Color 22 (V5 Panel Background)")]
+            public IColor Color22;
+
+            [JsonName("Цвет 23 (Активные кнопки V5)", "Color 23 (V5 Active Buttons)")]
+            public IColor Color23;
+
+            [JsonName("Цвет 24 (Кнопки открытия V5)", "Color 24 (V5 Open Buttons)")]
+            public IColor Color24;
+
+            [JsonName("Цвет 25 (Текст кнопок открытия V5)", "Color 25 (V5 Open Buttons Text)")]
+            public IColor Color25;
+
+            [JsonName("Цвет 26 (Неактивные кнопки V5)", "Color 26 (V5 Inactive Buttons)")]
+            public IColor Color26;
+
+            [JsonName("Цвет 27 (Кнопки V5)", "Color 27 (V5 Buttons)")]
+            public IColor Color27;
+
+            [JsonName("Цвет 28 (Акцент V5)", "Color 28 (V5 Accent)")]
+            public IColor Color28;
+
+            [JsonName("Цвет 29 (Текст V5)", "Color 29 (V5 Text)")]
+            public IColor Color29;
+
+            [JsonName("Цвет 30 (Второстепенный текст V5)", "Color 30 (V5 Secondary Text)")]
+            public IColor Color30;
+
+            [JsonName("Цвет 31 (Цены V5)", "Color 31 (V5 Prices)")]
+            public IColor Color31;
         }
     }
 
@@ -1546,19 +1587,15 @@ public class Cases : RustPlugin
                 }
                 case EconomyType.Item:
                 {
-                    var playerItems = Pool.Get<List<Item>>();
+                    using var playerItems = Pool.Get<PooledList<Item>>();
                     player.inventory.GetAllItems(playerItems);
 
                     var am = (int) amount;
 
                     if (ItemCount(playerItems, ShortName, Skin) < am)
-                    {
-                        Pool.Free(ref playerItems);
                         return false;
-                    }
 
                     Take(playerItems, ShortName, Skin, am);
-                    Pool.Free(ref playerItems);
                     return true;
                 }
                 default:
@@ -2222,6 +2259,24 @@ public class Cases : RustPlugin
         {
             _config.UI.Colors.Color20 ??= new IColor("#FFFFFF", 100);
             _config.UI.Colors.Color21 ??= new IColor("#5D7238", 100);
+        }
+
+        if (_config.Version < new VersionNumber(2, 1, 0))
+        {
+            var colors = _config.UI.Colors;
+            colors.Color22 = ReplaceDefault(colors.Color22, "#696969", 30, new IColor("#F7EBE1", 10));
+            colors.Color23 = ReplaceDefault(colors.Color23, "#CF432D", 100, new IColor("#CF432D", 88));
+            colors.Color24 = ReplaceDefault(colors.Color24, "#5E7531", 100, new IColor("#738D45", 100));
+            colors.Color25 = ReplaceDefault(colors.Color25, "#C7DE8F", 100, new IColor("#E4EFD1", 100));
+            colors.Color26 = ReplaceDefault(colors.Color26, "#373737", 70, new IColor("#1D201F", 56));
+            colors.Color27 ??= new IColor("#F7EBE1", 14);
+            colors.Color28 ??= new IColor("#CF432D", 100);
+            colors.Color29 ??= new IColor("#E2DBD3", 100);
+            colors.Color30 ??= new IColor("#E2DBD3", 70);
+            colors.Color31 ??= new IColor("#E8D77F", 100);
+
+            IColor ReplaceDefault(IColor color, string hex, float alpha, IColor value) =>
+                color == null || color.HEX == hex && color.Alpha == alpha ? value : color;
         }
 
         _config.Version = Version;
@@ -6672,18 +6727,10 @@ public class Cases : RustPlugin
 
     private static void UpdateUI(BasePlayer player, Action<CuiElementContainer> callback)
     {
-        var container = Pool.Get<CuiElementContainer>();
-        try
-        {
-            callback?.Invoke(container);
+        var container = new CuiElementContainer();
+        callback?.Invoke(container);
 
-            CuiHelper.AddUi(player, container);
-        }
-        finally
-        {
-            container?.Clear();
-            Pool.FreeUnsafe(ref container);
-        }
+        CuiHelper.AddUi(player, container);
     }
 
     private class TemplateV4 : ICasesTemplate
@@ -7794,6 +7841,1098 @@ public class Cases : RustPlugin
                 Image =
                 {
                     Color = _config.UI.Colors.Color4.Get()
+                }
+            }, Layer + ".Roulette", Layer + ".Roulette.Arrow", Layer + ".Roulette.Arrow");
+
+            #endregion
+        }
+    }
+
+    private class TemplateV5 : ICasesTemplate
+    {
+        public const int CasesOnPage = 10, CasesOnString = 5;
+
+        public const float
+            CaseItemSize = 123f,
+            Margin = 20.25f;
+
+        public void RenderBackground(BasePlayer player, ref CuiElementContainer container) { }
+
+        public void RenderHeader(BasePlayer player, ref CuiElementContainer container)
+        {
+            #region Balance
+
+            if (_config.Economy.Show)
+            {
+            container.Add(new CuiElement
+  {
+    Name = Layer + ".Balance",
+    DestroyUi = Layer + ".Balance",
+      Parent = Layer + ".Main",
+      Components = {
+          new CuiImageComponent { Color = _config.UI.Colors.Color22.Get(), Sprite = "assets/content/ui/ui.background.tile.psd" },
+          new CuiRectTransformComponent 
+          {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "540 -38",
+              OffsetMax = "710 -14"
+          }
+      }
+  });
+
+  container.Add(new CuiElement
+  {
+      Parent = Layer + ".Balance",
+      Components = {
+          new CuiTextComponent { Text = "BALANCE", Font = "robotocondensed-bold.ttf", FontSize = 12, Align = TextAnchor.MiddleLeft, Color = _config.UI.Colors.Color30.Get() },
+          new CuiRectTransformComponent 
+          {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "8 -24",
+              OffsetMax = "85 0"
+          }
+      }
+  });
+  container.Add(new CuiElement
+  {
+      Parent = Layer + ".Balance",
+      Components = {
+          new CuiTextComponent { Text = Msg(player, BalanceTitle, _config.Economy.ShowBalance(player)), Font = "robotocondensed-bold.ttf", FontSize = 12, Align = TextAnchor.MiddleRight, Color = _config.UI.Colors.Color29.Get() },
+          new CuiRectTransformComponent 
+          {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "88 -24",
+              OffsetMax = "163 0"
+          }
+      }
+  });
+
+            }
+
+            #endregion Balance
+
+            #region Add Case
+
+            if (CanEditCase(player))
+            {container.Add(new CuiButton
+                {
+                    RectTransform =
+                    {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "540 -70",
+              OffsetMax = "710 -46"
+                    },
+                    Text =
+                    {
+                        Text = Msg(player, AddCaseTitle),
+                        Font = "robotocondensed-bold.ttf", FontSize = 9, Align = TextAnchor.MiddleCenter, Color = _config.UI.Colors.Color29.Get()
+                    },
+                    Button =
+                    {
+                        Command = "UI_Cases edit -2",
+                        Color = _config.UI.Colors.Color27.Get(), Sprite = "assets/content/ui/ui.background.tile.psd"
+                    }
+                }, Layer + ".Main", Layer + ".Main.AddCase", Layer + ".Main.AddCase");
+            }
+
+            #endregion Add Case
+        }
+
+        public void RenderContent(BasePlayer player, ref CuiElementContainer container, int page = 0)
+        {
+            #region Fields
+
+            var constYSwitch = _config.BonusCase.Enabled ? -119f : -14f;
+
+            var cases = _config.Cases
+                .FindAll(x => x.HasPermission(player));
+
+            var casesCount = cases.Count;
+
+            var array = cases
+                .Skip(CasesOnPage * page)
+                .Take(CasesOnPage)
+                .ToList();
+
+            #endregion
+            
+            container.Add(new CuiPanel
+            {
+                RectTransform =
+                {
+                    AnchorMin = "0 0", AnchorMax = "1 1",
+                    OffsetMin = "0 0",
+                    OffsetMax = "0 0"
+                },
+                Image =
+                {
+                    Color = "0 0 0 0"
+                }
+            }, Layer, Layer + ".Main", Layer + ".Main");
+
+            RenderHeader(player, ref container);
+
+            RenderBonusCase(player, ref container);
+
+            RenderCases(player, ref container, constYSwitch, array, page);
+
+            RenderPages(player, ref container, page, casesCount);
+        }
+
+        public void RenderBonusCase(BasePlayer player, ref CuiElementContainer container)
+        {
+            if (!_config.BonusCase.Enabled) return;
+
+                container.Add(new CuiPanel
+                {
+                    RectTransform =
+                    {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "14 -104",
+              OffsetMax = "532 -14"
+                    },
+                    Image = {Color = _config.UI.Colors.Color22.Get(), Sprite = "assets/content/ui/ui.background.tile.psd"}
+                }, Layer + ".Main", Layer + ".Bonus.Case");
+
+                container.Add(new CuiElement
+                {
+                    Parent = Layer + ".Bonus.Case",
+                    Components =
+                    {
+                        new CuiRawImageComponent
+                            {Png = Instance.GetImage(_config.BonusCase.Image)},
+                        new CuiRectTransformComponent
+                        {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "15 -90",
+              OffsetMax = "105 0"
+                        }
+                    }
+                });
+
+                container.Add(new CuiLabel
+                {
+                    RectTransform =
+                    {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "120 -32",
+              OffsetMax = "384 -8"
+                    },
+                    Text =
+                    {
+                        Text = Msg(player, _config.BonusCase.Title),
+                            Font = "robotocondensed-bold.ttf", FontSize = 18, Align = TextAnchor.MiddleLeft, Color = _config.UI.Colors.Color29.Get()
+                    }
+                }, Layer + ".Bonus.Case");
+
+                var cd = Instance.GetCooldownTime(player.userID, _config.BonusCase);
+                if (cd > 0)
+                {
+                    
+  container.Add(new CuiElement
+  {
+      Parent = Layer + ".Bonus.Case",
+      Components = {
+          new CuiTextComponent { Text = Msg(player, DelayAvailable), Font = "robotocondensed-bold.ttf", FontSize = 9, Align = TextAnchor.MiddleLeft, Color = _config.UI.Colors.Color30.Get() },
+          new CuiRectTransformComponent 
+          {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "120 -53",
+              OffsetMax = "285 -35"
+          }
+      }
+  });
+
+  container.Add(new CuiElement
+  {
+      Parent = Layer + ".Bonus.Case",
+      Components = {
+          new CuiTextComponent { Text = $"{Instance.FormatShortTime(player, TimeSpan.FromSeconds(cd))}", Font = "robotocondensed-bold.ttf", FontSize = 11, Align = TextAnchor.MiddleRight, Color = _config.UI.Colors.Color29.Get() },
+          new CuiRectTransformComponent 
+          {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "120 -53",
+              OffsetMax = "285 -35"
+          }
+      }
+  });
+                }
+                else
+                {
+                    container.Add(new CuiLabel
+                    {
+                        RectTransform =
+                        {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "120 -53",
+              OffsetMax = "285 -35"
+                        },
+                        Text =
+                        {
+                            Text = Msg(player, Availabe),
+                            Font = "robotocondensed-bold.ttf", FontSize = 11, Align = TextAnchor.MiddleLeft, Color = _config.UI.Colors.Color24.Get()
+                        }
+                    }, Layer + ".Bonus.Case");
+                }
+
+                if (_config.BonusCase.Cost > 0)
+                {
+                    var custom = _config.BonusCase.CustomCurrency?.Enabled == true;
+
+  container.Add(new CuiElement
+  {
+      Parent = Layer + ".Bonus.Case",
+      Components = {
+          new CuiTextComponent { Text = Msg(player, CaseCost), Font = "robotocondensed-bold.ttf", FontSize = 11, Align = TextAnchor.MiddleRight, Color = _config.UI.Colors.Color30.Get() },
+          new CuiRectTransformComponent 
+          {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "308 -56",
+              OffsetMax = "398 -38"
+          }
+      }
+  });
+                    container.Add(new CuiButton
+                    {
+                        RectTransform =
+                        {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "120 -84",
+              OffsetMax = "398 -60"
+                        },
+                        Text =
+                        {
+                            Text =
+                                custom
+                                    ? string.Format(_config.BonusCase.CustomCurrency.CostFormat, _config.BonusCase.Cost)
+                                    : Msg(player, CaseCurrency, _config.BonusCase.Cost),
+                            Align = TextAnchor.MiddleCenter,
+                            Font = "robotocondensed-bold.ttf",
+                            FontSize = 9,
+                            Color = _config.UI.Colors.Color25.Get(),
+                        },
+                        Button =
+                        {
+                            Color = _config.UI.Colors.Color24.Get(),
+                            Command = cd <= 0 ? "UI_Cases showcase -1" : ""
+                        }
+                    }, Layer + ".Bonus.Case");
+                }
+                else
+                {
+                    container.Add(new CuiButton
+                    {
+                        RectTransform =
+                        {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "120 -84",
+              OffsetMax = "285 -60"
+                        },
+                        Text =
+                        {
+                            Text = Msg(player, Open),
+                            Align = TextAnchor.MiddleCenter,
+                            Font = "robotocondensed-regular.ttf",
+                            FontSize = 9,
+                            Color = cd <= 0 ? _config.UI.Colors.Color25.Get() : _config.UI.Colors.Color30.Get()
+                        },
+                        Button =
+                        {
+                            Color = cd <= 0 ? _config.UI.Colors.Color24.Get() : _config.UI.Colors.Color26.Get(),
+                            Command = cd <= 0 ? "UI_Cases showcase -1" : ""
+                        }
+                    }, Layer + ".Bonus.Case");
+                }
+        }
+
+        public void RenderCases(BasePlayer player, ref CuiElementContainer container, float constYSwitch, List<CaseEntry> array, int page = 0)
+        {
+            var xSwitch = 14f;
+            var ySwitch = constYSwitch;
+
+            for (var i = 0; i < array.Count; i++)
+            {
+                var caseData = array[i];
+
+                container.Add(new CuiPanel
+                    {
+                        RectTransform =
+                        {
+                            AnchorMin = "0 1", AnchorMax = "0 1",
+                            OffsetMin = $"{xSwitch} {ySwitch - CaseItemSize}",
+                            OffsetMax = $"{xSwitch + CaseItemSize} {ySwitch}"
+                        },
+                        Image =
+                        {
+                            Color = _config.UI.Colors.Color22.Get(),
+                            Sprite = "assets/content/ui/ui.background.tile.psd"
+                        }
+                    }, Layer + ".Main", Layer + $".Cases.Background.{caseData.ID}");
+
+                container.Add(new CuiElement
+                {
+                    Parent = Layer + $".Cases.Background.{caseData.ID}",
+                    Components =
+                    {
+                        new CuiRawImageComponent
+                        {
+                            Png = Instance.GetImage(caseData.Image)
+                        },
+                        new CuiRectTransformComponent
+                        {
+              AnchorMin = "0.5 1",
+              AnchorMax = "0.5 1",
+              OffsetMin = "-45 -99",
+              OffsetMax = "45 -9"
+                        }
+                    }
+                });
+
+#if TESTING
+				Puts(
+					$"[MainUI]. Case {caseData?.ID ?? -1}: calling RefCaseUI with player: {player}, caseData: {caseData}");
+#endif
+
+                RenderCasePanel(player, ref container, caseData);
+
+                if ((i + 1) % CasesOnString == 0)
+                {
+                    ySwitch = ySwitch - CaseItemSize - 8f;
+                    xSwitch = 14f;
+                }
+                else
+                {
+                    xSwitch += CaseItemSize + Margin;
+                }
+            }
+        }
+
+        public void RenderPages(BasePlayer player, ref CuiElementContainer container, int page, double casesCount) 
+        {
+            var pages = Math.Ceiling(casesCount / CasesOnPage);
+            if (pages > 1)
+            {
+                container.Add(new CuiButton
+                {
+                    RectTransform =
+                    {
+              AnchorMin = "0.5 0",
+              AnchorMax = "0.5 0",
+              OffsetMin = "-158 14",
+              OffsetMax = "-38 38"
+                    },
+                    Text =
+                    {
+                        Text = Msg(player, BackButton),
+                            Font = "robotocondensed-bold.ttf", FontSize = 12, Align = TextAnchor.MiddleCenter, Color = _config.UI.Colors.Color29.Get()
+                    },
+                    Button =
+                    {
+                        Color = _config.UI.Colors.Color27.Get(), Sprite = "assets/content/ui/ui.background.tile.psd",
+                        Command = page != 0 ? $"UI_Cases cpage {page - 1}" : ""
+                    }
+                }, Layer + ".Main");
+
+                container.Add(new CuiLabel
+                {
+                    RectTransform =
+                    {
+              AnchorMin = "0.5 0",
+              AnchorMax = "0.5 0",
+              OffsetMin = "-38 14",
+              OffsetMax = "3 38"
+                    },
+                    Text =
+                    {
+                        Text = Msg(player, PagesFormat, page + 1, pages),
+                            Font = "robotocondensed-bold.ttf", FontSize = 12, Align = TextAnchor.MiddleCenter, Color = _config.UI.Colors.Color29.Get()
+                    }
+                }, Layer + ".Main");
+
+                container.Add(new CuiButton
+                {
+                    RectTransform =
+                    {
+              AnchorMin = "0.5 0",
+              AnchorMax = "0.5 0",
+              OffsetMin = "3 14",
+              OffsetMax = "123 38"
+                    },
+                    Text =
+                    {
+                        Text = Msg(player, NextButton),
+                            Font = "robotocondensed-bold.ttf", FontSize = 12, Align = TextAnchor.MiddleCenter, Color = _config.UI.Colors.Color20.Get()
+                    },
+                    Button =
+                    {
+                        Color = _config.UI.Colors.Color23.Get(), Sprite = "assets/content/ui/ui.background.tile.psd",
+                        Command = casesCount > (page + 1) * CasesOnPage ? $"UI_Cases cpage {page + 1}" : ""
+                    }
+                }, Layer + ".Main");
+            }
+        }
+
+        public void RenderCasePanel(BasePlayer player, ref CuiElementContainer container, CaseEntry caseEntryData)
+        {
+            if (caseEntryData == null) return;
+
+            container.Add(new CuiButton
+                {
+                    RectTransform =
+                    {
+                        AnchorMin = "0 0", AnchorMax = "1 1"
+                    },
+                    Text = {Text = string.Empty},
+                    Button =
+                    {
+                        Color = "0 0 0 0",
+                        Command = $"UI_Cases showcase {caseEntryData.ID}"
+                    }
+                }, Layer + $".Cases.Background.{caseEntryData.ID}", Layer + $".Cases.{caseEntryData.ID}",
+                Layer + $".Cases.{caseEntryData.ID}");
+
+            if (CanEditCase(player))
+                container.Add(new CuiButton
+                    {
+                        RectTransform =
+                        {
+                            AnchorMin = "0.5 1", AnchorMax = "0.5 1",
+                            OffsetMin = "-53 -113", OffsetMax = "53 -8"
+                        },
+                        Text = {Text = string.Empty},
+                        Button =
+                        {
+                            Color = "0 0 0 0",
+                            Command = $"UI_Cases edit {caseEntryData.ID}"
+                        }
+                    }, Layer + $".Cases.{caseEntryData.ID}");
+
+            var cd = Instance.GetCooldownTime(player.userID, caseEntryData);
+            if (cd > 0)
+            {
+                container.Add(new CuiPanel
+                    {
+                        RectTransform =
+                        {
+              AnchorMin = "0.5 0",
+              AnchorMax = "0.5 0",
+              OffsetMin = "-53 6",
+              OffsetMax = "53 18"
+                        },
+                        Image =
+                        {
+                            Color = "0 0 0 0"
+                        }
+                    }, Layer + $".Cases.{caseEntryData.ID}", Layer + $".Cases.{caseEntryData.ID}.Cooldown");
+
+                container.Add(new CuiElement
+                {
+                    Parent = Layer + $".Cases.{caseEntryData.ID}.Cooldown",
+                    Name = Layer + $".Cases.{caseEntryData.ID}.Cooldown.Value",
+                    Components =
+                    {
+                        new CuiTextComponent
+                        {
+                            Text = "%TIME_LEFT%",
+                            Font = "robotocondensed-bold.ttf", FontSize = 9, Align = TextAnchor.MiddleCenter, Color = _config.UI.Colors.Color29.Get()
+                        },
+                        new CuiRectTransformComponent {AnchorMin = "0 0", AnchorMax = "1 1"},
+                        new CuiCountdownComponent
+                        {
+                            EndTime = 0,
+                            StartTime = cd,
+                            Step = 1,
+                            TimerFormat = TimerFormat.HoursMinutesSeconds,
+                            DestroyIfDone = true,
+                            Command = $"UI_Cases update_case {caseEntryData.ID}"
+                        }
+                    }
+                });
+            }
+            else
+            {
+                var hasCase = caseEntryData.HasCase(player);
+                if (!hasCase && caseEntryData.Cost > 0)
+                {
+                    var custom = caseEntryData.CustomCurrency?.Enabled == true;
+
+                    container.Add(new CuiLabel
+                        {
+                            RectTransform =
+                            {
+              AnchorMin = "0 0",
+              AnchorMax = "0 0",
+              OffsetMin = "9 6",
+              OffsetMax = "69 18"
+                            },
+                            Text =
+                            {
+                                Text = Msg(player, CaseCost),
+                                Font = "robotocondensed-bold.ttf", FontSize = 9, Align = TextAnchor.MiddleLeft, Color = _config.UI.Colors.Color30.Get()
+                            }
+                        }, Layer + $".Cases.{caseEntryData.ID}");
+
+                    container.Add(new CuiLabel
+                        {
+                            RectTransform =
+                            {
+              AnchorMin = "0 0",
+              AnchorMax = "0 0",
+              OffsetMin = "78 6",
+              OffsetMax = "114 18"
+                            },
+                            Text =
+                            {
+                                Text =
+                                    custom
+                                        ? string.Format(caseEntryData.CustomCurrency.CostFormat, caseEntryData.Cost)
+                                        : Msg(player, CaseCurrency, caseEntryData.Cost),
+                                Font = "robotocondensed-bold.ttf", FontSize = 9, Align = TextAnchor.MiddleRight, Color = _config.UI.Colors.Color31.Get()
+                            }
+                        }, Layer + $".Cases.{caseEntryData.ID}");
+                }
+                else
+                {
+                    if (hasCase)
+                    {
+                        
+                        container.Add(new CuiElement
+  {
+      Parent = Layer + $".Cases.{caseEntryData.ID}",
+      Components = {
+          new CuiTextComponent { Text = "YOU HAVE", Font = "robotocondensed-bold.ttf", FontSize = 9, Align = TextAnchor.MiddleLeft, Color = _config.UI.Colors.Color30.Get() },
+          new CuiRectTransformComponent 
+          {
+              AnchorMin = "0 0",
+              AnchorMax = "0 0",
+              OffsetMin = "9 6",
+              OffsetMax = "69 18"
+          }
+      }
+  });
+                        container.Add(new CuiLabel
+                            {
+                                RectTransform =
+                                {
+              AnchorMin = "0 0",
+              AnchorMax = "0 0",
+              OffsetMin = "78 6",
+              OffsetMax = "114 18"
+                                },
+                                Text =
+                                {
+                                    Text = $"{caseEntryData.CaseAmount(player)}",
+                                    Font = "robotocondensed-bold.ttf", FontSize = 9, Align = TextAnchor.MiddleRight, Color = _config.UI.Colors.Color29.Get()
+                                }
+                            }, Layer + $".Cases.{caseEntryData.ID}");
+                    }
+                }
+            }
+        }
+
+        public void RenderRouletteButton(BasePlayer player, ref CuiElementContainer container, int caseId, bool started)
+        {
+            container.Add(new CuiButton
+            {
+                RectTransform =
+                {
+              AnchorMin = "0.5 0",
+              AnchorMax = "0.5 0",
+              OffsetMin = "-132 -24",
+              OffsetMax = "132 0"
+                },
+                Text =
+                {
+                    Text = Msg(player, started ? WaitButton : OpenButton),
+                            Font = "robotocondensed-bold.ttf", FontSize = 12, Align = TextAnchor.MiddleCenter, Color = started ? _config.UI.Colors.Color30.Get() : _config.UI.Colors.Color25.Get()
+                },
+                Button =
+                {
+                    Color = started ? _config.UI.Colors.Color26.Get() : _config.UI.Colors.Color24.Get(),
+                    Command = started ? "" : $"UI_Cases tryopencase {caseId}"
+                }
+            }, Layer + ".Roulette", Layer + ".Roulette.Button", Layer + ".Roulette.Button");
+        }
+
+        public void RenderCaseInfo(BasePlayer player, ref CuiElementContainer container, int caseId, int page = 0)
+        {
+            var caseInfo = Instance?.FindCaseById(caseId);
+            if (caseInfo == null) return;
+
+            if (page == 0)
+                if (!Instance._playersItems.ContainsKey(player.userID) ||
+                    Instance._playersItems[player.userID].CaseId != caseId)
+                    Instance._playersItems[player.userID] = new PlayerItemsData(caseId, GetItems(caseInfo));
+
+            var ItemSize = 75f;
+            var ItemsOnString = 8;
+            var Lines = 2;
+            var ItemsOnPage = ItemsOnString * Lines;
+
+            #region Main
+
+            container.Add(new CuiPanel
+            {
+                RectTransform =
+                {
+                    AnchorMin = "0 0", AnchorMax = "1 1"
+                },
+                Image =
+                {
+                    Color = "0 0 0 0"
+                }
+            }, Layer, Layer + ".Main", Layer + ".Main");
+
+            #region Header
+
+            
+            #region Balance
+
+            if (_config.Economy.Show)
+            {
+            container.Add(new CuiElement
+  {
+    Name = Layer + ".Balance",
+    DestroyUi = Layer + ".Balance",
+      Parent = Layer + ".Main",
+      Components = {
+          new CuiImageComponent { Color = _config.UI.Colors.Color22.Get(), Sprite = "assets/content/ui/ui.background.tile.psd" },
+          new CuiRectTransformComponent 
+          {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "540 -38",
+              OffsetMax = "710 -14"
+          }
+      }
+  });
+
+  container.Add(new CuiElement
+  {
+      Parent = Layer + ".Balance",
+      Components = {
+          new CuiTextComponent { Text = "BALANCE", Font = "robotocondensed-bold.ttf", FontSize = 12, Align = TextAnchor.MiddleLeft, Color = _config.UI.Colors.Color30.Get() },
+          new CuiRectTransformComponent 
+          {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "8 -24",
+              OffsetMax = "85 0"
+          }
+      }
+  });
+  container.Add(new CuiElement
+  {
+      Parent = Layer + ".Balance",
+      Components = {
+          new CuiTextComponent { Text = Msg(player, BalanceTitle, _config.Economy.ShowBalance(player)), Font = "robotocondensed-bold.ttf", FontSize = 12, Align = TextAnchor.MiddleRight, Color = _config.UI.Colors.Color29.Get() },
+          new CuiRectTransformComponent 
+          {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "88 -24",
+              OffsetMax = "163 0"
+          }
+      }
+  });
+
+            }
+
+            #endregion Balance
+
+            #region Edit Case
+
+            if (CanEditCase(player))
+            {container.Add(new CuiButton
+                {
+                    RectTransform =
+                    {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "442 -38",
+              OffsetMax = "532 -14"
+                    },
+                    Text =
+                    {
+                        Text = Msg(player, EditCaseTitle),
+                        Font = "robotocondensed-bold.ttf", FontSize = 9, Align = TextAnchor.MiddleCenter, Color = _config.UI.Colors.Color29.Get()
+                    },
+                    Button =
+                    {
+                        Command = $"UI_Cases edit {caseInfo.ID}",
+                        Color = _config.UI.Colors.Color27.Get(), Sprite = "assets/content/ui/ui.background.tile.psd"
+                    }
+                }, Layer + ".Main", Layer + ".Main.AddCase", Layer + ".Main.AddCase");
+            }
+
+            #endregion Edit Case
+
+            container.Add(new CuiButton
+            {
+                RectTransform =
+                {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "14 -35",
+              OffsetMax = "119 -14"
+                },
+                Text =
+                {
+                    Text = Msg(player, GoBack),
+                            Font = "robotocondensed-bold.ttf", FontSize = 12, Align = TextAnchor.MiddleCenter, Color = _config.UI.Colors.Color29.Get()
+                },
+                Button =
+                {
+                    Color = _config.UI.Colors.Color27.Get(), Sprite = "assets/content/ui/ui.background.tile.psd",
+                    Command = "UI_Cases main"
+                }
+            }, Layer + ".Main");
+
+            #endregion Header
+
+            #region Roulette
+
+            container.Add(new CuiPanel
+            {
+                RectTransform =
+                {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "14 -158",
+              OffsetMax = "710 -53"
+                },
+                Image = {Color = _config.UI.Colors.Color22.Get(), Sprite = "assets/content/ui/ui.background.tile.psd"}
+            }, Layer + ".Main", Layer + ".Roulette");
+
+            RenderRoulette(player, ref container, Instance._playersItems[player.userID].Items);
+
+            RenderRouletteButton(player, ref container, caseId, false);
+
+            #endregion
+
+            #region Items
+
+            var margin = 13.7f;
+
+            var xSwitch = 14f;
+            var ySwitch = -205f;
+
+            var i = 1;
+            foreach (var item in caseInfo.Items.Skip(page * ItemsOnPage).Take(ItemsOnPage))
+            {
+                container.Add(new CuiPanel
+                    {
+                        RectTransform =
+                        {
+                            AnchorMin = "0 1", AnchorMax = "0 1",
+                            OffsetMin = $"{xSwitch} {ySwitch - ItemSize}",
+                            OffsetMax = $"{xSwitch + ItemSize} {ySwitch}"
+                        },
+                        Image = {Color = _config.UI.Colors.Color22.Get(), Sprite = "assets/content/ui/ui.background.tile.psd"}
+                    }, Layer + ".Main", Layer + $".Item.{i}");
+
+                if (string.IsNullOrEmpty(item.Image))
+                    container.Add(new CuiPanel
+                        {
+                            RectTransform =
+                            {
+              AnchorMin = "0.5 0",
+              AnchorMax = "0.5 0",
+              OffsetMin = "-26 0",
+              OffsetMax = "26 52"
+                            },
+                            Image =
+                            {
+                                ItemId = item.ItemDefinition != null ? item.ItemDefinition.itemid : 0,
+                                SkinId = item.Skin
+                            }
+                        }, Layer + $".Item.{i}");
+                else
+                    container.Add(new CuiElement
+                    {
+                        Parent = Layer + $".Item.{i}",
+                        Components =
+                        {
+                            new CuiRawImageComponent
+                            {
+                                Png = Instance.GetImage(item.Image)
+                            },
+                            new CuiRectTransformComponent
+                            {
+              AnchorMin = "0.5 0",
+              AnchorMax = "0.5 0",
+              OffsetMin = "-26 0",
+              OffsetMax = "26 52"
+                            }
+                        }
+                    });
+
+                container.Add(new CuiLabel
+                    {
+                        RectTransform =
+                        {
+              AnchorMin = "0 1",
+              AnchorMax = "0 1",
+              OffsetMin = "3 -26",
+              OffsetMax = "72 -2"
+                        },
+                        Text =
+                        {
+                            Text = $"{item.GetName()}",
+                            Font = "robotocondensed-bold.ttf", FontSize = 9, Align = TextAnchor.UpperLeft, Color = _config.UI.Colors.Color29.Get()
+                        }
+                    }, Layer + $".Item.{i}");
+
+                container.Add(new CuiPanel
+                    {
+                        RectTransform =
+                        {
+              AnchorMin = "1 1",
+              AnchorMax = "1 1",
+              OffsetMin = "-26 -72",
+              OffsetMax = "0 -63"
+                        },
+                        Image = {Color = _config.UI.Colors.Color28.Get()}
+                    }, Layer + $".Item.{i}", Layer + $".Item.{i}.Amount");
+
+                container.Add(new CuiLabel
+                    {
+                        RectTransform = {AnchorMin = "0 0", AnchorMax = "1 1"},
+                        Text =
+                        {
+                            Text = $"{item.Amount}",
+                            Align = TextAnchor.MiddleCenter,
+                            Font = "robotocondensed-bold.ttf", FontSize = 9, Color = _config.UI.Colors.Color20.Get()
+                        }
+                    }, Layer + $".Item.{i}.Amount");
+
+                if (_config.Rarity.TryGetValue(item.Chance, out var color))
+                    container.Add(new CuiPanel
+                        {
+                            RectTransform =
+                            {
+              AnchorMin = "0 1",
+              AnchorMax = "1 1",
+              OffsetMin = "0 -2",
+              OffsetMax = "0 0"
+                            },
+                            Image =
+                            {
+                                Color = color.Get()
+                            }
+                        }, Layer + $".Item.{i}");
+
+                if (i % ItemsOnString == 0)
+                {
+                    ySwitch = ySwitch - ItemSize - margin;
+                    xSwitch = 14f;
+                }
+                else
+                {
+                    xSwitch += ItemSize + margin;
+                }
+
+                i++;
+            }
+
+            #endregion
+
+            #region Pages
+
+            var pages = Math.Ceiling((double) caseInfo.Items.Count / ItemsOnPage);
+            if (pages > 1)
+            {
+                container.Add(new CuiButton
+                {
+                    RectTransform =
+                    {
+              AnchorMin = "0.5 0",
+              AnchorMax = "0.5 0",
+              OffsetMin = "-158 14",
+              OffsetMax = "-38 38"
+                    },
+                    Text =
+                    {
+                        Text = Msg(player, BackButton),
+                            Font = "robotocondensed-bold.ttf", FontSize = 12, Align = TextAnchor.MiddleCenter, Color = _config.UI.Colors.Color29.Get()
+                    },
+                    Button =
+                    {
+                        Color = _config.UI.Colors.Color27.Get(), Sprite = "assets/content/ui/ui.background.tile.psd",
+                        Command = page != 0 ? $"UI_Cases showcase {caseId} {page - 1}" : ""
+                    }
+                }, Layer + ".Main");
+
+                container.Add(new CuiLabel
+                {
+                    RectTransform =
+                    {
+              AnchorMin = "0.5 0",
+              AnchorMax = "0.5 0",
+              OffsetMin = "-38 14",
+              OffsetMax = "3 38"
+                    },
+                    Text =
+                    {
+                        Text = Msg(player, PagesFormat, page + 1, pages),
+                            Font = "robotocondensed-bold.ttf", FontSize = 12, Align = TextAnchor.MiddleCenter, Color = _config.UI.Colors.Color29.Get()
+                    }
+                }, Layer + ".Main");
+
+                container.Add(new CuiButton
+                {
+                    RectTransform =
+                    {
+              AnchorMin = "0.5 0",
+              AnchorMax = "0.5 0",
+              OffsetMin = "3 14",
+              OffsetMax = "123 38"
+                    },
+                    Text =
+                    {
+                        Text = Msg(player, NextButton),
+                            Font = "robotocondensed-bold.ttf", FontSize = 12, Align = TextAnchor.MiddleCenter, Color = _config.UI.Colors.Color20.Get()
+                    },
+                    Button =
+                    {
+                        Color = _config.UI.Colors.Color23.Get(), Sprite = "assets/content/ui/ui.background.tile.psd",
+                        Command = caseInfo.Items.Count > (page + 1) * ItemsOnPage
+                            ? $"UI_Cases showcase {caseId} {page + 1}"
+                            : ""
+                    }
+                }, Layer + ".Main");
+            }
+
+            #endregion
+
+            #endregion
+        }
+
+        public void RenderRoulette(BasePlayer player, ref CuiElementContainer container, List<ItemInfo> items)
+        {
+            #region Items
+
+            var ItemSize = 75f;
+            var amountOnString = 5;
+            var margin = 36f;
+
+            var xSwitch = -(amountOnString * ItemSize + (amountOnString - 1) * margin) / 2f;
+
+            var i = 0;
+            foreach (var item in items.Take(amountOnString))
+            {
+                container.Add(new CuiPanel
+                    {
+                        RectTransform =
+                        {
+                            AnchorMin = "0.5 1", AnchorMax = "0.5 1",
+                            OffsetMin = $"{xSwitch} {-15 - ItemSize}",
+                            OffsetMax = $"{xSwitch + ItemSize} -15"
+                        },
+                        Image = {Color = _config.UI.Colors.Color26.Get()}
+                    }, Layer + ".Roulette", Layer + $".Roulette.Case.{i}", Layer + $".Roulette.Case.{i}");
+
+                if (string.IsNullOrEmpty(item.Image))
+                    container.Add(new CuiPanel
+                        {
+                            RectTransform =
+                            {
+                                AnchorMin = "0.5 0.5", AnchorMax = "0.5 0.5",
+                                OffsetMin = "-26 -26", OffsetMax = "26 26"
+                            },
+                            Image =
+                            {
+                                ItemId = item.ItemDefinition != null ? item.ItemDefinition.itemid : 0,
+                                SkinId = item.Skin
+                            }
+                        }, Layer + $".Roulette.Case.{i}");
+                else
+                    container.Add(new CuiElement
+                    {
+                        Parent = Layer + $".Roulette.Case.{i}",
+                        Components =
+                        {
+                            new CuiRawImageComponent
+                            {
+                                Png = Instance.GetImage(item.Image)
+                            },
+                            new CuiRectTransformComponent
+                            {
+                                AnchorMin = "0.5 0.5", AnchorMax = "0.5 0.5",
+                                OffsetMin = "-26 -26", OffsetMax = "26 26"
+                            }
+                        }
+                    });
+
+                container.Add(new CuiPanel
+                    {
+                        RectTransform =
+                        {
+                            AnchorMin = "1 0", AnchorMax = "1 0",
+                            OffsetMin = "-15 4",
+                            OffsetMax = "4 13"
+                        },
+                        Image = {Color = _config.UI.Colors.Color28.Get()}
+                    }, Layer + $".Roulette.Case.{i}", Layer + $".Roulette.Case.{i}.Amount");
+
+                container.Add(new CuiLabel
+                    {
+                        RectTransform = {AnchorMin = "0 0", AnchorMax = "1 1"},
+                        Text =
+                        {
+                            Text = $"{item.Amount}",
+                            Align = TextAnchor.MiddleCenter,
+                            Font = "robotocondensed-bold.ttf", FontSize = 9, Color = _config.UI.Colors.Color20.Get()
+                        }
+                    }, Layer + $".Roulette.Case.{i}.Amount");
+
+                IColor chance;
+                if (_config.Rarity.TryGetValue(item.Chance, out chance))
+                    container.Add(new CuiPanel
+                        {
+                            RectTransform =
+                            {
+                                AnchorMin = "0 1", AnchorMax = "1 1",
+                                OffsetMin = "0 -2", OffsetMax = "0 0"
+                            },
+                            Image =
+                            {
+                                Color = chance.Get()
+                            }
+                        }, Layer + $".Roulette.Case.{i}");
+
+                xSwitch += ItemSize + margin;
+                i++;
+            }
+
+            #endregion
+
+            #region Arrow
+
+            container.Add(new CuiPanel
+            {
+                RectTransform =
+                {
+                    AnchorMin = "0.5 1", AnchorMax = "0.5 1",
+                    OffsetMin = "-2 -19",
+                    OffsetMax = "2 0"
+                },
+                Image =
+                {
+                    Color = _config.UI.Colors.Color28.Get()
                 }
             }, Layer + ".Roulette", Layer + ".Roulette.Arrow", Layer + ".Roulette.Arrow");
 
@@ -9527,8 +10666,9 @@ public class Cases : RustPlugin
                 var matched = serverPanelTemplate switch
                 {
                     "t1" or "t1_1" => (PatternServerMenu?) PatternServerMenu.V1,
-                    "t2" or "t3" => PatternServerMenu.V2,
+                    "t2" or "t3" or "t5" => PatternServerMenu.V2,
                     "t4" => PatternServerMenu.V4,
+                    "t5_1" => PatternServerMenu.V5,
                     _ => null
                 };
 
@@ -9558,6 +10698,11 @@ public class Cases : RustPlugin
                 case PatternServerMenu.V4:
                 {
                     _template = new TemplateV4();
+                    break;
+                }
+                case PatternServerMenu.V5:
+                {
+                    _template = new TemplateV5();
                     break;
                 }
                 case PatternServerMenu.V2:
@@ -9774,9 +10919,9 @@ public class Cases : RustPlugin
 
     private void TimeHandlingTimeCases()
     {
-        var toRemove = Pool.Get<List<BasePlayer>>();
+        using var toRemove = Pool.Get<PooledList<BasePlayer>>();
 
-        var givedPlayers = Pool.Get<List<BasePlayer>>();
+        using var givedPlayers = Pool.Get<PooledList<BasePlayer>>();
 
         foreach (var (player, time) in TimePlayers)
         {
@@ -9808,10 +10953,8 @@ public class Cases : RustPlugin
         }
 
         givedPlayers.ForEach(player => TimePlayers[player] = Time.time);
-        Pool.FreeUnmanaged(ref givedPlayers);
 
         toRemove.ForEach(player => TimePlayers.Remove(player));
-        Pool.FreeUnmanaged(ref toRemove);
     }
 
     private void TimeHandlingPlaytime()
@@ -10214,13 +11357,10 @@ public class Cases : RustPlugin
 
     public static int PlayerItemsCount(BasePlayer player, string shortname, ulong skin)
     {
-        var items = Pool.Get<List<Item>>();
+        using var items = Pool.Get<PooledList<Item>>();
         player.inventory.GetAllItems(items);
 
-        var result = ItemCount(items, shortname, skin);
-
-        Pool.Free(ref items);
-        return result;
+        return ItemCount(items, shortname, skin);
     }
 
     public static int ItemCount(List<Item> items, string shortname, ulong skin)
@@ -10235,7 +11375,7 @@ public class Cases : RustPlugin
         if (amountToTake == 0) return;
         var takenAmount = 0;
 
-        var itemsToTake = Pool.Get<List<Item>>();
+        using var itemsToTake = Pool.Get<PooledList<Item>>();
 
         foreach (var item in itemList)
         {
@@ -10264,8 +11404,6 @@ public class Cases : RustPlugin
 
         foreach (var itemToTake in itemsToTake)
             itemToTake.RemoveFromContainer();
-
-        Pool.FreeUnmanaged(ref itemsToTake);
     }
 
     #region Cooldown

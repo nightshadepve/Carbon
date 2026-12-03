@@ -56,7 +56,7 @@ using static Oxide.Plugins.RaidableBasesExtensions.Methods;
 
 namespace Oxide.Plugins
 {
-    [Info("Raidable Bases", "nivex", "3.2.5")]
+    [Info("Raidable Bases", "nivex", "3.2.6")]
     [Description("Create fully automated raidable bases with npcs.")]
     public class RaidableBases : RustPlugin
     {
@@ -171,7 +171,7 @@ namespace Oxide.Plugins
 
         public enum CacheType { Close, Delete, Generic, Generic2, Temporary, Privilege, Seabed, Seabed2, Submerged }
 
-        public enum ConstructionType { Barricade, Ladder, Any }
+        public enum ConstructionType { Barricade, Ladder, Bomb, Any }
 
         public enum SkinType { Box, Deployable, Loot, Npc }
 
@@ -234,11 +234,11 @@ namespace Oxide.Plugins
             public bool isCustomSpawn => spawns != null && spawns.IsCustomSpawn;
             public bool isBuyableEvent => payments.position != Vector3.zero;
             public bool HasSpawns() => options.Water.Seabed >= 100f ? (spawns.IsCustomSpawn ? spawns.Seabed.Count > 0 || spawns.Spawns.Count > 0 : spawns.Seabed.Count > 0) : spawns.Spawns.Count > 0 || spawns.Seabed.Count > 0;
-            public void TrySortByDistance()
+            public void TrySortByDistance(bool fallback = false)
             {
-                if (!Sorted && isBuyableEvent && Instance.config.Settings.Buyable.Closest)
+                if ((!Sorted || fallback) && isBuyableEvent && Instance.config.Settings.Buyable.Closest)
                 {
-                    Instance.Message(owner, "BuyBaseLocate");
+                    if (!fallback) Instance.Message(owner, "BuyBaseLocate");
                     var set = spawns.GetLocations(options.Water.FromCacheType);
                     if (set.Count > 0)
                     {
@@ -1211,7 +1211,7 @@ namespace Oxide.Plugins
 
                         spq.attempts++;
 
-                        var rsl = spq.spawns.GetRandom(spq.options.Water, spq.isBuyableEvent, spq.options.GetLandLevel);
+                        var rsl = spq.spawns.GetRandom(spq);
 
                         if (rsl == null)
                         {
@@ -1292,6 +1292,18 @@ namespace Oxide.Plugins
                         {
                             Messages.Add("Base overlaps a restricted grid", v);
                             continue;
+                        }
+
+                        if (!spq.spawns.IsCustomSpawn)
+                        {
+                            Vector3 offset = spq.pasteData.bounds.center - spq.pasteData.centerOffset;
+                            float radius = new Vector2(Abs(offset.x) + spq.pasteData.bounds.extents.x, Abs(offset.z) + spq.pasteData.bounds.extents.z).magnitude;
+                            radius = Mathf.Max(spq.safeRadius, radius) + Mathf.Max(0f, config.Settings.Management.MonumentDistance);
+                            if (SpawnsController.IsMonumentPosition(v, radius) || SpawnsController.IsSafeZone(v, radius))
+                            {
+                                Messages.Add("Blocked by a safe zone or monument", v);
+                                continue;
+                            }
                         }
 
                         if (IsObstructed(spq, v) || (!spq.spawns.IsCustomSpawn && SpawnsController.IsZoneBlocked(v)))
@@ -2180,19 +2192,24 @@ namespace Oxide.Plugins
                 return null;
             }
 
-            public RaidableSpawnLocation GetRandom(BuildingWaterOptions options, bool buyableEvent, float maxLandLevel)
+            public RaidableSpawnLocation GetRandom(RandomBase rb)
             {
+                var options = rb.options.Water;
                 RaidableSpawnLocation rsl;
 
-                if (Seabed.Count > 0 && options.IsWaterSpawn && (rsl = GetSeabed(options, config.Settings.Buyable.Closest, maxLandLevel)) != null)
+                if (Seabed.Count > 0 && options.IsWaterSpawn && (rsl = GetSeabed(options, config.Settings.Buyable.Closest, rb.options.GetLandLevel)) != null)
                 {
                     options.IsWaterSpawn = true;
                 }
                 else
                 {
                     if (Spawns.Count == 0) return null;
-                    rsl = buyableEvent && config.Settings.Buyable.Closest ? Spawns.ElementAt(0) : Spawns.GetRandom();
-                    options.IsWaterSpawn = false;
+                    if (options.IsWaterSpawn)
+                    {
+                        options.IsWaterSpawn = false;
+                        rb.TrySortByDistance(true);
+                    }
+                    rsl = rb.isBuyableEvent && config.Settings.Buyable.Closest ? Spawns.ElementAt(0) : Spawns.GetRandom();
                 }
 
                 Remove(rsl, options.FromCacheType);
@@ -2643,6 +2660,13 @@ namespace Oxide.Plugins
             {
                 hit = default;
 
+                if ((constructionType == ConstructionType.Any || constructionType == ConstructionType.Bomb) && shortname == "catapult.ammo.explosive")
+                {
+                    constructionType = ConstructionType.Bomb;
+
+                    return Physics.Raycast(player.eyes.HeadRay(), out hit, 4f, targetMask | Layers.Mask.Construction, QueryTriggerInteraction.Ignore);
+                }
+
                 if ((constructionType == ConstructionType.Any || constructionType == ConstructionType.Ladder) && shortname == "ladder.wooden.wall")
                 {
                     constructionType = ConstructionType.Ladder;
@@ -2677,8 +2701,19 @@ namespace Oxide.Plugins
                 return false;
             }
 
+            private Collider[] bombColliders = new Collider[64];
+
             private bool IsConstructionNear(ConstructionType constructionType, Vector3 target)
             {
+                if (constructionType == ConstructionType.Bomb)
+                {
+                    int count = Physics.OverlapBoxNonAlloc(target + Vector3.up * 0.23f, new(0.35f, 0.2f, 0.575f), bombColliders, GetRotation("catapult.ammo.explosive"), -1, QueryTriggerInteraction.Ignore);
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (bombColliders[i].ToBaseEntity() is BaseEntity entity && !entity.IsDestroyed) return true;
+                    }
+                    return false;
+                }
                 float radius = constructionType == ConstructionType.Barricade ? 1f : 0.3f;
                 int layerMask = constructionType == ConstructionType.Barricade ? -1 : Layers.Mask.Deployed;
                 using var tmp = FindEntitiesOfType<BaseEntity>(target, radius, layerMask);
@@ -2709,17 +2744,14 @@ namespace Oxide.Plugins
                 topologyPreference = ((TerrainTopology.Enum)TerrainTopology.EVERYTHING);
                 Agent.agentTypeID = NavMesh.GetSettingsByIndex(1).agentTypeID; // 0:0, 1: -1372625422, 2: 1479372276, 3: -1923039037
                 MaxWaterDepth = maxWaterDepth;
-                if (!ConVar.AI.useUnityNavmesh)
-                {
-                    TurnSpeed *= 0.75f;
-                }
+                TurnSpeed *= 0.75f;
                 Init(owner, Agent);
                 lastBoundNavmesh = Agent.boundNavmesh;
             }
 
             public void TryEnableMovement()
             {
-                if (ConVar.AI.useUnityNavmesh || Rust.Ai.AiManager.nav_disable || brain == null || !brain.spawnedInside || !brain.isStationary || brain.isDisabled || brain.isDormant || npc.IsSleeping())
+                if (Rust.Ai.AiManager.nav_disable || brain == null || !brain.spawnedInside || !brain.isStationary || brain.isDisabled || brain.isDormant || npc.IsSleeping())
                 {
                     return;
                 }
@@ -2891,50 +2923,33 @@ namespace Oxide.Plugins
 
             public bool TryMoveNear(Vector3 origin, Vector3 target, float radius)
             {
-                if (!ConVar.AI.useUnityNavmesh && !EnsureNavReady())
+                if (!EnsureNavReady())
                 {
                     return false;
                 }
 
-                if (!ConVar.AI.useUnityNavmesh)
+                using var points = DisposableList<NavVector3>();
+                if (!Agent.SampleConnectedPositions(Agent.WorldToNavSpace(origin), radius, 0f, 8, points))
                 {
-                    using var points = DisposableList<NavVector3>();
-                    if (!Agent.SampleConnectedPositions(Agent.WorldToNavSpace(origin), radius, 0f, 8, points))
-                    {
-                        return false;
-                    }
-
-                    while (points.Count > 0)
-                    {
-                        int best = 0;
-                        float distance = float.MaxValue;
-                        for (int i = 0; i < points.Count; i++)
-                        {
-                            float d = (Agent.NavToWorldSpace(points[i]) - target).sqrMagnitude;
-                            if (d < distance)
-                            {
-                                distance = d;
-                                best = i;
-                            }
-                        }
-
-                        Vector3 point = Agent.NavToWorldSpace(points[best]);
-                        points.RemoveAt(best);
-                        if (!ReachedPosition(point) && brain.SetDestination(point))
-                        {
-                            return true;
-                        }
-                    }
-
                     return false;
                 }
 
-                bool preserved = brain.spawnedInside || HasSupportBelow(origin);
-                for (int i = 0; i < 8; i++)
+                while (points.Count > 0)
                 {
-                    Vector2 offset = UnityEngine.Random.insideUnitCircle * radius;
-                    Vector3 point = i == 0 ? target : new Vector3(origin.x + offset.x, origin.y, origin.z + offset.y);
-                    if (!preserved) point.y = TerrainMeta.HeightMap.GetHeight(point);
+                    int best = 0;
+                    float distance = float.MaxValue;
+                    for (int i = 0; i < points.Count; i++)
+                    {
+                        float d = (Agent.NavToWorldSpace(points[i]) - target).sqrMagnitude;
+                        if (d < distance)
+                        {
+                            distance = d;
+                            best = i;
+                        }
+                    }
+
+                    Vector3 point = Agent.NavToWorldSpace(points[best]);
+                    points.RemoveAt(best);
                     if (!ReachedPosition(point) && brain.SetDestination(point))
                     {
                         return true;
@@ -4045,14 +4060,6 @@ namespace Oxide.Plugins
 
             private void RandomMove(Vector3 v, float radius)
             {
-                if (ConVar.AI.useUnityNavmesh)
-                {
-                    Vector3 destination = v + UnityEngine.Random.onUnitSphere * radius;
-                    destination.y = TerrainMeta.HeightMap.GetHeight(destination);
-                    SetUnityDestination(destination);
-                    return;
-                }
-
                 Vector2 offset = UnityEngine.Random.insideUnitCircle * radius;
                 navigator.TryMoveNear(ServerPosition, new Vector3(v.x + offset.x, v.y, v.z + offset.y), radius);
             }
@@ -4074,15 +4081,7 @@ namespace Oxide.Plugins
                 float marginalDistance = UnityEngine.Random.Range(Mathf.Max(0f, radius - margin), radius + margin);
                 Vector3 tentativePosition = AttackPosition + new Vector3(Mathf.Cos(finalAngleRadians), 0f, Mathf.Sin(finalAngleRadians)) * marginalDistance;
 
-                if (ConVar.AI.useUnityNavmesh)
-                {
-                    tentativePosition.y = TerrainMeta.HeightMap.GetHeight(tentativePosition);
-                    SetUnityDestination(tentativePosition);
-                }
-                else
-                {
-                    navigator.TryMoveNear(ServerPosition, tentativePosition, radius + margin);
-                }
+                navigator.TryMoveNear(ServerPosition, tentativePosition, radius + margin);
             }
 
             public Vector3 GetAimDirection()
@@ -4107,7 +4106,7 @@ namespace Oxide.Plugins
             private void MoveToTarget()
             {
                 Vector3 target = AttackPosition;
-                if (!SetDestination(target) && !ConVar.AI.useUnityNavmesh)
+                if (!SetDestination(target))
                 {
                     navigator.TryMoveNear(ServerPosition, target, 8f);
                 }
@@ -4144,11 +4143,7 @@ namespace Oxide.Plugins
 
             private void SetDestination()
             {
-                if (ConVar.AI.useUnityNavmesh)
-                {
-                    SetUnityDestination(GetRandomRoamPosition(), true);
-                }
-                else if (spawnedInside || raid.NearFoundation(ServerPosition, 8f))
+                if (spawnedInside || raid.NearFoundation(ServerPosition, 8f))
                 {
                     RandomMove(ServerPosition, 8f);
                 }
@@ -4159,66 +4154,6 @@ namespace Oxide.Plugins
             }
 
             internal bool SetDestination(Vector3 destination)
-            {
-                return ConVar.AI.useUnityNavmesh ? SetUnityDestination(destination) : SetRustDestination(destination);
-            }
-
-            private bool SetUnityDestination(Vector3 destination, bool preserveHeight = false)
-            {
-                if (!IsInChaseRange(destination))
-                {
-                    if (isMurderer)
-                    {
-                        float range = Settings.CanLeave ? TargetLostRange : raid.ProtectionRadius * 0.9f;
-                        float distance = UnityEngine.Random.Range(range - 5f, range - 1f);
-                        Vector2 u = UnityEngine.Random.insideUnitCircle.normalized;
-                        destination = raid.Location + new Vector3(u.x, 0f, u.y) * distance;
-                    }
-                    else
-                    {
-                        float range = Settings.CanLeave ? ScientistChaseRange : raid.ProtectionRadius * 0.9f;
-                        Vector3 offset = (destination - raid.Location).normalized * range;
-                        destination = raid.Location + offset;
-                    }
-                }
-
-                if (destination != DestinationOverride)
-                {
-                    if (!preserveHeight)
-                    {
-                        destination.y = TerrainMeta.HeightMap.GetHeight(destination);
-
-                        if (destination.y < -1f)
-                        {
-                            destination = GetRandomRoamPosition();
-                        }
-                    }
-
-                    DestinationOverride = destination;
-                }
-
-                Navigator.SetCurrentSpeed(CurrentSpeed);
-
-                if (Navigator.CurrentNavigationType == BaseNavigator.NavigationType.None && !Rust.Ai.AiManager.ai_dormant && !Rust.Ai.AiManager.nav_disable)
-                {
-                    Navigator.SetCurrentNavigationType(BaseNavigator.NavigationType.NavMesh);
-                }
-
-                if (!isStationary && Navigator.CanUseNavMesh && !Navigator.StuckOffNavmesh)
-                {
-                    if (!Navigator.SetDestination(destination, CurrentSpeed))
-                    {
-                        Navigator.Destination = destination;
-                        npc.finalDestination = destination;
-                    }
-
-                    return true;
-                }
-
-                return false;
-            }
-
-            internal bool SetRustDestination(Vector3 destination)
             {
                 if (!navigator.EnsureNavReady())
                 {
@@ -4468,7 +4403,7 @@ namespace Oxide.Plugins
                 if (isDormant) return;
                 movementStarted = true;
                 navigator.TryEnableMovement();
-                if (!isStationary || spawnedInside && !ConVar.AI.useUnityNavmesh)
+                if (!isStationary || spawnedInside)
                 {
                     npc.InvokeRepeating(TryToRoam, 0f, UnityEngine.Random.Range(6f, 7f));
                 }
@@ -5049,8 +4984,8 @@ namespace Oxide.Plugins
             public Color NoneColor;
             public bool ownerFlag;
             public string ID = "0";
-            public ulong ownerId;
-            public string ownerName;
+            public ulong ownerId, buyerId;
+            public string ownerName, buyerName;
             public float loadTime;
             public DateTime spawnDateTime;
             private double despawnDeadline = double.PositiveInfinity;
@@ -5366,7 +5301,7 @@ namespace Oxide.Plugins
 
             public void OnRaidableBaseStart()
             {
-                Interface.CallHook("OnRaidableBaseStart", _guid, Location, ProtectionRadius, Options.Level, BaseName, AllowPVP, ownerId, GetOwner());
+                Interface.CallHook("OnRaidableBaseStart", _guid, Location, ProtectionRadius, Options.Level, BaseName, AllowPVP, ownerId, GetOwner(), buyerId);
             }
 
             private void OnRaidableBaseStarted()
@@ -5377,7 +5312,7 @@ namespace Oxide.Plugins
 
             private void OnRaidableBaseEnded()
             {
-                Interface.CallHook("OnRaidableBaseEnded", _guid, Location, ProtectionRadius, Options.Level, BaseName, AllowPVP, ownerId, GetOwner());
+                Interface.CallHook("OnRaidableBaseEnded", _guid, Location, ProtectionRadius, Options.Level, BaseName, AllowPVP, ownerId, GetOwner(), buyerId);
                 Interface.CallHook("OnRaidableBaseEnded", hookObjects);
             }
 
@@ -5385,7 +5320,7 @@ namespace Oxide.Plugins
             {
                 if (previous != current)
                 {
-                    Interface.CallHook("OnRaidableBaseLocationChanged", _guid, previous, current, ProtectionRadius, Options.Level, BaseName, AllowPVP, ownerId, GetOwner());
+                    Interface.CallHook("OnRaidableBaseLocationChanged", _guid, previous, current, ProtectionRadius, Options.Level, BaseName, AllowPVP, ownerId, GetOwner(), buyerId);
                 }
             }
 
@@ -5746,7 +5681,7 @@ namespace Oxide.Plugins
                 HolsterWeapon(target);
                 SwitchToState();
 
-                if (mapNote != null && target.userID == ownerId)
+                if (mapNote != null && target.userID == buyerId)
                 {
                     DestroyMapNote(target);
                 }
@@ -6420,7 +6355,7 @@ namespace Oxide.Plugins
 
             public void LogEvent()
             {
-                TryInvokeMethod(() => Instance.LogToFile("despawn", $"{BaseName} {ownerName ?? "N/A"} ({ownerId}) @ approx. {Instance.PositionToGrid(Location, true)} {Type}", Instance, true, true));
+                TryInvokeMethod(() => Instance.LogToFile("despawn", $"{BaseName} {buyerName ?? "N/A"} ({buyerId}) @ approx. {Instance.PositionToGrid(Location, true)} {Type}", Instance, true, true));
             }
 
             public static void TryInvokeMethod(Action action)
@@ -6588,6 +6523,7 @@ namespace Oxide.Plugins
                     if (owner == null) return;
                     userid = owner.userID;
                 }
+                bool protectedLoot = false;
                 foreach (var e in DespawnExceptions)
                 {
                     if (e.IsKilled() || e.OwnerID != 0uL) continue;
@@ -6599,6 +6535,13 @@ namespace Oxide.Plugins
                     }, Options.PreventLooting);
                     e.skinID = RB_SKIN_ID;
                     e.OwnerID = userid;
+                    protectedLoot = true;
+                }
+                if (protectedLoot)
+                {
+                    Instance.preventLootingCount++;
+                    Instance.timer.Once(Options.PreventLooting, Instance.EndLootProtection);
+                    Instance.UpdateHooks();
                 }
             }
 
@@ -6771,11 +6714,13 @@ namespace Oxide.Plugins
                 {
                     if (!Instance.TypeNameLookup.TryGetValue(entity.PrefabName, out string name))
                     {
-                        Instance.TypeNameLookup[entity.PrefabName] = name = entity.GetType().Name;
+                        if (entity.prefabID == 0u) name = null;
+                        else Instance.TypeNameLookup[entity.PrefabName] = name = entity.GetType().Name;
                     }
+                    bool valid = !string.IsNullOrEmpty(name);
                     foreach (var value in Options.BlockedEntityDamage)
                     {
-                        if (name == value || entity.ShortPrefabName.StartsWith(value, StringComparison.OrdinalIgnoreCase)) return true;
+                        if (valid && name == value || entity.ShortPrefabName.StartsWith(value, StringComparison.OrdinalIgnoreCase)) return true;
                     }
                 }
                 return false;
@@ -7624,17 +7569,17 @@ namespace Oxide.Plugins
 
             private void TrySetPayLock()
             {
-                if (config.Settings.Buyable.UsePayLock && rb.type == RaidableType.Purchased && rb.payments.valid)
+                if (rb.type == RaidableType.Purchased && rb.payments.valid)
                 {
                     cooldowns.UnionWith(rb.members);
                     TrySetPayLock(rb.payments);
                 }
             }
 
-            public bool TrySetPayLock(Payments payments, bool paylock = true, bool forced = false)
+            public bool TrySetPayLock(Payments payments, bool paylock = true, bool setowner = false)
             {
                 IsPayLocked = paylock;
-                SetOwnerInternal(payments);
+                SetOwnerInternal(payments, setowner);
                 ClearEnemies();
                 //GetRaider(payments.userid.ToString()).HasDestroyed = true;
                 return true;
@@ -7642,7 +7587,7 @@ namespace Oxide.Plugins
 
             public float OwnerLockTime => IsPayLocked ? (Type == RaidableType.Purchased ? config.Settings.Buyable.LockTime : 0f) : config.Settings.Management.LockTime;
 
-            private void SetOwnerInternal(Payments payments)
+            private void SetOwnerInternal(Payments payments, bool setowner = false)
             {
                 float lockTime = OwnerLockTime;
                 if (IsInvoking(ResetPublicOwner))
@@ -7668,8 +7613,13 @@ namespace Oxide.Plugins
                     ri.lastActiveTime = Time.realtimeSinceStartupAsDouble;
                 }
                 _currentSphereColor = SphereColor.None;
-                ownerId = payments.userid;
-                ownerName = payments.username;
+                if (config.Settings.Buyable.LockRaid || !IsPayLocked || setowner)
+                {
+                    ownerId = payments.userid;
+                    ownerName = payments.username;
+                }
+                buyerId = payments.userid;
+                buyerName = payments.username;
                 UpdateMarker();
                 CreateSpheres();
                 if (IsPayLocked) Interface.CallHook("OnRaidableBasePurchased", new object[] { payments.userid.ToString(), Location, Instance.PositionToGrid(Location, false), Options.Level, AllowPVP, BaseName, spawnDateTime, despawnDateTime });
@@ -7686,9 +7636,9 @@ namespace Oxide.Plugins
             public bool BypassStartPurchaseCooldown;
             public void StartPurchaseCooldown()
             {
-                if (!BypassStartPurchaseCooldown && !IsResetting && !IsUnloading && IsPayLocked && ownerId.IsSteamId())
+                if (!BypassStartPurchaseCooldown && !IsResetting && !IsUnloading && Type == RaidableType.Purchased && buyerId.IsSteamId())
                 {
-                    config.Settings.Buyable.Cooldowns.Set(Instance, GetParticipantIds(), alliance, ownerId, Options.Mode, true);
+                    config.Settings.Buyable.Cooldowns.Set(Instance, config.Settings.Buyable.Cooldowns.ApplyParticipantsOnly && !BypassUseOwners() ? GetParticipantIds() : null, AllowPVP ? null : alliance, buyerId, Options.Mode, true);
                 }
             }
 
@@ -8078,12 +8028,23 @@ namespace Oxide.Plugins
                 return true;
             }
 
+            public static void ClearRackSlots(ItemContainer container, int position = -1)
+            {
+                if (container.entityOwner is not WeaponRack rack) return;
+                foreach (WeaponRackSlot slot in rack.gridSlots)
+                {
+                    if (position == -1 || slot.InventoryIndex == position) rack.ClearSlot(slot);
+                }
+                rack.SendNetworkUpdate();
+            }
+
             public static void ClearInventory(ItemContainer container)
             {
                 if (container == null || container.itemList == null)
                 {
                     return;
                 }
+                ClearRackSlots(container);
                 for (int i = container.itemList.Count - 1; i >= 0; i--)
                 {
                     Item item = container.itemList[i];
@@ -9193,7 +9154,7 @@ namespace Oxide.Plugins
             public Bounds RustNavigationBounds = default;
             private void Encapsulate(BaseEntity entity)
             {
-                if (!ConVar.AI.useUnityNavmesh && entity is DecayEntity)
+                if (entity is DecayEntity)
                 {
                     Bounds bounds = entity.WorldSpaceBounds().ToBounds();
 
@@ -9719,6 +9680,8 @@ namespace Oxide.Plugins
                     turret = turret,
                 };
 
+                RemoveOrphanedTurretWeapons(turret);
+
                 if (turret.AttachedWeapon != null)
                 {
                     turret.AttachedWeapon.EnableSaving(true);
@@ -9744,6 +9707,31 @@ namespace Oxide.Plugins
                 {
                     turret.inventory.onPreItemRemove += OnWeaponItemPreRemove;
                 }
+            }
+
+            private void RemoveOrphanedTurretWeapons(AutoTurret turret)
+            {
+                if (IsContainerKilled(turret) || turret.children.IsNullOrEmpty()) return;
+
+                using var children = turret.children.ToPooledList();
+                foreach (BaseEntity child in children)
+                {
+                    if (child is not HeldEntity weapon || weapon.IsKilled() || weapon.GetParentEntity() != turret) continue;
+
+                    bool belongsToInventory = false;
+                    foreach (Item item in turret.inventory.itemList)
+                    {
+                        if (item != null && item.GetHeldEntity() == weapon)
+                        {
+                            belongsToInventory = true;
+                            break;
+                        }
+                    }
+
+                    if (!belongsToInventory) weapon.SafelyKill();
+                }
+
+                if (turret.AttachedWeapon.IsKilled()) turret.AttachedWeapon = null;
             }
 
             public bool TryRemoveTurretReferences(AutoTurret turret) => (turret.net != null && turrets.Remove(turret.net.ID.Value)) | (turret.OwnerID == 0uL && !turret.enableSaving && Entities.Remove(turret));
@@ -10957,31 +10945,33 @@ namespace Oxide.Plugins
                     }
                 }
 
-                ResetEventLock();
+                ResetEventLock(true);
                 CheckBackpacks(true);
             }
 
-            public void ResetEventLock()
+            public bool ResetEventLock(bool cooldown)
             {
                 if (IsInvoking(ResetPublicOwner))
                 {
                     CancelInvoke(ResetPublicOwner);
                 }
-                if (!ResetPayLock())
+                if (!ResetPayLock(cooldown))
                 {
-                    return;
+                    return false;
                 }
                 Interface.CallHook("OnRaidableBaseUnlocked", new object[] { payments.userid.IsSteamId() ? payments.userid.ToString() : ownerId.ToString(), Location, Instance.PositionToGrid(Location, false), Options.Level, AllowPVP, BaseName, spawnDateTime, despawnDateTime });
                 raiders.Remove(ownerId);
+                raiders.Remove(buyerId);
                 IsEngaged = true;
                 IsPayLocked = false;
                 ownerId = 0uL;
                 ownerName = string.Empty;
                 UpdateMarker();
                 CreateSpheres();
+                return true;
             }
 
-            private bool ResetPayLock()
+            private bool ResetPayLock(bool cooldown)
             {
                 if (IsPayLocked)
                 {
@@ -10989,7 +10979,7 @@ namespace Oxide.Plugins
                     {
                         return false;
                     }
-                    StartPurchaseCooldown();
+                    if (cooldown) StartPurchaseCooldown();
                     CheckBackpacks(true);
                     raiders.Values.ForEach(ri =>
                     {
@@ -11526,7 +11516,7 @@ namespace Oxide.Plugins
                 Item item;
                 if (ti.isBlueprint && ti.definition.Blueprint != null)
                 {
-                    item = ItemManager.Create(Workbench.GetBlueprintTemplate());
+                    item = ItemManager.Create(ItemManager.blueprintBaseDef);
                     item.blueprintTarget = ti.definition.itemid;
                     item.amount = amount;
                 }
@@ -12340,7 +12330,7 @@ namespace Oxide.Plugins
                     return true;
                 }
 
-                if (!bypass && (!ownerId.IsSteamId() || Any(backpack.userid) || backpack.player.HasNetworkId() && IsAlly(backpack.player)))
+                if (!bypass && (!ownerId.IsSteamId() || Any(backpack.userid) || IsAlly(backpack.userid, ownerId)))
                 {
                     return false;
                 }
@@ -14115,9 +14105,9 @@ namespace Oxide.Plugins
                         }
                     }
                 }
-                if (config.Settings.Buyable.PersonalMarker && ownerId.IsSteamId())
+                if (config.Settings.Buyable.PersonalMarker && buyerId.IsSteamId())
                 {
-                    var player = BasePlayer.FindByID(ownerId);
+                    var player = BasePlayer.FindByID(buyerId);
                     if (player == null || !player.IsConnected || player.State == null || player.State.pointsOfInterest == null) return;
                     if (InRange(player.transform.position, Location, ProtectionRadius + 50f)) return;
                     mapNote = Pool.Get<ProtoBuf.MapNote>();
@@ -14156,7 +14146,13 @@ namespace Oxide.Plugins
 
             private ProtoBuf.MapNote mapNote;
 
-            private bool TryParseHtmlString(string value, out Color color) => ColorUtility.TryParseHtmlString(value.StartsWith('#') ? value : $"#{value}", out color);
+            private bool TryParseHtmlString(string value, out Color color)
+            {
+                color = Color.white;
+                if (string.IsNullOrWhiteSpace(value)) return false;
+                if (ColorUtility.TryParseHtmlString(value, out color)) return true;
+                return value[0] != '#' && ColorUtility.TryParseHtmlString("#" + value, out color);
+            }
 
             private Color GetMarkerColor1() => Type == RaidableType.None ? Color.clear : TryParseHtmlString(config.Settings.Management.Colors1.Get(Options.Mode), out var colorDefault) ? colorDefault : Color.cyan;
 
@@ -14631,16 +14627,17 @@ namespace Oxide.Plugins
 
             public bool IsMonumentPosition(Vector3 a, float extra)
             {
-                return Monuments.Exists(mi =>
+                foreach (var mi in Monuments)
                 {
-                    var dist = a.Distance2D(mi.position);
-                    var dir = (mi.position - a).normalized;
-
-                    return dist <= mi.radius + a.Distance2D(mi.position + dir * extra) - dist;
-                });
+                    if (a.Distance2D(mi.position) <= mi.radius + extra)
+                    {
+                        return true;
+                    }
+                }
+                return false;
             }
 
-            private List<(Vector3 position, float sqrDistance)> safeZones = new();
+            private List<(Vector3 position, float radius)> safeZones = new();
 
             public bool IsSafeZone(Vector3 a, float extra = 0f)
             {
@@ -14648,12 +14645,23 @@ namespace Oxide.Plugins
                 {
                     foreach (var triggerSafeZone in TriggerSafeZone.allSafeZones)
                     {
-                        float radius = (triggerSafeZone.triggerCollider == null ? 200f : ColliderEx.GetRadius(triggerSafeZone.triggerCollider, triggerSafeZone.transform.localScale)) + extra;
+                        float radius = triggerSafeZone.triggerCollider == null ? 200f : ColliderEx.GetRadius(triggerSafeZone.triggerCollider, triggerSafeZone.transform.localScale);
                         Vector3 center = triggerSafeZone.triggerCollider?.bounds.center ?? triggerSafeZone.transform.position;
-                        safeZones.Add((center, radius * radius));
+                        safeZones.Add((center, radius));
                     }
                 }
-                return safeZones.Exists(zone => (zone.position - a).sqrMagnitude <= zone.sqrDistance);
+                for (int i = 0; i < safeZones.Count; i++)
+                {
+                    var zone = safeZones[i];
+                    float radius = zone.radius + extra;
+
+                    if ((zone.position - a).sqrMagnitude <= radius * radius)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
             }
 
             public bool IsAssetBlocked(BaseEntity entity, string colName, string entityName)
@@ -15106,6 +15114,14 @@ namespace Oxide.Plugins
             UpdateHooks();
         }
 
+        private int preventLootingCount;
+
+        public void EndLootProtection()
+        {
+            preventLootingCount--;
+            UpdateHooks();
+        }
+
         public void UpdateHooks(bool force = false)
         {
             if (IsUnloading || InstallationError)
@@ -15125,6 +15141,7 @@ namespace Oxide.Plugins
             }
 
             if (damage) required |= HookFlags.Damage;
+            if (preventLootingCount > 0) required |= HookFlags.Hopper;
             standardHooks = required & ~pluginHooks;
 
             UpdateHook(SubscriptionFlags.OnEntityTakeDamage, nameof(OnEntityTakeDamage), HasAnyFlag(standardHooks, HookFlags.Damage), force);
@@ -15132,8 +15149,8 @@ namespace Oxide.Plugins
             UpdateHook(SubscriptionFlags.OnSamSiteTargetScan, nameof(OnSamSiteTargetScan), active, force);
             UpdateHook(SubscriptionFlags.OnTurretTarget, nameof(OnTurretTarget), HasAnyFlag(standardHooks, HookFlags.TurretTarget), force);
             UpdateHook(SubscriptionFlags.OnTrapTrigger, nameof(OnTrapTrigger), HasAnyFlag(standardHooks, HookFlags.TrapTrigger), force);
-            UpdateHook(SubscriptionFlags.OnEntityEnter, nameof(OnEntityEnter), active, force);
-            UpdateHook(SubscriptionFlags.CanEntityBeTargeted, nameof(CanEntityBeTargeted), active, force);
+            UpdateHook(SubscriptionFlags.OnEntityEnter, nameof(OnEntityEnter), active || HasAnyFlag(standardHooks, HookFlags.Hopper), force);
+            UpdateHook(SubscriptionFlags.CanEntityBeTargeted, nameof(CanEntityBeTargeted), active || preventLootingCount > 0, force);
             UpdateHook(SubscriptionFlags.CanEntityTrapTrigger, nameof(CanEntityTrapTrigger), active, force);
             UpdateHook(SubscriptionFlags.OnMlrsFire, nameof(OnMlrsFire), HasAnyFlag(standardHooks, HookFlags.MlrsFire), force);
             UpdateHook(SubscriptionFlags.CanMlrsTargetLocation, nameof(CanMlrsTargetLocation), active, force);
@@ -15346,7 +15363,7 @@ namespace Oxide.Plugins
 
         private IEnumerator RebuildNavigationCo()
         {
-            if (data.WipeId != SaveRestore.WipeId || ConVar.AI.useUnityNavmesh || Rust.Ai.AiManager.nav_disable)
+            if (data.WipeId != SaveRestore.WipeId || Rust.Ai.AiManager.nav_disable)
             {
                 data.RustNavigationBuilds.Clear();
                 data.WipeId = SaveRestore.WipeId;
@@ -16053,7 +16070,8 @@ namespace Oxide.Plugins
 
         private object OnExplosiveFuseSet(TimedExplosive explosive, float fuseLength)
         {
-            if (!explosive.creatorEntity.Is(out HumanoidNPC npc) || !HumanoidBrains.TryGetValue(npc.userID, out var brain) || !brain.Settings.PlayCatch || !brain.ValidTarget)
+            var npc = explosive.creatorPlayer as HumanoidNPC ?? explosive.creatorEntity as HumanoidNPC;
+            if (npc == null || !HumanoidBrains.TryGetValue(npc.userID, out var brain) || !brain.Settings.PlayCatch || !brain.ValidTarget)
             {
                 return null;
             }
@@ -16123,14 +16141,17 @@ namespace Oxide.Plugins
                 raid.GetRaider(attacker).HasDestroyed = true;
             }
 
-            if (raid.CanSetPVPDelay(attacker))
+            if (!entity.Is(out BuildingBlock block) || block.grade != BuildingGrade.Enum.Twigs)
             {
-                raid.TrySetPVPDelay(attacker, false, false, "AttackableFromOutside");
+                if (raid.CanSetPVPDelay(attacker))
+                {
+                    raid.TrySetPVPDelay(attacker, false, false, "AttackableFromOutside");
+                }
+
+                raid.CheckDespawn();
             }
 
-            raid.CheckDespawn();
-
-            if (raid.IsDamaged)
+            if (raid.IsDamaged || !raid.Owns(entity))
             {
                 return;
             }
@@ -16183,16 +16204,24 @@ namespace Oxide.Plugins
                 return;
             }
 
-            if (!raid.IsEngaged && raid.EngageOnBaseDamage)
+            if (!IsContainerKilled(container))
             {
-                raid.IsEngaged = true;
+                DropOrRemoveItems(container, raid, false, false);
             }
 
-            DropOrRemoveItems(container, raid, false, false);
+            if (!raid.Owns(container))
+            {
+                return;
+            }
 
             if (raid._containers.Remove(container))
             {
                 Interface.CallHook("OnRaidableLootDestroyed", raid.Location, raid.ProtectionRadius, raid.GetLootAmountCounted(), container, raid.Options.Level);
+            }
+
+            if (!raid.IsEngaged && raid.EngageOnBaseDamage)
+            {
+                raid.IsEngaged = true;
             }
 
             if (!raid.IsAnyLooted && info != null)
@@ -16729,7 +16758,7 @@ namespace Oxide.Plugins
 
         private void OnLootEntityEnd(BasePlayer player, StorageContainer container)
         {
-            if (player == null || IsVanished(player) || container == null || container is Recycler || container.inventory == null || container.OwnerID.IsSteamId() || !Get(container, out var raid))
+            if (player == null || IsVanished(player) || container is Recycler || IsContainerKilled(container) || container.OwnerID.IsSteamId() || !Get(container, out var raid))
             {
                 return;
             }
@@ -16871,7 +16900,7 @@ namespace Oxide.Plugins
 
         private object OnEntityEnter(TriggerBase trigger, BasePlayer player)
         {
-            if (trigger == null || player.IsKilled()) return null;
+            if (Raids.Count == 0 || trigger == null || player.IsKilled()) return null;
             if (player is HumanoidNPC npc)
             {
                 if (Has(trigger))
@@ -16908,6 +16937,13 @@ namespace Oxide.Plugins
                 return null;
             }
 
+            if (target is DroppedItemContainer && target.skinID == RB_SKIN_ID && target.OwnerID.IsSteamId())
+            {
+                if (hopper.OwnerID == target.OwnerID) return true;
+                if (!hopper.OwnerID.IsSteamId()) return false;
+                return RelationshipManager.FindByID(hopper.OwnerID) is BasePlayer owner ? IsAlly(owner, target.OwnerID, true, true, true, "IsClanMember") : IsAlly(hopper.OwnerID, target.OwnerID, true, true, true, "IsClanMember");
+            }
+
             if (!Get(target.transform.position, out var raid) && !Get(hopper.transform.position, out raid))
             {
                 return null;
@@ -16929,6 +16965,12 @@ namespace Oxide.Plugins
                 return raid.AllowPVP || di.DroppedBy == 0 || di.DroppedBy == hopper.OwnerID || raid.raiders.TryGetValue(di.DroppedBy, out var raider) && raid.IsAlly(raider, hopper.OwnerID);
             }
 
+            if (target is DroppedItemContainer bag)
+            {
+                ulong userid = bag.playerSteamID.IsSteamId() ? bag.playerSteamID : bag.OwnerID;
+                return raid.AllowPVP || userid == 0uL || userid == hopper.OwnerID || raid.raiders.TryGetValue(userid, out var raider) && raid.IsAlly(raider, hopper.OwnerID);
+            }
+
             PlayerCorpse corpse = target as PlayerCorpse;
             if (corpse != null)
             {
@@ -16940,6 +16982,7 @@ namespace Oxide.Plugins
 
         private object CanEntityBeTargeted(BasePlayer player, BaseEntity entity)
         {
+            if (Raids.Count == 0) return null;
             if (entity != null) TryUpdateHooks(GetFlag(entity));
             if (player.IsKilled()) return null;
             return CanEntityBeTargetedInternal(player, entity);
@@ -17012,7 +17055,7 @@ namespace Oxide.Plugins
 
         private object CanEntityBeTargeted(BaseEntity entity, SamSite ss)
         {
-            if (entity.IsKilled() || ss.IsKilled())
+            if (Raids.Count == 0 || entity.IsKilled() || ss.IsKilled())
             {
                 return null;
             }
@@ -18101,8 +18144,13 @@ namespace Oxide.Plugins
 
             if (rb.type == RaidableType.Purchased)
             {
-                raid.ownerId = rb.payments.userid;
-                raid.ownerName = rb.payments.username;
+                raid.buyerId = rb.payments.userid;
+                raid.buyerName = rb.payments.username;
+                if (config.Settings.Buyable.LockRaid)
+                {
+                    raid.ownerId = raid.buyerId;
+                    raid.ownerName = raid.buyerName;
+                }
             }
 
             foreach (var multiplier in raid.Options.PlayerDamageMultiplier)
@@ -20563,7 +20611,7 @@ namespace Oxide.Plugins
 
         private bool CanBypassLock(RaidableBase raid, BasePlayer player)
         {
-            return raid.ownerId == 0uL || raid.BypassUseOwners() || raid.ownerId.IsSteamId() || raid.IsAlly(player);
+            return raid.ownerId == 0uL || raid.BypassUseOwners() || raid.IsAlly(player);
         }
 
         public void HandleHintsCommand(BasePlayer player, string[] args)
@@ -21584,7 +21632,7 @@ namespace Oxide.Plugins
                     {
                         if (isAllowed && Raids.Count > 0)
                         {
-                            DespawnAll(args[0].ToLower() == "despawn_inactive");
+                            DespawnAll(args[0].Equals("despawn_inactive", StringComparison.CurrentCultureIgnoreCase));
                             Puts(mx("DespawnedAll", null, user.Name));
                         }
 
@@ -21719,7 +21767,7 @@ namespace Oxide.Plugins
                                 {
                                     QueueNotification(user, "TargetTooFar");
                                 }
-                                else if (raid.TrySetPayLock(new(target) { Economics = new(this, target) }, !args.Contains("lockout")))
+                                else if (raid.TrySetPayLock(new(target) { Economics = new(this, target) }, !args.Contains("lockout"), true))
                                 {
                                     QueueNotification(user, "RaidLockedTo", target.displayName);
                                 }
@@ -21745,7 +21793,9 @@ namespace Oxide.Plugins
                             }
                             else if (isAllowed || raid.ownerId == player.userID)
                             {
-                                raid.ResetEventLock();
+                                if (!raid.ResetEventLock(false)) return true;
+                                raid.buyerId = 0uL;
+                                raid.buyerName = string.Empty;
                                 raid.raiders.Clear();
                                 QueueNotification(user, "RaidOwnerCleared");
                             }
@@ -22217,6 +22267,7 @@ namespace Oxide.Plugins
                 {
                     position.y = Mathf.Max(position.y, TerrainMeta.HeightMap.GetHeight(position)) + 0.02f;
                 }
+                RaidableBase.ClearRackSlots(container);
                 return container.Drop(prefab, position, ent.transform.rotation, 0f);
             }
             catch
@@ -22551,7 +22602,7 @@ namespace Oxide.Plugins
             return IsAlly(a.userID, b, clans, friends, teams, clanhook);
         }
 
-        public static bool CanSamplePosition() => ConVar.AI.useUnityNavmesh || RustNavigation.Instance != null && RustNavigation.Instance.IsDefaultNavmeshBuilt();
+        public static bool CanSamplePosition() => RustNavigation.Instance != null && RustNavigation.Instance.IsDefaultNavmeshBuilt();
 
         private static bool IsTileFarFromShore(Vector3 pos)
         {
@@ -28408,7 +28459,7 @@ namespace Oxide.Plugins
             public bool RandomEvery;
 
             [JsonProperty(PropertyName = en ? "Random Building Skin List" : "Список случайных скинов для здания", ObjectCreationHandling = ObjectCreationHandling.Replace)]
-            public List<ulong> Skins = new() { 0, 2, 10220, 10221, 10223, 10225, 10232, 10326, 10430 };
+            public List<ulong> Skins = new() { 0, 2, 10220, 10221, 10223, 10225, 10232, 10326, 10430, 10566 };
 
             [JsonProperty(PropertyName = en ? "Do not upgrade twig" : "Не обновляйте Twig")]
             public bool SkipTwig = true;
@@ -29652,23 +29703,24 @@ namespace Oxide.Plugins
                 return false;
             }
 
-            public bool Has(StoredData data, ulong userid, string mode) => Process(data, null, userid, mode, false);
+            public bool Has(StoredData data, ulong userid, string mode) => Process(data, userid, mode, false);
 
             public void Set(RaidableBases m, List<ulong> participants, HashSet<ulong> alliance, ulong userid, string mode, bool set)
             {
                 HashSet<ulong> members = new() { userid };
                 if (ApplyAlly || ApplyParticipantsOnly)
                 {
-                    members.UnionWith(alliance);
+                    if (alliance != null) members.UnionWith(alliance);
                     members.UnionWith(m.GetMembers(userid));
                 }
 
+                using var modes = DisposableList<string>();
+                if (ApplyAll) modes.AddRange(m.GetRaidableModes());
+                else modes.Add(mode);
+
                 foreach (var member in members)
                 {
-                    using var modes = DisposableList<string>();
-                    modes.AddRange(ApplyAll ? m.GetRaidableModes() : new[] { mode });
-
-                    bool apply = set && (!ApplyParticipantsOnly || participants == null || participants.Contains(member));
+                    bool apply = set && (member == userid || !ApplyParticipantsOnly || participants == null || participants.Contains(member));
 
                     foreach (string other in modes)
                     {
@@ -29687,9 +29739,9 @@ namespace Oxide.Plugins
                             continue;
                         }
 
-                        if (Process(m.data, participants, member, other, apply))
+                        if (Process(m.data, member, other, apply))
                         {
-                            alliance.Add(member);
+                            alliance?.Add(member);
                         }
                     }
                 }
@@ -29697,37 +29749,17 @@ namespace Oxide.Plugins
                 m.UpdateUI();
             }
 
-            private Dictionary<string, bool> _cache = new();
-
-            private bool Cache(string key, bool value)
+            private bool Process(StoredData data, ulong userid, string mode, bool set)
             {
-                _cache[key] = value;
-                if (_cache.Count == 1) InvokeHandler.Instance.Invoke(_cache.Clear, 2f);
-                return value;
-            }
-
-            private bool Process(StoredData data, List<ulong> participants, ulong userid, string mode, bool set)
-            {
-                string key = $"{userid}_{mode}";
-                if (_cache.TryGetValue(key, out bool value))
-                {
-                    return value;
-                }
-
-                if (ApplyParticipantsOnly && participants != null && !participants.Contains(userid))
-                {
-                    return Cache(key, true);
-                }
-
                 if (userid.HasPermission("raidablebases.buyable.bypass.cooldown"))
                 {
-                    return Cache(key, false);
+                    return false;
                 }
 
                 var diff = Get(mode);
                 if (diff == null || diff.Cooldown <= 0)
                 {
-                    return Cache(key, false);
+                    return false;
                 }
 
                 using var cooldowns = DisposableList<double>();
@@ -29738,7 +29770,7 @@ namespace Oxide.Plugins
                 {
                     if (player.IsFlying || IsVanished(player))
                     {
-                        return Cache(key, false);
+                        return false;
                     }
 
                     if (player.IsAdmin || player.IsDeveloper)
@@ -29767,7 +29799,7 @@ namespace Oxide.Plugins
                     }
                     if (val <= 0)
                     {
-                        return Cache(key, false);
+                        return false;
                     }
                 }
 
@@ -29781,7 +29813,7 @@ namespace Oxide.Plugins
                     info.Modes[mode] = DateTime.Now.AddSeconds(cooldown);
                 }
 
-                return Cache(key, true);
+                return true;
             }
         }
 
@@ -29842,7 +29874,7 @@ namespace Oxide.Plugins
             public bool AllowAlly = true;
 
             [JsonProperty(PropertyName = en ? "Lock Raid To Buyer And Friends" : "Заблокировать рейд для покупателя и его друзей")]
-            public bool UsePayLock = true;
+            public bool LockRaid = true;
 
             [JsonProperty(PropertyName = en ? "Reset Purchased Owner After X Minutes Inactive" : "Сбросить владельца купленного рейда после X минут бездействия")]
             public float LockTime;
@@ -30373,6 +30405,7 @@ namespace Oxide.Plugins
                 Item item = container.itemList[i];
                 if (RequiresOwnership(item.info, 0uL))
                 {
+                    RaidableBase.ClearRackSlots(container, item.position);
                     item.GetHeldEntity().SafelyKill();
                     item.RemoveFromContainer();
                     item.Remove(0f);
@@ -32243,7 +32276,7 @@ namespace Oxide.Plugins.RaidableBasesExtensions
         public static string ToFriendlyJson(this string s) => string.IsNullOrEmpty(s) ? s : Convert.ToBase64String(Encoding.UTF8.GetBytes(s)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         public static string FromFriendlyJson(this string s) => string.IsNullOrEmpty(s) ? s : Encoding.UTF8.GetString(Convert.FromBase64String((s.Replace('-', '+').Replace('_', '/')).PadRight(s.Length + (4 - s.Length % 4) % 4, '=')));
         public static PooledList<T> ToPooledList<T>(this IEnumerable<T> a) { var b = Pool.Get<PooledList<T>>(); if (a != null) b.AddRange(a); return b; }
-        public static PooledList<Item> GetAllItems(this BasePlayer a) { var b = Pool.Get<PooledList<Item>>(); if (a != null && a.inventory != null) { a.inventory.GetAllItems(b); } return b; }
+        public static PooledList<Item> GetAllItems(this BasePlayer a) { var b = Pool.Get<PooledList<Item>>(); if (a != null && a.inventory != null) { a.inventory.GetAllItems(b, false); } return b; }
         public static bool All<T>(this IEnumerable<T> a, Func<T, bool> b) { foreach (T c in a) { if (!b(c)) { return false; } } return true; }
         public static int Average(this IList<int> a) { if (a.Count == 0) { return 0; } int b = 0; for (int i = 0; i < a.Count; i++) { b += a[i]; } return b != 0 ? b / a.Count : 0; }
         public static T ElementAt<T>(this IEnumerable<T> a, int b) { if (a is IList<T> c) { return c[b]; } using IEnumerator<T> d = a.GetEnumerator(); while (d.MoveNext()) { if (b == 0) { return d.Current; } b--; } return default; }

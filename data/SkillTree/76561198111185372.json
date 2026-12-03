@@ -1,12 +1,41 @@
 {
   "name": "Blesslyn",
-  "xp": 415684.24613909761,
+  "xp": 433820.80863910087,
   "prestige_level": 0,
-  "current_level": 45,
-  "achieved_level": 45,
-  "available_points": 135,
+  "current_level": 46,
+  "achieved_level": 46,
+  "available_points": 26,
   "non_level_related_points_given": 0,
-  "buff_values": {},
+  "buff_values": {
+    "Amature Woodcutter": 5,
+    "Adept Woodcutter": 5,
+    "Expert Woodcutter": 5,
+    "Instant Woodcutting": 5,
+    "Efficient Lumberjack": 1,
+    "Robust Axe": 4,
+    "Deforestation": 1,
+    "Amature Miner": 5,
+    "Stroke of luck": 5,
+    "Adept Miner": 5,
+    "Expert Miner": 5,
+    "Efficient Miner": 1,
+    "Robust pickaxe": 4,
+    "Stone Sense": 1,
+    "Barrel Smasher": 1,
+    "Loot Magnet": 5,
+    "Chimney": 5,
+    "Amature Tinkerer": 5,
+    "Adept Tinkerer": 5,
+    "Thrifty Duplicator": 5,
+    "Expert Tinkerer": 4,
+    "Electronics Luck": 5,
+    "Electronics Salvager": 5,
+    "Component Salvager": 5,
+    "Gilled": 1,
+    "Comforting Aura": 5,
+    "Medic": 5,
+    "Craftman's Aura": 3
+  },
   "xp_drops": true,
   "xp_hud": true,
   "better_chat_enabled": true,
@@ -17,11 +46,18 @@
     "sqrMagnitude": 0.0
   },
   "pouch_items": [],
-  "logged_off": "2026-09-04T05:57:47.262079+00:00",
-  "xp_bonus_pool": 24470.3125,
+  "logged_off": "2026-12-01T23:42:55.321404+00:00",
+  "xp_bonus_pool": 23475.0,
   "extra_pockets_button": true,
   "notifications": true,
-  "ultimate_settings": {},
+  "ultimate_settings": {
+    "Woodcutting_Ultimate": {
+      "enabled": true
+    },
+    "Mining_Ultimate": {
+      "enabled": true
+    }
+  },
   "plant_genes": "ggyyyy",
   "respec_multiplier": 0.0,
   "raiding_ultimate_used_time": "0001-01-01T00:00:00",
@@ -32,11 +68,13 @@
   "last_xp_loss": "2026-09-03T18:12:42.91713+00:00",
   "pending_xp_with_bonus": 0.0,
   "pending_xp_without_bonus": 0.0,
+  "pending_levels": 0,
   "DisabledBuffs": [],
   "presets": null,
   "ignoreWarning": false,
+  "ignoreMaxWarning": false,
   "gained_today": 0.0,
   "notifiedOfCap": false,
   "nextXPCapReset": "0001-01-01T00:00:00",
-  "GetTotalSkillPoints": 135
+  "GetTotalSkillPoints": 137
 }

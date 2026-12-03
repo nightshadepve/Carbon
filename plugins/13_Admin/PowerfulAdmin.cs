@@ -1,4 +1,4 @@
-using Newtonsoft.Json;
+﻿using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Linq;
 using Oxide.Core;
@@ -27,7 +27,7 @@ using ServiceCommand = Oxide.Plugins.ConsoleCommandAttribute;
 
 namespace Oxide.Plugins
 {
-    [Info("PowerfulAdmin", "codeboy", "1.3.1")]
+    [Info("PowerfulAdmin", "codeboy", "1.3.2")]
     [Description("In-game admin panel with player, map and server management tools")]
     internal class PowerfulAdmin : RustPlugin
     {
@@ -3310,16 +3310,11 @@ namespace Oxide.Plugins
                 {
                     var current = queue.Dequeue();
                     var links = current.GetEntityLinks();
-                    if (links == null)
-                        continue;
-                    for (var i = 0; i < links.Count; i++)
+                    foreach (var link in links)
                     {
-                        var connections = links[i].connections;
-                        if (connections == null)
-                            continue;
-                        for (var j = 0; j < connections.Count; j++)
+                        foreach (var connection in link.connections)
                         {
-                            var neighbour = connections[j]?.owner;
+                            var neighbour = connection.owner;
                             if (neighbour == null || neighbour.IsDestroyed)
                                 continue;
                             if (!seen.Add(neighbour))
@@ -20415,7 +20410,7 @@ namespace Oxide.Plugins
                 UI_Text(container, st,
                     pendingSwitch ? GetLocalizedMessage(TranslateKey.StorageMigrateQ, player) : GetLocalizedMessage(TranslateKey.StorageNote, player),
                     9, Fonts.Body, TextAnchor.MiddleLeft, Palette.CText3, "0 1", "1 1", "316 -72", "-190 -46",
-                    st + ".mig" + ".1793904376");
+                    st + ".mig" + ".1796319600");
                 if (pendingSwitch && PeekAdmin(player.userID)?.StorageConfirm == true)
                 {
                     UI_Btn(container, st, GetLocalizedMessage(TranslateKey.ConfirmNo, player), "pa.storagemig 0",

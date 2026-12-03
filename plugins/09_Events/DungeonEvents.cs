@@ -18,8 +18,8 @@ using Random = UnityEngine.Random;
 
 namespace Oxide.Plugins
 {
-    [Info("Dungeon Events", "Martian", "3.13.2")]
-    [Description("Create dungeons populated with NPCs, turrets and loot containers.")]
+    [Info("Dungeon Events", "Martian", "3.14.0")]
+    [Description("Create dungeons populated with NPCs, turrets, traps and loot containers.")]
     public class DungeonEvents : RustPlugin
     {
         #region Fields
@@ -51,6 +51,7 @@ namespace Oxide.Plugins
         private readonly List<BasePlayer> _wasInDungeonPlayers = new List<BasePlayer>();
         private readonly Dictionary<ulong, PlayerLootRecovery> _pendingPlayerLootRecoveries = new Dictionary<ulong, PlayerLootRecovery>();
         private readonly Dictionary<ulong, float> _lastEntranceAttackWarning = new Dictionary<ulong, float>();
+        private (ActiveDungeon Dungeon, Vector3 Position, int Frame) _flameTurretDeath;
         private const float EntranceAttackWarningCooldown = 5f;
         private const float PlayerLootRecoveryLifetimeSeconds = 120f;
         private readonly Dictionary<ulong, Dictionary<string, DateTime>> _buyCooldowns = new Dictionary<ulong, Dictionary<string, DateTime>>();
@@ -92,11 +93,16 @@ namespace Oxide.Plugins
         private const string DungeonTorchPrefab = "assets/bundled/prefabs/static/torchholder_on.static.prefab";
         private const float DungeonRockOverlap = 0.27f;
         private static readonly Bounds DungeonRockBounds = new Bounds(new Vector3(0.004f, 0f, 0.007f), new Vector3(2.323f, 1.929f, 3.192f));
+        private static readonly float[] WallProbeHeights = { 0.9f, 1.5f };
         private static readonly Vector2Int[] RockDirections = { Vector2Int.right, Vector2Int.up, Vector2Int.left, Vector2Int.down };
+        private const int DefenseSurfaceMask = Layers.Mask.World | Layers.Mask.Construction;
         private const string WallPrefab = "assets/prefabs/building core/wall/wall.prefab";
         private const string FoundationPrefab = "assets/prefabs/building core/foundation/foundation.prefab";
         private const string CeilingPrefab = "assets/prefabs/building core/floor/floor.prefab";
         private const string TurretPrefab = "assets/prefabs/npc/autoturret/autoturret_deployed.prefab";
+        private const string FlameTurretPrefab = "assets/prefabs/npc/flame turret/flameturret.deployed.prefab";
+        private const string ShotgunTrapPrefab = "assets/prefabs/deployable/single shot trap/guntrap.deployed.prefab";
+        private const string FlameTurretFireballPrefab = "assets/prefabs/npc/flame turret/flameturret_fireball.prefab";
         private const string LightPrefab = "assets/prefabs/misc/permstore/industriallight/industrial.wall.lamp.red.deployed.prefab";
         private const string GreenLightPrefab = "assets/prefabs/misc/permstore/industriallight/industrial.wall.lamp.green.deployed.prefab";
         private const string PortalPrefab = "assets/prefabs/missions/portal/halloweenportalexit.prefab";
@@ -392,9 +398,27 @@ namespace Oxide.Plugins
             return true;
         }
 
-        private object OnEntityEnter(TargetTrigger trigger, ScientistNPC scientistNPC)
+        private object CanBeTargeted(BasePlayer player, StorageContainer trap)
         {
-            if (trigger == null || scientistNPC == null || scientistNPC.net == null || scientistNPC.userID.IsSteamId())
+            if (!IsDungeonTrap(trap))
+                return null;
+            var dungeon = GetActiveDungeonByEntity(trap);
+            return dungeon != null && !CanDungeonTrapHitPlayer(dungeon, player) ? (object)false : null;
+        }
+
+        private object OnEntityEnter(TargetTrigger trigger, BasePlayer player)
+        {
+            if (trigger == null || player == null || player.net == null)
+                return null;
+            bool isPlayer = IsPlayer(player);
+            if (IsDungeonTrapTrigger(trigger))
+            {
+                if (!isPlayer)
+                    return true;
+                trigger.entityContents.Add(player);
+                return null;
+            }
+            if (isPlayer || player is not ScientistNPC)
                 return null;
             AutoTurret autoTurret = trigger.GetComponentInParent<AutoTurret>();
             if (autoTurret == null || autoTurret.net == null)
@@ -402,6 +426,34 @@ namespace Oxide.Plugins
             if (IsDungeonEntity(autoTurret))
                 return true;
             return null;
+        }
+
+        private void OnEntityLeave(TargetTrigger trigger, BasePlayer player)
+        {
+            if (IsPlayer(player) && trigger?.entityContents?.Contains(player) == true && IsDungeonTrapTrigger(trigger))
+                trigger.entityContents.Remove(player);
+        }
+
+        private bool IsDungeonTrapTrigger(TargetTrigger trigger)
+        {
+            var trap = trigger.GetComponentInParent<StorageContainer>();
+            return IsDungeonTrap(trap) && trap.OwnerID == OwnerID && IsDungeonEntity(trap);
+        }
+
+        private static bool IsDungeonTrap(BaseEntity entity) => entity is GunTrap or FlameTurret;
+
+        private static bool IsDungeonDefense(BaseEntity entity) => entity is AutoTurret || IsDungeonTrap(entity);
+
+        private bool CanDungeonTrapHitPlayer(ActiveDungeon dungeon, BasePlayer player)
+        {
+            return IsPlayer(player) && dungeon.PlayersInside.Contains(player.userID) && !IsInDungeonEntranceSafeZone(dungeon, player.transform.position);
+        }
+
+        private ActiveDungeon GetDungeonTrapDamageSource(BaseEntity entity)
+        {
+            if (entity == null)
+                return null;
+            return IsDungeonTrap(entity) || (entity is FireBall && entity.PrefabName == FlameTurretFireballPrefab) ? GetActiveDungeonByEntity(entity) : null;
         }
 
         private object OnPortalUse(BasePlayer player, BasePortal portal)
@@ -525,14 +577,18 @@ namespace Oxide.Plugins
             if (entity == null)
                 return;
             ActiveDungeon dungeon = GetActiveDungeonByEntity(entity);
-            if (dungeon == null || !dungeon.Spawned)
+            if (dungeon == null)
+                return;
+            if (entity is FlameTurret)
+                _flameTurretDeath = (dungeon, entity.transform.position, Time.frameCount);
+            if (!dungeon.Spawned)
                 return;
             bool isAnimal = IsAnimalEntity(entity);
             bool isNpc = entity is ScientistNPC;
             bool isBoss = isNpc && entity.GetComponent<BossMonoBehaviour>() != null;
             bool isNpcReward = isNpc || isAnimal;
-            bool isTurret = entity is AutoTurret;
-            bool isBox = entity is StorageContainer;
+            bool isTurret = IsDungeonDefense(entity);
+            bool isBox = !isTurret && entity is StorageContainer;
             if (!isNpcReward && !isTurret && !isBox)
                 return;
             if (isNpcReward)
@@ -598,7 +654,7 @@ namespace Oxide.Plugins
         {
             if (scientistNPC == null || info == null || info.Initiator == null)
                 return null;
-            if (info.Initiator is AutoTurret turret && IsDungeonEntity(turret))
+            if ((info.Initiator is AutoTurret turret && IsDungeonEntity(turret)) || GetDungeonTrapDamageSource(info.Initiator) != null)
             {
                 info.damageTypes?.ScaleAll(0f);
                 return null;
@@ -634,6 +690,19 @@ namespace Oxide.Plugins
                 info.damageTypes?.ScaleAll(multiplier);
             }
             return null;
+        }
+
+        private object OnEntityTakeDamage(BasePlayer player, HitInfo info)
+        {
+            var dungeon = GetDungeonTrapDamageSource(info?.Initiator);
+            return dungeon != null && !CanDungeonTrapHitPlayer(dungeon, player) ? (object)true : null;
+        }
+
+        private object OnEntityTakeDamage(StorageContainer container, HitInfo info)
+        {
+            if (!IsDungeonTrap(container) || info == null || !IsDungeonEntity(container))
+                return null;
+            return !IsPlayer(info.InitiatorPlayer) || BlockAndNotifyEntranceAttack(info.InitiatorPlayer, container) ? (object)true : null;
         }
 
         private bool HasClearCoreLineToDungeonNpc(BasePlayer attacker, ScientistNPC npc)
@@ -787,6 +856,9 @@ namespace Oxide.Plugins
                 return !IsPlayerInEntranceForEntity(victim, info.Initiator);
             if (info.Initiator is AutoTurret && IsDungeonEntity(info.Initiator))
                 return !IsPlayerInEntranceForEntity(victim, info.Initiator);
+            var trapDungeon = GetDungeonTrapDamageSource(info.Initiator);
+            if (trapDungeon != null)
+                return CanDungeonTrapHitPlayer(trapDungeon, victim);
             if (IsAnimalEntity(info.Initiator) && IsDungeonEntity(info.Initiator))
             {
                 if (IsPlayerInEntranceForEntity(victim, info.Initiator))
@@ -908,6 +980,8 @@ namespace Oxide.Plugins
                 mutated |= MigrateDungeonHeightPropertyName(raw);
                 mutated |= MigrateOldWolfPrefabToWolf2(raw);
                 mutated |= MigrateEnemyRewardProperties(raw);
+                mutated |= MigrateTrapHealthSettings(raw);
+                mutated |= MigrateTrapSpawnLimits(raw);
                 _config = raw.ToObject<Configuration>() ?? new Configuration();
                 var changed = NormalizeAnimalConfigurations(raw);
                 if (_config.Version == null || _config.Version != Version)
@@ -1468,7 +1542,9 @@ namespace Oxide.Plugins
                             NpcsCounts = 7,
                             BossesCounts = 1,
                             AnimalsCounts = 4,
-                            TurretsCounts = 5,
+                            TurretsCounts = 3,
+                            FlameTurretCount = 1,
+                            ShotgunTrapCount = 1,
                             LootBoxesCounts = 5,
                         },
                         AutoTurretConfig = new TurretConfig { Health = 300, WeaponShortName = "pistol.revolver" },
@@ -1551,7 +1627,9 @@ namespace Oxide.Plugins
                             NpcsCounts = 14,
                             BossesCounts = 2,
                             AnimalsCounts = 6,
-                            TurretsCounts = 10,
+                            TurretsCounts = 6,
+                            FlameTurretCount = 2,
+                            ShotgunTrapCount = 2,
                             LootBoxesCounts = 10,
                         },
                         AutoTurretConfig = new TurretConfig { Health = 400, WeaponShortName = "pistol.revolver" },
@@ -1636,7 +1714,9 @@ namespace Oxide.Plugins
                             NpcsCounts = 21,
                             BossesCounts = 5,
                             AnimalsCounts = 8,
-                            TurretsCounts = 15,
+                            TurretsCounts = 9,
+                            FlameTurretCount = 3,
+                            ShotgunTrapCount = 3,
                             LootBoxesCounts = 15,
                         },
                         AutoTurretConfig = new TurretConfig { Health = 600, WeaponShortName = "rifle.ak" },
@@ -1727,7 +1807,9 @@ namespace Oxide.Plugins
                             NpcsCounts = 26,
                             BossesCounts = 5,
                             AnimalsCounts = 8,
-                            TurretsCounts = 20,
+                            TurretsCounts = 12,
+                            FlameTurretCount = 4,
+                            ShotgunTrapCount = 4,
                             LootBoxesCounts = 25,
                         },
                         AutoTurretConfig = new TurretConfig { Health = 800, WeaponShortName = "rifle.ak" },
@@ -1819,7 +1901,9 @@ namespace Oxide.Plugins
                             NpcsCounts = 31,
                             BossesCounts = 10,
                             AnimalsCounts = 8,
-                            TurretsCounts = 25,
+                            TurretsCounts = 15,
+                            FlameTurretCount = 5,
+                            ShotgunTrapCount = 5,
                             LootBoxesCounts = 30,
                         },
                         AutoTurretConfig = new TurretConfig { Health = 1000, WeaponShortName = "rifle.ak" },
@@ -1911,7 +1995,9 @@ namespace Oxide.Plugins
                             NpcsCounts = 5,
                             BossesCounts = 30,
                             AnimalsCounts = 12,
-                            TurretsCounts = 20,
+                            TurretsCounts = 12,
+                            FlameTurretCount = 4,
+                            ShotgunTrapCount = 4,
                             LootBoxesCounts = 25,
                         },
                         AutoTurretConfig = new TurretConfig { Health = 1500, WeaponShortName = "rifle.ak" },
@@ -2216,6 +2302,12 @@ namespace Oxide.Plugins
             [JsonProperty("Auto Turret Config")]
             public TurretConfig AutoTurretConfig { get; set; } = new TurretConfig();
 
+            [JsonProperty("Flame Turret Health")]
+            public float FlameTurretHealth { get; set; } = 300f;
+
+            [JsonProperty("Shotgun Trap Health")]
+            public float ShotgunTrapHealth { get; set; } = 300f;
+
             [JsonProperty("Reward Config")]
             public RewardConfig RewardConfig { get; set; } = new RewardConfig();
 
@@ -2239,6 +2331,12 @@ namespace Oxide.Plugins
 
             [JsonProperty("Turret Count")]
             public int TurretsCounts { get; set; }
+
+            [JsonProperty("Flame Turret Count")]
+            public int FlameTurretCount { get; set; }
+
+            [JsonProperty("Shotgun Trap Count")]
+            public int ShotgunTrapCount { get; set; }
 
             [JsonProperty("Loot Box Count")]
             public int LootBoxesCounts { get; set; }
@@ -2696,6 +2794,8 @@ namespace Oxide.Plugins
         private class DungeonEntitySpawns
         {
             public readonly List<Vector3> Turrets = new List<Vector3>();
+            public readonly List<(Vector3 Position, bool IsFlame, Vector3 Approach)> Traps = new List<(Vector3 Position, bool IsFlame, Vector3 Approach)>();
+            public readonly Dictionary<Vector3, Vector3> TurretApproaches = new Dictionary<Vector3, Vector3>();
             public readonly List<Vector3> Boxes = new List<Vector3>();
             public readonly List<Vector3> Npcs = new List<Vector3>();
             public readonly List<Vector3> Bosses = new List<Vector3>();
@@ -3338,7 +3438,8 @@ namespace Oxide.Plugins
                     spawns.Bosses[i] += Vector3.up * 0.1f;
             }
             float entitySpawnStarted = Time.realtimeSinceStartup;
-            yield return PlaceEntities(spawns.Turrets, spawns.Boxes, spawns.Npcs, spawns.Bosses, spawns.Animals, activeDungeon);
+            yield return AssignDefenseApproaches(activeDungeon, spawns, bossPoints);
+            yield return PlaceEntities(spawns, activeDungeon);
             LogDebug($"Dungeon entities spawned in {Time.realtimeSinceStartup - entitySpawnStarted:0.00}s.", 1);
             CreateDungeonMarkers(activeDungeon);
             activeDungeon.BasePortal = CreateDungeonPortal(portalPosition, activeDungeon);
@@ -4956,7 +5057,13 @@ namespace Oxide.Plugins
                 if (_instance != null)
                 {
                     var dungeon = _instance.GetActiveDungeonByEntity(_npc);
-                    if (dungeon != null && (_instance.IsInDungeonEntranceCorridor(dungeon, _npc.transform.position) || !_instance.TryGetDungeonFloorPoint(dungeon, _npc.transform.position, out _)))
+                    Vector3 position = _npc.transform.position;
+                    if (
+                        dungeon != null
+                        && (
+                            _instance.IsInDungeonEntranceCorridor(dungeon, position) || !_instance.TryGetDungeonFloorPoint(dungeon, position, out _) || _instance.IsInsideDungeonWall(dungeon, position)
+                        )
+                    )
                     {
                         if (_instance.TryReturnDungeonEnemyHome(_npc, dungeon, _initialPosition, _npc.transform.rotation))
                             _initialPosition = _npc.transform.position;
@@ -5024,19 +5131,16 @@ namespace Oxide.Plugins
 
             private bool HasLineOfSight(BasePlayer player)
             {
-                if (player == null || _npc == null)
-                    return false;
-                Vector3 eyeNpc = _npc.transform.position + Vector3.up * HeadHeight;
-                Vector3 eyePlayer = player.eyes?.position ?? player.transform.position + Vector3.up * 1.0f;
-                return !Physics.Linecast(eyeNpc, eyePlayer, _blockMask, QueryTriggerInteraction.Ignore);
+                return _npc != null && HasLineOfSightFrom(_npc.transform.position, player);
             }
 
             private bool HasLineOfSightFrom(Vector3 from, BasePlayer player)
             {
                 if (player == null)
                     return false;
+                Vector3 eyeNpc = from + Vector3.up * HeadHeight;
                 Vector3 eyePlayer = player.eyes?.position ?? player.transform.position + Vector3.up * 1.0f;
-                return !Physics.Linecast(from + Vector3.up * HeadHeight, eyePlayer, _blockMask, QueryTriggerInteraction.Ignore);
+                return !Physics.Linecast(eyeNpc, eyePlayer, _blockMask, QueryTriggerInteraction.Ignore) && !Physics.Linecast(eyePlayer, eyeNpc, _blockMask, QueryTriggerInteraction.Ignore);
             }
 
             private void SelectRepositionMoveTarget(BasePlayer player, bool immediate)
@@ -5133,7 +5237,10 @@ namespace Oxide.Plugins
             private bool IsWithinHomeLimit(Vector3 position)
             {
                 var dungeon = _instance?.GetActiveDungeonByEntity(_npc);
-                if (dungeon != null && (_instance.IsEnemyEntrancePositionBlocked(dungeon, position) || !_instance.TryGetDungeonFloorPoint(dungeon, position, out _)))
+                if (
+                    dungeon != null
+                    && (_instance.IsEnemyEntrancePositionBlocked(dungeon, position) || !_instance.TryGetDungeonFloorPoint(dungeon, position, out _) || _instance.IsInsideDungeonWall(dungeon, position))
+                )
                     return false;
                 if (_maxDistanceFromHome <= 0f)
                     return true;
@@ -6732,6 +6839,48 @@ namespace Oxide.Plugins
             return changed;
         }
 
+        private static bool MigrateTrapHealthSettings(JObject root)
+        {
+            if (root["Tiers"] is not JArray tiers)
+                return false;
+            bool changed = false;
+            foreach (var tier in tiers.OfType<JObject>())
+            {
+                changed |= MigrateTrapHealth(tier, "Flame Turret Config", "Flame Turret Health");
+                changed |= MigrateTrapHealth(tier, "Shotgun Trap Config", "Shotgun Trap Health");
+            }
+            return changed;
+        }
+
+        private static bool MigrateTrapHealth(JObject tier, string oldKey, string newKey)
+        {
+            var health = (tier[oldKey] as JObject)?["Health"];
+            if (tier[newKey] == null && health != null && health.Type != JTokenType.Null)
+                tier[newKey] = health.DeepClone();
+            return tier.Remove(oldKey);
+        }
+
+        private static bool MigrateTrapSpawnLimits(JObject root)
+        {
+            if (root["Tiers"] is not JArray tiers)
+                return false;
+            bool changed = false;
+            foreach (var tier in tiers.OfType<JObject>())
+            {
+                if (tier["Entity Spawn Limits"] is not JObject limits || limits["Flame Turret Count"] != null || limits["Shotgun Trap Count"] != null)
+                    continue;
+                if (!int.TryParse(limits["Turret Count"]?.ToString(), out int turretCount))
+                    continue;
+                turretCount = Math.Max(0, turretCount);
+                int trapCount = (int)((turretCount + 2L) / 5);
+                limits["Turret Count"] = turretCount - 2 * trapCount;
+                limits["Flame Turret Count"] = trapCount;
+                limits["Shotgun Trap Count"] = trapCount;
+                changed = true;
+            }
+            return changed;
+        }
+
         private bool MigrateOldWolfPrefabToWolf2(JObject root)
         {
             const string oldPrefab = "assets/rust.ai/agents/wolf/wolf.prefab";
@@ -7187,10 +7336,10 @@ namespace Oxide.Plugins
                 {
                     if (entity == null || !entity.IsValid() || entity.IsDestroyed)
                         continue;
-                    if (entity is StorageContainer)
-                        dungeon.UiBoxCount++;
-                    if (entity is AutoTurret)
+                    if (IsDungeonDefense(entity))
                         dungeon.UiTurretCount++;
+                    else if (entity is StorageContainer)
+                        dungeon.UiBoxCount++;
                 }
                 dungeon.UiCountsFrame = Time.frameCount;
             }
@@ -8767,22 +8916,112 @@ namespace Oxide.Plugins
             }
         }
 
-        private IEnumerator PlaceEntities(
-            List<Vector3> turretSpawns,
-            List<Vector3> boxSpawns,
-            List<Vector3> npcSpawns,
-            List<Vector3> bossSpawns,
-            List<Vector3> animalSpawns,
-            ActiveDungeon activeDungeon
-        )
+        private IEnumerator AssignDefenseApproaches(ActiveDungeon dungeon, DungeonEntitySpawns spawns, HashSet<Vector3> bossPoints)
+        {
+            var limits = dungeon.TierConfig.EntitySpawnLimits;
+            int flameCount = Math.Max(0, limits.FlameTurretCount);
+            int shotgunCount = Math.Max(0, limits.ShotgunTrapCount);
+            if (flameCount == 0 && shotgunCount == 0 && spawns.Turrets.Count == 0)
+                yield break;
+            Vector3 reference = dungeon.Foundations[0];
+            var route = GetRouteDistancesFromEntrance(dungeon, reference);
+            var doors = dungeon.Doors.Where(door => door != null && !door.IsDestroyed).Select(door => door.WorldSpaceBounds().ToBounds().center).ToList();
+            Physics.SyncTransforms();
+            foreach (var position in spawns.Turrets)
+                spawns.TurretApproaches[position] = FindDefenseApproach(position, reference, route, doors, out _);
+            if (flameCount == 0 && shotgunCount == 0)
+                yield break;
+            var used = new HashSet<Vector3>(spawns.Turrets);
+            used.UnionWith(spawns.Boxes);
+            used.UnionWith(spawns.Npcs);
+            used.UnionWith(spawns.Animals);
+            var offset = IsClassicDungeon(dungeon) ? Vector3.zero : Vector3.up * 0.1f;
+            var approaches = new Dictionary<Vector3, Vector3>();
+            var preferred = new List<Vector3>();
+            var other = new List<Vector3>();
+            int checkedPoints = 0;
+            foreach (var point in dungeon.SpawnPoints)
+            {
+                if (++checkedPoints % 32 == 0)
+                    yield return null;
+                var position = point + offset;
+                if (bossPoints.Contains(point) || IsEnemyEntrancePositionBlocked(dungeon, position) || IsInDungeonEntranceSafeZone(dungeon, position) || !used.Add(position))
+                    continue;
+                approaches[position] = FindDefenseApproach(position, reference, route, doors, out bool nearChokePoint);
+                (nearChokePoint ? preferred : other).Add(position);
+            }
+            int total = (int)Math.Min(approaches.Count, (long)flameCount + shotgunCount);
+            if (total == 0)
+                yield break;
+            var selected = new List<Vector3>();
+            if (preferred.Count > 0)
+                yield return GreedySelectPositions(preferred, Math.Min(total, preferred.Count), selected);
+            if (selected.Count < total)
+            {
+                var additional = new List<Vector3>();
+                yield return GreedySelectPositions(other, total - selected.Count, additional);
+                selected.AddRange(additional);
+            }
+            for (int i = 0; i < selected.Count; i++)
+            {
+                bool isFlame = flameCount > 0 && (shotgunCount == 0 || i % 2 == 0);
+                if (isFlame)
+                    flameCount--;
+                else
+                    shotgunCount--;
+                Vector3 position = selected[i];
+                spawns.Traps.Add((position, isFlame, approaches[position]));
+            }
+        }
+
+        private static Vector3 FindDefenseApproach(Vector3 position, Vector3 reference, Dictionary<Vector3Int, int> route, List<Vector3> doors, out bool nearChokePoint)
+        {
+            Vector3 origin = position + Vector3.up * 0.75f;
+            Vector3 approach = Vector3.zero;
+            float nearestDoor = 5f;
+            foreach (var door in doors)
+            {
+                Vector3 offset = Vector3.ProjectOnPlane(door - position, Vector3.up);
+                float distance = offset.magnitude;
+                if (distance < 1.75f || distance >= nearestDoor || Physics.Raycast(origin, offset / distance, distance - 0.65f, DefenseSurfaceMask, QueryTriggerInteraction.Ignore))
+                    continue;
+                nearestDoor = distance;
+                approach = offset / distance;
+            }
+            nearChokePoint = approach != Vector3.zero;
+            if (nearChokePoint)
+                return approach;
+            var cell = GetRouteCell(position, reference);
+            if (!route.TryGetValue(cell, out int distanceFromEntrance))
+                return Vector3.zero;
+            int openSides = 0;
+            foreach (var direction in RockDirections)
+            {
+                var neighbor = cell + new Vector3Int(direction.x, 0, direction.y);
+                Vector3 facing = new Vector3(direction.x, 0f, direction.y);
+                if (!route.TryGetValue(neighbor, out int distance) || Physics.Raycast(origin, facing, 2.2f, DefenseSurfaceMask, QueryTriggerInteraction.Ignore))
+                    continue;
+                openSides++;
+                if (distance < distanceFromEntrance)
+                    approach = facing;
+            }
+            nearChokePoint = approach != Vector3.zero && openSides <= 2;
+            return approach;
+        }
+
+        private IEnumerator PlaceEntities(DungeonEntitySpawns spawns, ActiveDungeon activeDungeon)
         {
             LogDebug("Placing Entities.");
             var count = 0;
             int batch = Mathf.Clamp(Performance.EntitySpawnsPerBatch, 1, 100);
-            foreach (var turretPos in turretSpawns)
+            foreach (var turretPos in spawns.Turrets)
             {
-                var rotation = Quaternion.Euler(0, Random.Range(0f, 360f), 0);
-                SpawnTurret(GetDungeonEntitySpawnPosition(turretPos, activeDungeon), rotation, activeDungeon.TierConfig.AutoTurretConfig, activeDungeon);
+                Vector3 position = GetDungeonEntitySpawnPosition(turretPos, activeDungeon);
+                spawns.TurretApproaches.TryGetValue(turretPos, out var approach);
+                var rotation = approach == Vector3.zero ? Quaternion.Euler(0, Random.Range(0f, 360f), 0) : Quaternion.LookRotation(approach);
+                if (approach != Vector3.zero)
+                    MoveDefenseBesideApproach(TurretPrefab, activeDungeon, approach, ref position, ref rotation);
+                SpawnTurret(position, rotation, activeDungeon.TierConfig.AutoTurretConfig, activeDungeon);
                 count++;
                 if (count >= batch)
                 {
@@ -8790,7 +9029,7 @@ namespace Oxide.Plugins
                     yield return _spawnBatchDelay;
                 }
             }
-            foreach (var boxPos in boxSpawns)
+            foreach (var boxPos in spawns.Boxes)
             {
                 SpawnLootBox(GetDungeonEntitySpawnPosition(boxPos, activeDungeon), Quaternion.identity, activeDungeon.TierConfig, activeDungeon);
                 count++;
@@ -8800,7 +9039,19 @@ namespace Oxide.Plugins
                     yield return _spawnBatchDelay;
                 }
             }
-            foreach (var animalPos in animalSpawns)
+            if (spawns.Traps.Count > 0)
+                Physics.SyncTransforms();
+            foreach (var (position, isFlame, approach) in spawns.Traps)
+            {
+                SpawnTrap(GetDungeonEntitySpawnPosition(position, activeDungeon), isFlame, activeDungeon, approach);
+                count++;
+                if (count >= batch)
+                {
+                    count = 0;
+                    yield return _spawnBatchDelay;
+                }
+            }
+            foreach (var animalPos in spawns.Animals)
             {
                 SpawnAnimal(GetDungeonEntitySpawnPosition(animalPos, activeDungeon), activeDungeon);
                 count++;
@@ -8810,7 +9061,7 @@ namespace Oxide.Plugins
                     yield return _spawnBatchDelay;
                 }
             }
-            foreach (var npcPos in npcSpawns)
+            foreach (var npcPos in spawns.Npcs)
             {
                 SpawnNpc(GetDungeonEntitySpawnPosition(npcPos, activeDungeon), activeDungeon);
                 count++;
@@ -8820,7 +9071,7 @@ namespace Oxide.Plugins
                     yield return _spawnBatchDelay;
                 }
             }
-            foreach (var bossPos in bossSpawns)
+            foreach (var bossPos in spawns.Bosses)
             {
                 SpawnNpc(GetDungeonEntitySpawnPosition(bossPos, activeDungeon), activeDungeon, true);
                 count++;
@@ -9204,7 +9455,7 @@ namespace Oxide.Plugins
                 return true;
             foreach (var entity in dungeon.Entities)
             {
-                if (entity is StorageContainer box && box != null && !box.IsDestroyed)
+                if (entity is StorageContainer box && box != null && !box.IsDestroyed && !IsDungeonTrap(box))
                     return false;
             }
             return true;
@@ -9216,7 +9467,7 @@ namespace Oxide.Plugins
                 return true;
             foreach (var entity in dungeon.Entities)
             {
-                if (entity is AutoTurret turret && turret != null && !turret.IsDestroyed)
+                if (entity != null && !entity.IsDestroyed && IsDungeonDefense(entity))
                     return false;
             }
             return true;
@@ -9616,10 +9867,10 @@ namespace Oxide.Plugins
             }
         }
 
-        private BaseEntity FindSupportingFoundation(BaseEntity baseEntity)
+        private BaseEntity FindSupportingFoundation(Vector3 position, int mask = Physics.DefaultRaycastLayers)
         {
-            Vector3 origin = baseEntity.transform.position + Vector3.up * 0.1f;
-            if (Physics.Raycast(origin, Vector3.down, out RaycastHit hitData, 4f))
+            Vector3 origin = position + Vector3.up * 0.1f;
+            if (Physics.Raycast(origin, Vector3.down, out RaycastHit hitData, 4f, mask))
             {
                 return hitData.GetEntity();
             }
@@ -9643,7 +9894,7 @@ namespace Oxide.Plugins
                 setFlags.Set(BaseEntity.Flags.Reserved8, true);
             }
             turretEntity.OwnerID = OwnerID;
-            var parent = FindSupportingFoundation(turretEntity);
+            var parent = FindSupportingFoundation(turretEntity.transform.position);
             turretEntity.SetParent(parent, true, true);
             turretEntity.Spawn();
             turretEntity.inventory.canAcceptItem -= turretEntity.CanAcceptItem;
@@ -9661,6 +9912,8 @@ namespace Oxide.Plugins
                 }
             }
             turretEntity.UpdateAttachedWeapon();
+            turretEntity.aimDir = turretEntity.transform.forward;
+            turretEntity.targetAimDir = turretEntity.aimDir;
             turretEntity.gameObject.AddComponent<TurretMonoBehaviour>();
             activeDungeon.Entities.Add(turretEntity);
             RegisterSpawnedEntityForDungeon(turretEntity, activeDungeon.UniqueId);
@@ -9676,6 +9929,152 @@ namespace Oxide.Plugins
             return item.info.category == ItemCategory.Ammunition;
         }
 
+        private void SpawnTrap(Vector3 position, bool isFlame, ActiveDungeon dungeon, Vector3 approach)
+        {
+            string prefab = isFlame ? FlameTurretPrefab : ShotgunTrapPrefab;
+            if (approach == Vector3.zero)
+                approach = GetTrapSpawnRotation(position) * Vector3.forward;
+            var rotation = Quaternion.LookRotation(approach);
+            BaseEntity parent;
+            if (!isFlame && Random.value < 0.6f && TryGetShotgunMount(dungeon, position, approach, out var mount))
+            {
+                (position, rotation, parent) = mount;
+            }
+            else
+            {
+                MoveDefenseBesideApproach(prefab, dungeon, approach, ref position, ref rotation);
+                parent = FindSupportingFoundation(position, DefenseSurfaceMask);
+            }
+            var trap = GameManager.server.CreateEntity(prefab, position, rotation) as StorageContainer;
+            if (trap == null)
+            {
+                PrintWarning($"Failed to spawn {prefab} at {position}.");
+                return;
+            }
+            float configuredHealth = isFlame ? dungeon.TierConfig.FlameTurretHealth : dungeon.TierConfig.ShotgunTrapHealth;
+            float health = configuredHealth > 0f && !float.IsInfinity(configuredHealth) ? configuredHealth : trap.startHealth;
+            trap.startHealth = health;
+            trap.InitializeHealth(health, health);
+            trap.OwnerID = OwnerID;
+            trap.enableSaving = false;
+            trap.isLootable = false;
+            trap.dropsLoot = false;
+            trap.dropFloats = false;
+            trap.pickup.enabled = false;
+            UnityEngine.Object.DestroyImmediate(trap.GetComponent<GroundWatch>());
+            UnityEngine.Object.DestroyImmediate(trap.GetComponent<DestroyOnGroundMissing>());
+            trap.SetParent(parent, true, true);
+            trap.Spawn();
+            dungeon.Entities.Add(trap);
+            RegisterSpawnedEntityForDungeon(trap, dungeon.UniqueId);
+            var ammo = ItemManager.Create(trap.allowedItem, isFlame ? 100 : 64);
+            if (ammo == null || !ammo.MoveToContainer(trap.inventory, 0))
+            {
+                ammo?.Remove();
+                PrintWarning($"Failed to load ammunition for {prefab} at {position}.");
+            }
+        }
+
+        private void MoveDefenseBesideApproach(string prefab, ActiveDungeon dungeon, Vector3 approach, ref Vector3 position, ref Quaternion rotation)
+        {
+            Vector3 side = Vector3.Cross(Vector3.up, approach);
+            Vector3 target = position + approach * 2f;
+            Vector3 origin = position + Vector3.up * 0.65f;
+            float nearestWall = 2.5f;
+            Vector3 offset = Vector3.zero;
+            for (int i = 0; i < 2; i++, side = -side)
+            {
+                if (!Physics.Raycast(origin, side, out RaycastHit wall, nearestWall, DefenseSurfaceMask, QueryTriggerInteraction.Ignore) || wall.distance <= 0.9f)
+                    continue;
+                nearestWall = wall.distance;
+                offset = side * Mathf.Min(0.85f, nearestWall - 0.9f);
+            }
+            if (offset == Vector3.zero || !TryGetDungeonFloorPoint(dungeon, position + offset, out var floor))
+                return;
+            Vector3 shifted = floor + Vector3.up * 0.02f;
+            var facing = Quaternion.LookRotation(Vector3.ProjectOnPlane(target - shifted, Vector3.up));
+            if (IsEnemyEntrancePositionBlocked(dungeon, shifted) || IsInDungeonEntranceSafeZone(dungeon, shifted) || !IsDefensePlacementClear(prefab, shifted, facing))
+                return;
+            if (Physics.Linecast(shifted + Vector3.up * 0.7f, target + Vector3.up * 0.7f, DefenseSurfaceMask, QueryTriggerInteraction.Ignore))
+                return;
+            position = shifted;
+            rotation = facing;
+        }
+
+        private bool TryGetShotgunMount(ActiveDungeon dungeon, Vector3 floor, Vector3 approach, out (Vector3 Position, Quaternion Rotation, BaseEntity Parent) mount)
+        {
+            Vector3 side = Vector3.Cross(Vector3.up, approach);
+            Vector3 target = floor + approach * 2.15f + Vector3.up * 1.25f;
+            bool ceilingFirst = Random.value < 0.5f;
+            if (ceilingFirst && TryMountShotgunOnSurface(dungeon, floor, target, Vector3.up, out mount))
+                return true;
+            if (Random.value < 0.5f)
+                side = -side;
+            return TryMountShotgunOnSurface(dungeon, floor, target, side, out mount)
+                || TryMountShotgunOnSurface(dungeon, floor, target, -side, out mount)
+                || (!ceilingFirst && TryMountShotgunOnSurface(dungeon, floor, target, Vector3.up, out mount));
+        }
+
+        private bool TryMountShotgunOnSurface(ActiveDungeon dungeon, Vector3 floor, Vector3 target, Vector3 direction, out (Vector3 Position, Quaternion Rotation, BaseEntity Parent) mount)
+        {
+            mount = default;
+            Vector3 origin = floor + Vector3.up * 1.45f;
+            if (!Physics.Raycast(origin, direction, out RaycastHit surface, 1.8f, DefenseSurfaceMask, QueryTriggerInteraction.Ignore))
+                return false;
+            var parent = surface.GetEntity();
+            if (parent == null || !dungeon.Entities.Contains(parent) || (parent is not BuildingBlock && parent.PrefabName != DungeonRockPrefab))
+                return false;
+            if (Vector3.Dot(surface.normal, -direction) < 0.85f)
+                return false;
+            Vector3 position = surface.point + surface.normal * 0.06f;
+            Vector3 forward = Vector3.ProjectOnPlane(target - position, surface.normal);
+            if (forward.sqrMagnitude < 1f || Vector3.Angle(forward, target - position) > 42f)
+                return false;
+            var rotation = Quaternion.LookRotation(forward, surface.normal);
+            if (!IsDefensePlacementClear(ShotgunTrapPrefab, position, rotation))
+                return false;
+            Vector3 eye = position + rotation * new Vector3(0f, 0.55f, 0.2f);
+            if (Physics.Linecast(eye, target, DefenseSurfaceMask | Layers.Mask.Deployed, QueryTriggerInteraction.Ignore))
+                return false;
+            mount = (position, rotation, parent);
+            return true;
+        }
+
+        private bool IsDefensePlacementClear(string prefab, Vector3 position, Quaternion rotation)
+        {
+            if (!TryGetDungeonEnemyBounds(prefab, out var bounds))
+                return false;
+            return !Physics.CheckBox(position + rotation * bounds.center, bounds.extents, rotation, DefenseSurfaceMask | Layers.Mask.Deployed, QueryTriggerInteraction.Ignore);
+        }
+
+        private object OnItemUse(Item item, int amount)
+        {
+            if (item.parent?.entityOwner is StorageContainer trap && trap.OwnerID == OwnerID && IsDungeonTrap(trap) && item.info == trap.allowedItem && IsDungeonEntity(trap))
+                return 0;
+            return null;
+        }
+
+        private static Quaternion GetTrapSpawnRotation(Vector3 position)
+        {
+            const float probeDistance = 8f;
+            int mask = Layers.Mask.World | Layers.Mask.Construction | Layers.Mask.Terrain;
+            Vector3 origin = position + Vector3.up * 0.6f;
+            float yaw = Random.Range(0, 4) * 90f;
+            float bestClearance = 0f;
+            var bestRotation = Quaternion.Euler(0f, yaw, 0f);
+            for (int i = 0; i < 4; i++)
+            {
+                var rotation = Quaternion.Euler(0f, yaw + i * 90f, 0f);
+                if (!Physics.Raycast(origin, rotation * Vector3.forward, out var hit, probeDistance, mask, QueryTriggerInteraction.Ignore))
+                    return rotation;
+                if (hit.distance <= bestClearance)
+                    continue;
+                bestClearance = hit.distance;
+                bestRotation = rotation;
+            }
+            return bestRotation;
+        }
+
         private void SpawnLootBox(Vector3 position, Quaternion rotation, DungeonTierConfig tierConfig, ActiveDungeon activeDungeon)
         {
             var lootBoxEntity = GameManager.server.CreateEntity(tierConfig.LootBoxPrefabPath, position, rotation) as StorageContainer;
@@ -9686,7 +10085,7 @@ namespace Oxide.Plugins
             }
             lootBoxEntity.skinID = tierConfig.LootBoxSkinID;
             lootBoxEntity.OwnerID = OwnerID;
-            var parent = FindSupportingFoundation(lootBoxEntity);
+            var parent = FindSupportingFoundation(lootBoxEntity.transform.position);
             lootBoxEntity.SetParent(parent, true, true);
             lootBoxEntity.Spawn();
             var boxItems = GetLootBoxItems(tierConfig);
@@ -9763,7 +10162,7 @@ namespace Oxide.Plugins
 
         private bool IsDungeonEnemyPositionClear(ActiveDungeon dungeon, Bounds bounds, Vector3 position, Quaternion rotation, BaseEntity ignoredEntity)
         {
-            if (!dungeon.DungeonBounds.Contains(position) || IsEnemyEntrancePositionBlocked(dungeon, position))
+            if (!dungeon.DungeonBounds.Contains(position) || IsEnemyEntrancePositionBlocked(dungeon, position) || IsInsideDungeonWall(dungeon, position))
                 return false;
             Bounds worldBounds = GetDungeonWorldBounds(bounds, position, rotation);
             foreach (Door door in dungeon.Doors)
@@ -10263,7 +10662,6 @@ namespace Oxide.Plugins
                 animal.AttackRate = 999f;
                 AIThinkManager.RemoveAnimal(animal);
                 animal.CancelInvoke(nameof(BaseNpc.TickAi));
-                animal.CancelInvoke(nameof(BaseNpc.StartAttack));
             }
             catch { }
             try
@@ -10480,6 +10878,25 @@ namespace Oxide.Plugins
             return IsInDungeonEntranceCorridor(dungeon, position, 0.35f);
         }
 
+        private bool IsInsideDungeonWall(ActiveDungeon dungeon, Vector3 position)
+        {
+            if (dungeon == null || !IsClassicDungeon(dungeon) || dungeon.Foundations.Count == 0)
+                return false;
+            Vector3 origin = dungeon.Foundations[0];
+            var tileCenter = new Vector3(
+                origin.x + Mathf.Round((position.x - origin.x) / SubCellSpacing) * SubCellSpacing,
+                position.y,
+                origin.z + Mathf.Round((position.z - origin.z) / SubCellSpacing) * SubCellSpacing
+            );
+            foreach (float height in WallProbeHeights)
+            {
+                Vector3 offset = Vector3.up * height;
+                if (Physics.Linecast(tileCenter + offset, position + offset, Layers.Mask.World, QueryTriggerInteraction.Ignore))
+                    return true;
+            }
+            return false;
+        }
+
         private bool IsPlayerInEntranceForEntity(BasePlayer player, BaseEntity entity)
         {
             if (player == null || entity == null)
@@ -10585,6 +11002,20 @@ namespace Oxide.Plugins
             if (container == null || !container.playerSteamID.IsSteamId())
                 return;
             SchedulePlayerLootRecovery(container, container.playerSteamID);
+        }
+
+        private void OnEntitySpawned(FireBall fireball)
+        {
+            if (fireball.PrefabName != FlameTurretFireballPrefab)
+                return;
+            var dungeon = fireball.creatorEntity is FlameTurret flameTurret ? GetActiveDungeonByEntity(flameTurret) : null;
+            if (fireball.creatorEntity == null && _flameTurretDeath.Frame == Time.frameCount && (fireball.transform.position - _flameTurretDeath.Position).sqrMagnitude <= 6.25f)
+                dungeon = _flameTurretDeath.Dungeon;
+            if (dungeon == null)
+                return;
+            fireball.EnableSaving(false);
+            dungeon.Entities.Add(fireball);
+            RegisterSpawnedEntityForDungeon(fireball, dungeon.UniqueId);
         }
 
         private void DisableNpcNavAndBrainMovement(ScientistNPC npc)
@@ -13824,4 +14255,3 @@ namespace Oxide.Plugins
         #endregion
     }
 }
- 

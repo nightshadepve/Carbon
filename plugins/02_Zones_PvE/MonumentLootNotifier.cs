@@ -10,7 +10,7 @@ using System.Linq;
 
 namespace Oxide.Plugins
 {
-    [Info("Monument Loot Notifier", "JackMachine", "1.0.1")]
+    [Info("Monument Loot Notifier", "JackMachine", "1.0.3")]
     [Description(
         "Notifies the server when a player loots items in a monument, retrieves an airdrop, or hacks a locked crate.")]
     public class MonumentLootNotifier : RustPlugin
@@ -18,6 +18,9 @@ namespace Oxide.Plugins
         #region Fields
 
         private float _displayDuration = 30f; // For the show command
+
+        private static readonly Bounds DomeLootBounds =
+            new Bounds(new Vector3(0f, 41f, 0f), new Vector3(100f, 84f, 100f));
 
         private bool _discordRateLimited = false;
         private float _discordCooldownUntil = 0f;
@@ -31,6 +34,7 @@ namespace Oxide.Plugins
         private string _dropMessage;
         private string _hackMessage;
         private int _lootThreshold;
+        private readonly HashSet<string> _excludedMonuments = new(StringComparer.OrdinalIgnoreCase);
         private bool _enableDiscord = false;
         private string _webhookURL;
 
@@ -54,12 +58,41 @@ namespace Oxide.Plugins
         protected override void LoadDefaultConfig()
         {
             Config["LootThreshold"] = Config["LootThreshold"] ?? 3;
+            Config["MonumentAnnouncements"] = Config["MonumentAnnouncements"] ??
+                new Dictionary<string, bool> { ["Abandoned Supermarket"] = true };
             Config["TrackLockedCrates"] = Config["TrackLockedCrates"] ?? true;
             Config["TrackAirdrops"] = Config["TrackAirdrops"] ?? true;
             Config["MapPreset"] = Config["MapPreset"] ?? "";
             Config["EnableDiscord"] = Config["EnableDiscord"] ?? false;
             Config["DiscordWebhookUrl"] = Config["DiscordWebhookUrl"] ?? "https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks";
             SaveConfig();
+        }
+
+        private void LoadMonumentAnnouncements()
+        {
+            _excludedMonuments.Clear();
+            var settings = Config["MonumentAnnouncements"];
+            if (settings == null) return;
+
+            if (JToken.FromObject(settings) is not JObject announcements)
+            {
+                PrintWarning("MonumentAnnouncements must be an object of monument names and boolean values.");
+                return;
+            }
+
+            foreach (var entry in announcements.Properties())
+            {
+                if (entry.Value.Type != JTokenType.Boolean)
+                {
+                    PrintWarning($"MonumentAnnouncements: use true or false for '{entry.Name}'.");
+                    continue;
+                }
+
+                if (entry.Value.Value<bool>())
+                    _excludedMonuments.Remove(entry.Name);
+                else
+                    _excludedMonuments.Add(entry.Name);
+            }
         }
 
         private void SetPermissions()
@@ -93,6 +126,7 @@ namespace Oxide.Plugins
             SetPermissions();
 
             _lootThreshold = Convert.ToInt32(Config["LootThreshold"]);
+            LoadMonumentAnnouncements();
             _trackLockedCrates = Convert.ToBoolean(Config["TrackLockedCrates"]);
             _trackAirdrops = Convert.ToBoolean(Config["TrackAirdrops"]);
             _enableDiscord = Convert.ToBoolean(Config["EnableDiscord"]);
@@ -236,7 +270,7 @@ namespace Oxide.Plugins
             var parentEntity = container.transform.parent?.GetComponent<BaseEntity>();
             string monumentName = GetMonumentName(container.transform.position, parentEntity);
 
-            if (string.IsNullOrEmpty(monumentName))
+            if (string.IsNullOrEmpty(monumentName) || _excludedMonuments.Contains(monumentName))
             {
                 _playerLootedMonuments.Remove(looter.userID);
                 return;
@@ -263,7 +297,7 @@ namespace Oxide.Plugins
         {
             foreach (var monument in TerrainMeta.Path.Monuments)
             {
-                if (monument.IsInBounds(position))
+                if (monument.IsInBounds(position) || IsInDomeLootBounds(monument, position))
                 {
                     return monument.displayPhrase.english;
                 }
@@ -280,6 +314,15 @@ namespace Oxide.Plugins
             if (parentEntity != null && parentEntity.prefabID == 3234960997) return "Cargo Ship";
 
             return string.Empty;
+        }
+
+        private static bool IsInDomeLootBounds(MonumentInfo monument, Vector3 position)
+        {
+            // Match the prefab, not its translated display name. Keep the fallback finite
+            // on all three axes and transform into local space for rotated/offset monuments.
+            return monument.name != null &&
+                   monument.name.EndsWith("/sphere_tank.prefab", StringComparison.OrdinalIgnoreCase) &&
+                   DomeLootBounds.Contains(monument.transform.InverseTransformPoint(position));
         }
 
         private string GetMapCoordinates(Vector3 position)
@@ -519,6 +562,34 @@ namespace Oxide.Plugins
         #endregion
 
         #region Commands
+
+        [ChatCommand("monument_loot_check")]
+        private void CheckMonumentLootCommand(BasePlayer player, string command, string[] args)
+        {
+            if (player == null || !player.IsAdmin) return;
+
+            var container = player.inventory.loot.entitySource as LootContainer;
+            if (container == null)
+            {
+                player.ChatMessage("Open a loot container before running /monument_loot_check.");
+                return;
+            }
+
+            var position = container.transform.position;
+            var parentEntity = container.transform.parent?.GetComponent<BaseEntity>();
+            player.ChatMessage($"Loot: {container.ShortPrefabName}, position: {position}, " +
+                               $"monument: {GetMonumentName(position, parentEntity)}, threshold: {_lootThreshold}");
+
+            foreach (var monument in TerrainMeta.Path.Monuments)
+            {
+                if (monument.name == null ||
+                    !monument.name.EndsWith("/sphere_tank.prefab", StringComparison.OrdinalIgnoreCase)) continue;
+
+                player.ChatMessage($"Dome local position: {monument.transform.InverseTransformPoint(position)}, " +
+                                   $"native bounds: {monument.Bounds}, native match: {monument.IsInBounds(position)}, " +
+                                   $"fallback match: {IsInDomeLootBounds(monument, position)}");
+            }
+        }
 
         private bool hasCustomMonumentPermission(BasePlayer player)
         {

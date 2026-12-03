@@ -47,94 +47,30 @@ using static Oxide.Plugins.SkillTree.Configuration.WipeUpdate;
  */
 
 
-/* 1.8.1
- * Added the givelevels command, which grants a set number of levels to a player by name or id, and givelevelstoall, which grants them to every player. Both work from the server console or rcon so they can be driven by a web store. Levels can also be granted to offline players, and are applied when they next connect.
- * Added a setting for the layer that the extra pockets button is drawn on. Setting it to Hud.Menu will only show the button while the player has their inventory open. An invalid layer is reset to Overlay with a warning.
- * Added a Max button to the skill level up panel. It levels the node as high as the player's available skill points allow, in one click, and asks for confirmation first. The confirmation has a "Don't ask again" checkbox that is saved per player.
- * Added the resetresteddata command, which clears the rested xp pool for a single player by name or id.
- * Added new skill: Hacker (Crate_Hack_Speed) in the Scavenging tree. Decreases the initial hack time of a locked crate by x% per level, when the player with the skill starts the hack.
- * Added Honeycomb to the base yield multipliers. It applies to natural beehives (in trees) when they are broken or their tree is cut down.
- * Added a console warning, and a fallback to the default, when the level curve x or y value is 0 or less.
- * Added a message when the Trap Spotter or Loot Spotter command is used outside a raidable base on servers that limit it to raidable bases.
- * Added the TryAwardXP API. It awards xp the same way as AwardXP and returns whether the player actually gained xp or paid off xp debt.
- * resetallresteddata now clears the rested xp pool for offline players as well, instead of only players who were connected at the time. It reports how many of each were reset.
- * Fixed the Blast Suit skill not reducing damage from rockets fired by the RPG launcher.
- * Fixed Easily Satisfied and Metabolism Share pushing food and water past the maximum, which let calories climb without limit.
- * Updated default config value for Exposed Radiation (0.05 from 0.02).
- * Fixed an issue with hqm node not appearing for mining ultimate.
- * Fixed an issue with No_Bee_Damage not preventing the damage.
- * Fixed an exploit with the medical ultimate where player's could use it to respawn at any location.
- * Fixed the "Prevent flyhack kicks when a player lands?" setting ignoring all flyhack violations for players with a fall damage skill. It now only applies while they are falling or have just landed, and only while the skill is switched on.
- * Fixed recycler speed and efficiency bonuses, and the Smelt Speed bonus on furnaces, staying on for the next player to switch them on.
- * Fixed saved presets keeping skills the player had since removed, which let a preset swap load more skills than the player had points for.
- * Fixed menu commands typed in the console skipping checks: prestiging while prestige was disabled or with no further rank configured, respeccing while the respec setting was Disabled, and toggling locked buffs.
- * Fixed errors when menu commands were run from the server console, without their arguments, or with a tree number that does not exist.
- * Presets: fixed the preset limit and preset names not being checked when a preset was added, a limit of 0 not meaning "no limit", and preset buttons being drawn outside the menu when a player had more presets than their limit.
- * Preset costs: fixed the balance check passing when a player could afford the respec cost or the setup cost but not both, the ShoppyStock check comparing against the Server Rewards cost, the respec cost cap being ignored (also in the GetTotalRespecCost API), and custom respec currencies being matched differently from a normal respec or failing when the currency type was not lower case. Players with skilltree.respec.bypass are no longer checked for a respec cost they do not pay.
- * Respec: fixed the Respec button being shown when the respec setting is Disabled, free respecs raising the respec cost multiplier, a full respec, new preset or preset swap leaving the old skills active while the player's buffs were disabled, and pooled item lists not being returned when a respec or new preset could not be paid for.
- * Extra Pockets: fixed items being lost when a player confirmed a prestige while dead (the prestige now waits until they are alive), the hidden pouch container being left behind after a respec or prestige, a respec or prestige destroying an inventory stack that matched a pouch item but could not stack with it, and the button being shown after levelling the skill when the player had switched it off.
- * Fixed settings that were being ignored: the forager "Show distance?", the Tea Connoisseur "Containers that tea can be found in", the Rain Hellfire "How long between each update tick when targeting", "Allow fire based damage to heal players?" when the target was a player, "Should we add a button to the pump bar to open SkillTree?", the "inaccessible node" message type, and "Send all players a gametip when night time bonuses start?".
- * Fixed the Tank ultimate still reducing vehicle damage, and the Rain Hellfire strike command still working, after the ultimate was switched off in the ultimate settings menu.
- * Fixed the Boar perk always giving the minimum quantity, and giving nothing with an error when the component loot override table had entries.
- * Daily xp cap: fixed it never resetting, with an error logged every minute, when the reset time was not written as hh:mm AM/PM (it now resets at 06:00 AM and logs once), and being applied before entity scale and OnXpGain bonuses, which let players gain more than the cap.
- * Scoreboard: fixed it listing one more entry than "Maximum scores to display", refreshing every time it was opened, always rounding xp to 2 decimal places, failing to open above about 2.1 billion xp, and not updating prestige levels or skilltree.noscoreboard until the plugin was reloaded.
- * Night bonus: fixed the night yield bonus being applied twice for players with a woodcutting, mining or skinning yield skill, and being lost for items in the harvesting yield blacklist.
- * Fixed the power tool yield modifier being ignored by the night yield bonus, Instant Mining and Instant Woodcutting.
- * Fixed tools in the global black list still earning the final tree and node xp and triggering Woodcutting Luck, Tree Regrowth, Deforestation, Mining Luck and Stroke of luck.
- * Fixed Mining Luck rolling twice when a metal node breaks, and nodes whose only finishing item is high quality metal ore giving no node-break xp. Both are now given once per node.
- * Fixed Survival Chef removing the bonus yield from leather, bone, fat and cloth hits.
- * Fixed the Blacksmith cooldown starting on failed repairs, blacklisted items and repairs blocked by another plugin, and the Mechanic cooldown starting when an undamaged vehicle was hit.
- * Fixed the helicopter and boat fuel skills using fixed fuel rates. They now reduce the vehicle's own rate and restore it on dismount, which corrects tugboats and PT boats.
- * Vehicle bonuses now stay until the player who applied them gets off. Fixed fuel discounts and the Riding Speed boost being removed when a different player dismounted, and the Jet Engine speed boost sometimes staying after the pilot dismounted.
- * Fixed vehicle bonuses staying on a vehicle after the player riding it prestiged, had their skills reset by an admin command, or disconnected. The player is now dismounted first. Bonuses are also removed when the game kills a player who has nowhere valid to dismount.
- * Fruggal Rationer: fixed it ignoring the "Allow the rationer perk to work with cooking meals?" setting, the no-refund skin list and the STOnRationTrigger hook for Cooking meals, rolling twice for some meals, and refunding fresh food when the item eaten was partly spoiled.
- * Fixed Tea Party extending teas from a fixed list of durations. Each tea is now extended from its own duration, which corrects crafting, harvesting, cooling, warming, milky and creamy teas.
- * Treasure Hunter: fixed weapons, clothing and electrical items coming from basic underwater crates (now advanced and elite crates only), and added a blacklist (DeepSeaLooter) that blocks the Command Block, Test Generator, glue, bleach, duct tape and sticks by default.
- * Fixed Treasure Hunter and Shark Veterinarian never giving the maximum stack size, and Shark Veterinarian not rolling when Instant Skinner finished the shark.
- * Loot rolls: fixed table rolls slightly favouring the first entry (including the first tea in the Tea Connoisseur table), a possible error when the fishing or metal detector table was empty, and the Electronics skills being able to give a Command Block on the first load after installing or updating.
- * Fixed raid skills that are not limited to raidable bases being switched off when Raidable Bases was not loaded and the automatic pass setting was false.
- * Fixed roses using the Orchid base yield multiplier instead of the Rose multiplier.
- * API: fixed AddTempBuff adding to the existing value when allowOverride was used, RemoveTempBuff removing other plugins' values, HasBuff ignoring bypassDisabled, AwardXP by Steam ID ignoring DisableXP, AwardXP(player, amount, plugin) not recording the calling plugin, ST_GetPlayerLevel returning saved values (and 0 for unloaded players), xp awarded to an offline player being lost (it is now stored as pending xp), AddNode with overwrite failing for nodes without permissions, and RemoteUpdatePlayerStats giving level rewards for the player's previous level instead of the imported one.
- * Rested and pending xp: fixed the rested pool being used up by gains that did not receive the bonus and going below zero, and pending xp stored "with bonus" being paid without the player's xp modifiers.
- * Death causes: deaths to flame turrets and tesla coils now count as Traps, deaths to another player's fire as PVP, and deaths to a scientist's fire as Scientist, for xp loss and roguelike. A player killed by their own auto turret is no longer paid PVP xp.
- * Admin commands: fixed setxp reading the amount from the wrong argument and giving back spent skill points, givexp not storing xp for an offline Steam ID with no sleeping body and ignoring the pending xp cap, givexptoall adding pending xp to online players, givexptoall and givesptoall paying twice when run again too soon, strespecplayer not saving for a sleeping player, givesp to offline players not being recorded as gifted points, stresetalldata stopping part way when a data file could not be read, and resetdata on a sleeping player not removing their prestige group or running the level reward reset commands.
- * Level rewards: fixed the private message not being sent when the command was a single word, reset commands being skipped when they had no arguments, and {name} not being replaced when it was in the same word as {id}.
- * Fixed the best player bonus never being awarded when the wipe type was Reset, and being lost if the server restarted before the winner connected.
- * Fixed the menu opening on a blank screen, and the tree arrows stepping onto trees a player could not open, when tree permissions were required.
- * Notifications: fixed the Chat message type also showing the on-screen message bar, the max level NotificationSystem message not being sent at exactly the maximum level, the menu access reminder not being sent with a single menu chat command, the Tea Connoisseur message ignoring the notification setting and chat icon, and Discord messages being rejected when a name contained a quote or a backslash.
- * XP sources: fixed scarecrows killed by a player's auto turret giving the owner no xp, Scuba Arena xp being switched off when Win_Skirmish was 0, metal detector xp being given for flag requests that were not on a sweet spot, and time based crafting xp being mixed up between players crafting at the same time. The catfish source is renamed from FishCaught to CatchCatfish to match the config key.
- * Mobile workbench: fixed it giving a teammate's higher workbench tier to the skill owner instead of the teammate, adding another workbench trigger every few seconds after the player's buffs were disabled and re-enabled, and not coming back for team members.
- * Disabled buffs: fixed sttogglebuffs false leaving health regen, awareness, water breathing, instant untie, comfort and the mobile workbench running, those skills restarting for players who had switched them off, purged skills not coming back when purge mode ended, Glutton's raised maximums staying active while buffs were disabled, a purged buff being switched back on from Buff Settings, skills working inside a no-skill zone for players who were asleep in it when the server restarted, and the Buff Settings button leaving a black screen while buffs were disabled.
- * Permission nodes: fixed their permissions being revoked from players who had not unlocked the node (on disconnect, plugin reload and full respec), being left on a player when their points were refunded for a disabled tree, a disabled node or a tree they lost access to, and not being removed when player data was refunded, reset or deleted, including for sleeping and offline players with strespecplayer, strespecallplayers and stresetalldata. Level reward reset commands and prestige groups are now also cleared for inactive players deleted at a wipe.
- * Primal Identity: the Wolf buff now counts nearby teammates only. The Bear buff now also stops the newer scientists attacking, and a scientist the player has attacked will fight back.
- * Changed disabled trees to refund the points players had spent in them, as disabled skills already do.
- * Fixed several incorrect, missing or untranslated skill descriptions, messages and setting labels, including the "0 skill points" message on prestige and Forager showing prefab names. The polar bear overshield setting is now "PolarBear perk: Maximum health of the overshield"; set it again if you had changed it.
- * Fixed Vampiric Tendencies healing a player for damage they dealt to themselves.
- * Fixed skills being boosted far beyond their value, for players holding a temporary buff for a skill they also own, whenever any player prestiged or had their data reset.
- * Levels: fixed a player who had dropped below their highest level being paid skill points twice for the levels in between when a single xp gain took them past it, and a player's level not being lowered to match their xp when a maximum level was set (after an xp table change).
- * XP Share: fixed team mates getting more than the configured percentage (the XP Event bonus, their own modifiers, entity scale and other plugins' bonuses were applied a second time), and getting shared xp while their xp was turned off with DisableXP or blocked by CanGainXp.
- * Fixed "Prevent xp loss when a player is offline?" doing nothing when set to false. Offline players now lose xp on death when it is off.
- * Fixed the XP Event bonus stopping until the next event when Skill Tree was reloaded during an event.
- * XP bar: fixed it reappearing after a player switched it off, the settings menu reposition button ignoring "Allow players to move their XP bar?", and "Enable xp drop hud for players by default" not being applied to new players.
- * Fixed players keeping levels above a node's lowered maximum, and skill points staying locked in nodes renamed or removed from the config. Both are now refunded when the player's data loads.
- * Fixed the Health Regen combat delay not applying when no online player had another damage related skill, and a tree respec switching off skills from other trees that use the same hook until the player reconnected.
- * Ultimates: fixed the Build/Craft success chance being used as the chance to fail (check the value if you changed it from 100), the Harvester ultimate going on cooldown when a clone was planted (clones now keep their own genes), the Cooking ultimate being unusable after a preset swap, the Tank ultimate not protecting car modules without a driver seat, the Scavengers ultimate not removing scrapped items and over-paying for items crafted in batches, and the raiding ultimate taking MLRS rockets when the strike was cancelled, not filling its targeting bar for some "ticks required" values and never firing when it was 0.
- * Combat skills: fixed PVP Damage, PVP Critical and the underwater PVP bonus increasing damage players did to themselves, the hit that breaks the Polar Bear overshield losing its attacker (a fall could also be absorbed for up to twice the shield), Bandage Expert doubling the user's next heal instead of the patient's bandage heal, Double Explosion's second satchel or beancan sometimes fizzling, and the Stag perk detecting sleeping, dead and vanished players.
- * Fixed Drum Mag leaving the larger magazine on a weapon when an attachment change raised its capacity.
- * Fixed the video prompt leaving a black screen when the plugin unloaded while it was open, an error on every chat message from a prestiged player when no prestige rank at or below theirs was left in the config, and "Still caching images..." on servers without ImageLibrary.
- * Fixed Wind Catcher's boost staying on a boat after the plugin unloaded and stacking on each reload, and Craft Speed leaving a copy of the blueprint behind after every craft.
- * Fixed Water Breathing and Instant Untie being added more than once when a player's skills loaded, which left a copy running after a respec or after the skill was switched off or blocked.
- * Fixed Magnetic Digger skipping the metal detector mission progress and the OnPlayerDigComplete hook. It now uses that hook instead of a Harmony patch.
- * Updated for the November Rust update: the livestock handling bonus still applies to trust gained by spending time near livestock, and the trust a purchased animal starts with is not boosted.
- * Added the "Should the Shears wool multiplier also apply to the bonus wool from rancher skills?" option (off by default). When on, the rancher wool bonus is worked out after the Shears multiplier.
- * Fixed Impatient Rancher instantly regrowing the wool of unowned sheep, which no longer regrow wool after the November Rust update.
- * Fixed Impatient Rancher cutting a cow's milk timer again for every stored milking, which made it far stronger than intended. It now cuts each refill once.
- * Reworded the Soul mates (Livestock_Handling) description to match the new livestock trust system. Existing servers keep the old text until the plugin's lang file is regenerated.
+/* 1.8.3
+ * Added a setting to stop the ultimate messages being sent when a player connects. They are still sent when an ultimate is first unlocked and when a player toggles one, and the default is to keep sending them on connect.
+ * Respecs and profiles can now be paid for with scrap or the custom currency item inside a worn backpack, to match the December Rust update.
+ * Fixed profiles being created or swapped for free when the respec payment failed.
+ * Respec costs that are not whole numbers are now rounded up for every currency except Economics. They used to round to the nearest whole number when charged, so a cost of 0.5 was free.
+ * Fixed respecs being free when the respec currency in the config is misspelled. They are now refused, and a warning is printed when the plugin loads.
+ */
+
+/* 1.8.2
+ * Added the 30 teas that were missing from the Tea Looter drop table, so the creamy and milky variants and the cooling, warming, harvesting and crafting teas can now drop. Existing configs keep their own weights and only gain the entries they did not have. Set a tea to 0 to stop it dropping.
+ * Added a Teas xp source: a dictionary of tea shortname to xp, covering all 52 teas in the game, each defaulting to 0 so nothing changes until a server sets a value. The list is written to the config on the first load of this version. Setting any tea above 0 keeps the consume hook subscribed for as long as it is needed; leaving them all at 0 costs nothing.
+ * Fixed granting or revoking a skilltree permission on a large group locking the server up for a long time. Updating a group walked every user that had ever joined, and the pending list was checked with Contains before each add, so the cost grew with the square of the group size. Only connected players could ever be updated, so the group is now walked through the online players and the pending list is a set. Reported with timings by a server owner on a 50k member default group.
+ * Fixed Impatient Rancher having no usable effect since the November livestock update. It shortened the single timer that was running when you harvested, but the new system regrows each stored milking or fleece quadrant on its own clock at the full interval, and reports that full interval to the client, so the reduction was invisible. It now scales the cow's milk interval and the sheep's shear interval for the animal's owner, so every charge regrows faster and the time shown on the animal matches.
+ * Replaced the "Exclude critters from animal tracking" setting with a blacklist of short prefab names that the tracking perk will ignore. It defaults to the critters that setting used to cover (rabbit, squirrel, frog, crabs, crab_single, seaturtle, jellyfish) and is populated on the first load of this version.
+ * Fixed the Bee Keeper skill not preventing bee damage. A bee swarm deals mostly Bite damage with a small BeeSting component, so the majority damage type is Bite and the skill was never consulted. Bee damage is now detected by the presence of BeeSting damage, the same way the game detects it.
+ * Removed the admin flag toggle that was used to display ddraw text for the mining, skinning (stag), raiding and sonar ultimates, the forager, trap spotter and loot spotter perks, and sixth sense. ddraw no longer requires the client to hold the admin flag, and the repeated flag changes could crash nearby players' clients.
+ * Fixed the extra pockets button staying on screen for online players when stresetalldata or strespecallplayers was run. Both commands now remove it, as resetting a single player already did.
+ * Fixed the Max button overlapping the Respec button. The Level Up button is slightly shorter and the Max button is thinner with a smaller font, so both now sit clear of each other and of the respec row.
+ * The Max confirmation prompt now draws the same darkened background that the respec confirmation uses, so its text is readable and the panels behind it can no longer be clicked.
  */
 
 namespace Oxide.Plugins
 {
-    [Info("Skill Tree", "imthenewguy", "1.8.1")]
+    [Info("Skill Tree", "imthenewguy", "1.8.3")]
     [Description("Skills on a tree!")]
     class SkillTree : RustPlugin
     {
@@ -307,8 +243,8 @@ namespace Oxide.Plugins
                 [JsonProperty("Delay between attempts at tracking animals")]
                 public float track_delay = 10f;
 
-                [JsonProperty("Exclude critters (rabbits, squirrels, frogs, crabs, sea turtles, jellyfish) from animal tracking")]
-                public bool track_exclude_critters = true;
+                [JsonProperty("Animals that the tracking perk will ignore [short prefab names]")]
+                public HashSet<string> track_blacklist = new HashSet<string>();
 
                 [JsonProperty("List of skins that the rationer perk will not refund")]
                 public HashSet<ulong> no_refund_item_skins = new HashSet<ulong>();
@@ -1636,6 +1572,9 @@ namespace Oxide.Plugins
 
                 public class ChatMessageNotificationSettings
                 {
+                    [JsonProperty("Send the ultimate messages when a player connects? They are always sent when an ultimate is unlocked or toggled")]
+                    public bool ultimate_messages_on_connect = true;
+
                     [JsonProperty("Send a message when the Woodcutting ultimate goes on cooldown?")]
                     public bool Cooldown_woodcutting_ultimate = true;
 
@@ -1980,6 +1919,9 @@ namespace Oxide.Plugins
                 public double GingerbreadNPC = 100f;
                 public double PVP = 0;
                 public double AutoTurret = 0;
+
+                [JsonProperty("Xp received for drinking a tea [tea shortname : xp]")]
+                public Dictionary<string, double> Teas = new Dictionary<string, double>(StringComparer.InvariantCultureIgnoreCase);
             }
 
             public string ToJson() => JsonConvert.SerializeObject(this);
@@ -2477,9 +2419,11 @@ namespace Oxide.Plugins
             config.xp_settings.cooking_ingredient_xp_modifier = new Dictionary<string, double>() { ["cloth"] = 0 };
 
             config.buff_settings.durability_blacklist = DefaultDurabilityBlacklist;
+            config.buff_settings.track_blacklist = DefaultTrackBlacklist;
 
             config.buff_settings.tea_looter_settings.TeaDropTable = DefaultTeaWeights;
             config.buff_settings.tea_looter_settings.containers = DefaultTeaContainers;
+            config.xp_settings.xp_sources.Teas = DefaultTeaXP;
             config.buff_settings.forager_settings.displayColours = DefaultForagerColours;
             config.ultimate_settings.ultimate_cooking.tea_mods = DefaultCookingUltimateMods;
 
@@ -2729,33 +2673,125 @@ namespace Oxide.Plugins
             }
         }
 
+        Dictionary<string, double> DefaultTeaXP
+        {
+            get
+            {
+                return new Dictionary<string, double>(StringComparer.InvariantCultureIgnoreCase)
+                {
+                    ["coolingtea"] = 0,
+                    ["advancedcoolingtea"] = 0,
+                    ["purecoolingtea"] = 0,
+                    ["purecoolingtea.creamy"] = 0,
+                    ["purecoolingtea.milky"] = 0,
+                    ["craftingtea_quality"] = 0,
+                    ["advancedcraftingtea_quality"] = 0,
+                    ["purecraftingtea_quality"] = 0,
+                    ["harvestingtea"] = 0,
+                    ["advanceharvestingtea"] = 0,
+                    ["pureharvestingtea"] = 0,
+                    ["pureharvestingtea.creamy"] = 0,
+                    ["pureharvestingtea.milky"] = 0,
+                    ["healingtea"] = 0,
+                    ["healingtea.advanced"] = 0,
+                    ["healingtea.pure"] = 0,
+                    ["healingtea.pure.creamy"] = 0,
+                    ["healingtea.pure.milky"] = 0,
+                    ["maxhealthtea"] = 0,
+                    ["maxhealthtea.advanced"] = 0,
+                    ["maxhealthtea.pure"] = 0,
+                    ["maxhealthtea.pure.creamy"] = 0,
+                    ["maxhealthtea.pure.milky"] = 0,
+                    ["oretea"] = 0,
+                    ["oretea.advanced"] = 0,
+                    ["oretea.pure"] = 0,
+                    ["oretea.pure.creamy"] = 0,
+                    ["oretea.pure.milky"] = 0,
+                    ["radiationremovetea"] = 0,
+                    ["radiationremovetea.advanced"] = 0,
+                    ["radiationremovetea.pure"] = 0,
+                    ["radiationresisttea"] = 0,
+                    ["radiationresisttea.advanced"] = 0,
+                    ["radiationresisttea.pure"] = 0,
+                    ["radiationresisttea.pure.creamy"] = 0,
+                    ["radiationresisttea.pure.milky"] = 0,
+                    ["scraptea"] = 0,
+                    ["scraptea.advanced"] = 0,
+                    ["scraptea.pure"] = 0,
+                    ["scraptea.pure.creamy"] = 0,
+                    ["scraptea.pure.milky"] = 0,
+                    ["warmingtea"] = 0,
+                    ["advancedwarmingtea"] = 0,
+                    ["purewarmingtea"] = 0,
+                    ["purewarmingtea.creamy"] = 0,
+                    ["purewarmingtea.milky"] = 0,
+                    ["woodtea"] = 0,
+                    ["woodtea.advanced"] = 0,
+                    ["woodtea.pure"] = 0,
+                    ["woodtea.pure.creamy"] = 0,
+                    ["woodtea.pure.milky"] = 0,
+                    ["supertea"] = 0
+                };
+            }
+        }
+
         Dictionary<string, int> DefaultTeaWeights
         {
             get
             {
-                return new Dictionary<string, int>()
+                return new Dictionary<string, int>(StringComparer.InvariantCultureIgnoreCase)
                 {
-                    ["radiationresisttea"] = 100,
-                    ["radiationresisttea.advanced"] = 100,
-                    ["radiationresisttea.pure"] = 100,
+                    ["coolingtea"] = 100,
+                    ["advancedcoolingtea"] = 100,
+                    ["purecoolingtea"] = 100,
+                    ["purecoolingtea.creamy"] = 100,
+                    ["purecoolingtea.milky"] = 100,
+                    ["craftingtea_quality"] = 100,
+                    ["advancedcraftingtea_quality"] = 100,
+                    ["purecraftingtea_quality"] = 100,
+                    ["harvestingtea"] = 100,
+                    ["advanceharvestingtea"] = 100,
+                    ["pureharvestingtea"] = 100,
+                    ["pureharvestingtea.creamy"] = 100,
+                    ["pureharvestingtea.milky"] = 100,
                     ["healingtea"] = 100,
                     ["healingtea.advanced"] = 100,
                     ["healingtea.pure"] = 100,
+                    ["healingtea.pure.creamy"] = 100,
+                    ["healingtea.pure.milky"] = 100,
                     ["maxhealthtea"] = 100,
                     ["maxhealthtea.advanced"] = 100,
                     ["maxhealthtea.pure"] = 100,
+                    ["maxhealthtea.pure.creamy"] = 100,
+                    ["maxhealthtea.pure.milky"] = 100,
                     ["oretea"] = 100,
                     ["oretea.advanced"] = 100,
                     ["oretea.pure"] = 100,
+                    ["oretea.pure.creamy"] = 100,
+                    ["oretea.pure.milky"] = 100,
                     ["radiationremovetea"] = 100,
                     ["radiationremovetea.advanced"] = 100,
                     ["radiationremovetea.pure"] = 100,
+                    ["radiationresisttea"] = 100,
+                    ["radiationresisttea.advanced"] = 100,
+                    ["radiationresisttea.pure"] = 100,
+                    ["radiationresisttea.pure.creamy"] = 100,
+                    ["radiationresisttea.pure.milky"] = 100,
                     ["scraptea"] = 100,
                     ["scraptea.advanced"] = 100,
                     ["scraptea.pure"] = 100,
+                    ["scraptea.pure.creamy"] = 100,
+                    ["scraptea.pure.milky"] = 100,
+                    ["warmingtea"] = 100,
+                    ["advancedwarmingtea"] = 100,
+                    ["purewarmingtea"] = 100,
+                    ["purewarmingtea.creamy"] = 100,
+                    ["purewarmingtea.milky"] = 100,
                     ["woodtea"] = 100,
                     ["woodtea.advanced"] = 100,
-                    ["woodtea.pure"] = 100
+                    ["woodtea.pure"] = 100,
+                    ["woodtea.pure.creamy"] = 100,
+                    ["woodtea.pure.milky"] = 100
                 };
             }
         }
@@ -2787,6 +2823,23 @@ namespace Oxide.Plugins
                     "keycard_blue",
                     "keycard_red",
                     "keycard_green"
+                };
+            }
+        }
+
+        HashSet<string> DefaultTrackBlacklist
+        {
+            get
+            {
+                return new HashSet<string>()
+                {
+                    "rabbit",
+                    "squirrel",
+                    "frog",
+                    "crabs",
+                    "crab_single",
+                    "seaturtle",
+                    "jellyfish"
                 };
             }
         }
@@ -2881,8 +2934,9 @@ namespace Oxide.Plugins
 
             List<LootItems> items = new List<LootItems>();
 
-            foreach (var item in GetCleanItemDefinitions().Where(x => x.category == ItemCategory.Component))
+            foreach (var item in GetCleanItemDefinitions())
             {
+                if (item.category != ItemCategory.Component) continue;
                 if (config.buff_settings.DeepSeaLooterBlacklist.Contains(item.shortname)) continue;
                 items.Add(new LootItems(item.shortname, 1, 3));
             }
@@ -2893,8 +2947,9 @@ namespace Oxide.Plugins
 
             List<LootItems> advancedItems = new List<LootItems>(items);
 
-            foreach (var item in GetCleanItemDefinitions().Where(x => x.category == ItemCategory.Electrical || x.category == ItemCategory.Weapon || x.category == ItemCategory.Attire))
+            foreach (var item in GetCleanItemDefinitions())
             {
+                if (item.category != ItemCategory.Electrical && item.category != ItemCategory.Weapon && item.category != ItemCategory.Attire) continue;
                 if (config.buff_settings.DeepSeaLooterBlacklist.Contains(item.shortname)) continue;
                 if (item.category == ItemCategory.Attire || item.category == ItemCategory.Weapon) advancedItems.Add(new LootItems(item.shortname, 1, 1));
                 else advancedItems.Add(new LootItems(item.shortname, 1, 3));
@@ -3860,11 +3915,21 @@ namespace Oxide.Plugins
             public double gained_today = 0;
             public bool notifiedOfCap = false;
             public DateTime nextXPCapReset;
+            public int GetSpentSkillPoints
+            {
+                get
+                {
+                    var total = 0;
+                    foreach (var buff in buff_values) total += buff.Value;
+                    return total;
+                }
+            }
+
             public int GetTotalSkillPoints
             {
                 get
                 {
-                    return available_points + buff_values.Sum(x => x.Value);
+                    return available_points + GetSpentSkillPoints;
                 }
             }
         }
@@ -4279,16 +4344,26 @@ namespace Oxide.Plugins
                 try
                 {
                     if (!pcdData.pEntity.TryGetValue(buffData.player.userID, out var playerData)) continue;
-                    for (int i = buffData.temp_buff_values.Count - 1; i >= 0; i--)
+                    var tempBuffKeys = Pool.Get<List<Buff>>();
+                    try
                     {
-                        var buff = buffData.temp_buff_values.ElementAt(i);
-                        if (buff.Value.GetSourceValue(plugin, out var value))
+                        foreach (var entry in buffData.temp_buff_values) tempBuffKeys.Add(entry.Key);
+
+                        for (int i = 0; i < tempBuffKeys.Count; i++)
                         {
-                            buff.Value.RemoveBuff(plugin, value, out var shouldDelete);
-                            CheckRemoveBehaviour(buffData.player, buffData, playerData, buff.Key);
-                            if (shouldDelete) buffData.temp_buff_values.Remove(buff.Key);
-                            RefreshBuffSubscriptions(buffData.player.userID, buffData, buff.Key);
+                            var buffKey = tempBuffKeys[i];
+                            if (!buffData.temp_buff_values.TryGetValue(buffKey, out var tempBuff)) continue;
+                            if (!tempBuff.GetSourceValue(plugin, out var value)) continue;
+
+                            tempBuff.RemoveBuff(plugin, value, out var shouldDelete);
+                            CheckRemoveBehaviour(buffData.player, buffData, playerData, buffKey);
+                            if (shouldDelete) buffData.temp_buff_values.Remove(buffKey);
+                            RefreshBuffSubscriptions(buffData.player.userID, buffData, buffKey);
                         }
+                    }
+                    finally
+                    {
+                        Pool.FreeUnmanaged(ref tempBuffKeys);
                     }
                 }
                 catch { }
@@ -4946,6 +5021,7 @@ namespace Oxide.Plugins
                 ["NoPlayersSetup"] = "There are no players setup.",
                 ["NodeSpawned"] = "A new node spawned in place of your old one thanks to your buff!",
                 ["RespecNoCustom"] = "You do not have enough {0} for this.",
+                ["RespecCurrencyInvalid"] = "Respecs cannot be paid for because the respec currency is not set up correctly. Contact your administrator.",
                 ["UIToggleXP"] = "Toggle the xp indicator that is displayed when gaining xp.",
                 ["ON"] = "ON",
                 ["OFF"] = "OFF",
@@ -5553,29 +5629,21 @@ namespace Oxide.Plugins
             {
                 if (permName.Equals("skilltree." + perm.ToString(), StringComparison.OrdinalIgnoreCase))
                 {
-                    foreach (var user in permission.GetUsersInGroup(name))
+                    foreach (var player in BasePlayer.activePlayerList)
                     {
-                        var id = user.Split(' ')[0];
-                        var player = BasePlayer.Find(id);
-                        if (player != null) Player.Message(player, lang.GetMessage("PermUpdateDelay", this, player.UserIDString), config.misc_settings.ChatID);
-                        QueueInstanceDataUpdate(id);
+                        if (player == null || !permission.UserHasGroup(player.UserIDString, name)) continue;
+                        Player.Message(player, lang.GetMessage("PermUpdateDelay", this, player.UserIDString), config.misc_settings.ChatID);
+                        QueueInstanceDataUpdate(player.UserIDString);
                     }
                     return;
                 }
             }
-            if (permName.Equals("skilltree.all", StringComparison.OrdinalIgnoreCase))
+            if (permName.Equals("skilltree.all", StringComparison.OrdinalIgnoreCase) || TrackedPermissionPerms.Contains(permName))
             {
-                foreach (var user in permission.GetUsersInGroup(name))
+                foreach (var player in BasePlayer.activePlayerList)
                 {
-                    QueueInstanceDataUpdate(user.Split(' ')[0]);
-                }
-                return;
-            }
-            else if (TrackedPermissionPerms.Contains(permName))
-            {
-                foreach (var user in permission.GetUsersInGroup(name))
-                {
-                    QueueInstanceDataUpdate(user.Split(' ')[0]);
+                    if (player == null || !permission.UserHasGroup(player.UserIDString, name)) continue;
+                    QueueInstanceDataUpdate(player.UserIDString);
                 }
                 return;
             }
@@ -5600,11 +5668,11 @@ namespace Oxide.Plugins
         }
 
         Timer InstanceDataUpdateTimer;
-        List<string> InstanceDataPlayerQueue = new List<string>();
+        HashSet<string> InstanceDataPlayerQueue = new HashSet<string>();
 
         void QueueInstanceDataUpdate(string playerID)
         {
-            if (!InstanceDataPlayerQueue.Contains(playerID)) InstanceDataPlayerQueue.Add(playerID);
+            InstanceDataPlayerQueue.Add(playerID);
             if (InstanceDataUpdateTimer == null || InstanceDataUpdateTimer.Destroyed)
             {
                 if (config.misc_settings.enableDebug) Puts("Initializing timer to update node permissions. Permissions will update in 10 seconds.");
@@ -6115,6 +6183,17 @@ namespace Oxide.Plugins
                         HandleBearBuff(player, info, damageType);
                         return null;
                     }
+                    if (info.damageTypes.Has(Rust.DamageType.BeeSting))
+                    {
+                        if (bd.GetBuff(Buff.No_Bee_Damage, out _))
+                        {
+                            info.damageTypes.ScaleAll(0f);
+                            return null;
+                        }
+                        AddRegenDelay(player);
+                        return null;
+                    }
+
                     var damage = info.damageTypes.GetMajorityDamageType();
                     switch (damage)
                     {
@@ -6127,14 +6206,6 @@ namespace Oxide.Plugins
                             if (bd.GetBuff(Buff.No_Cold_Damage, out _))
                             {
                                 player.metabolism.temperature.SetValue(20f);
-                                info.damageTypes.ScaleAll(0f);
-                                return null;
-                            }
-                            else AddRegenDelay(player);
-                            return null;
-                        case Rust.DamageType.BeeSting:
-                            if (bd.GetBuff(Buff.No_Bee_Damage, out _))
-                            {
                                 info.damageTypes.ScaleAll(0f);
                                 return null;
                             }
@@ -7011,7 +7082,13 @@ namespace Oxide.Plugins
                     xp_modifier = config.tools_black_white_list_settings.power_tool_modifier.skinning_xp_modifier;
                     luck_modifier = config.tools_black_white_list_settings.power_tool_modifier.skinning_luck_modifier;
                 }
-                bool isFinalHit = dispenser.containedItems.FirstOrDefault(x => x.amount > 0) == null;
+                bool isFinalHit = true;
+                for (int i = 0; i < dispenser.containedItems.Count; i++)
+                {
+                    if (dispenser.containedItems[i].amount <= 0) continue;
+                    isFinalHit = false;
+                    break;
+                }
                 // Old award xp spot
 
                 var nightAmount = TOD_Sky.Instance.IsNight ? Convert.ToInt32(item.amount * ((config.xp_settings.night_settings.night_skinning_yield_modifier - 1) * gather_modifier)) : 0;
@@ -8753,9 +8830,15 @@ namespace Oxide.Plugins
         }
 
         bool HandlingCookingUltimate = false;
+        bool TeaXpEnabled;
+
         object OnPlayerAddModifiers(BasePlayer player, Item item, ItemModConsumable consumable)
         {
             if (HandlingCookingUltimate) return null;
+
+            if (TeaXpEnabled && item?.info != null && config.xp_settings.xp_sources.Teas.TryGetValue(item.info.shortname, out var teaXp) && teaXp > 0)
+                AwardXP(player, teaXp, null, false, false, nameof(config.xp_settings.xp_sources.Teas));
+
             BuffDetails bd;
             if (!GetBuffDetails(player.userID, out bd))
             {
@@ -10054,7 +10137,12 @@ namespace Oxide.Plugins
 
         string RollTea()
         {
-            var totalWeight = config.buff_settings.tea_looter_settings.TeaDropTable.Sum(x => x.Value);
+            var totalWeight = 0;
+            foreach (var tea in config.buff_settings.tea_looter_settings.TeaDropTable)
+            {
+                if (tea.Value <= 0) continue;
+                totalWeight += tea.Value;
+            }
             var roll = UnityEngine.Random.Range(1, totalWeight + 1);
 
             var count = 0;
@@ -10179,6 +10267,9 @@ namespace Oxide.Plugins
             var foundNewContent = false;
             if (HandlePermissions()) foundNewContent = true;
             LoadMessages();
+
+            if (!IsValidRespecCurrency(config.general_settings.respec_currency))
+                PrintWarning($"The respec currency \"{config.general_settings.respec_currency}\" is not valid. Use scrap, economics, srp, shoppystock or custom. Paid respecs will be refused until it is corrected.");
 
             if (config.xp_settings.xPCapSettings.cap > 0)
             {
@@ -10347,6 +10438,12 @@ namespace Oxide.Plugins
                 foundNewContent = true;
             }
 
+            if (config.buff_settings.track_blacklist.Count == 0)
+            {
+                config.buff_settings.track_blacklist = DefaultTrackBlacklist;
+                foundNewContent = true;
+            }
+
             if (config.loot_settings.mining_loot_table.Count == 0)
             {
                 config.loot_settings.mining_loot_table = DefaultLootItems;
@@ -10467,6 +10564,30 @@ namespace Oxide.Plugins
                 config.buff_settings.tea_looter_settings.TeaDropTable = DefaultTeaWeights;
                 foundNewContent = true;
             }
+            else
+            {
+                foreach (var tea in DefaultTeaWeights)
+                {
+                    if (config.buff_settings.tea_looter_settings.TeaDropTable.ContainsKey(tea.Key)) continue;
+                    config.buff_settings.tea_looter_settings.TeaDropTable.Add(tea.Key, tea.Value);
+                    foundNewContent = true;
+                }
+            }
+
+            if (config.xp_settings.xp_sources.Teas.IsNullOrEmpty())
+            {
+                config.xp_settings.xp_sources.Teas = DefaultTeaXP;
+                foundNewContent = true;
+            }
+
+            TeaXpEnabled = false;
+            foreach (var tea in config.xp_settings.xp_sources.Teas)
+            {
+                if (tea.Value <= 0) continue;
+                TeaXpEnabled = true;
+                break;
+            }
+            if (TeaXpEnabled) Subscribe(nameof(OnPlayerAddModifiers));
 
             if (config.buff_settings.forager_settings.displayColours.IsNullOrEmpty())
             {
@@ -10504,7 +10625,14 @@ namespace Oxide.Plugins
             if (config.ultimate_settings.ultimate_raiding.use_real_MLRS_entity)
             {
                 //MLRSRepairTimer = timer.Once(10, () => { });
-                mlrs = BaseNetworkable.serverEntities.OfType<MLRS>()?.FirstOrDefault();
+                mlrs = null;
+                foreach (var entity in BaseNetworkable.serverEntities)
+                {
+                    var foundMlrs = entity as MLRS;
+                    if (foundMlrs == null) continue;
+                    mlrs = foundMlrs;
+                    break;
+                }
                 if (mlrs == null)
                 {
                     Puts("No MLRS found on map. Disabling option to use for raiding ultimate.");
@@ -11017,9 +11145,9 @@ namespace Oxide.Plugins
                             {
                                 string command = command_string[0];
                                 List<string> args = Pool.Get<List<string>>();
-                                foreach (var arg in command_string.Skip(1))
+                                for (int i = 1; i < command_string.Length; i++)
                                 {
-                                    args.Add(arg.Replace("{id}", player.UserIDString).Replace("{name}", player.displayName));
+                                    args.Add(command_string[i].Replace("{id}", player.UserIDString).Replace("{name}", player.displayName));
                                 }
                                 if (command.Equals("say", StringComparison.OrdinalIgnoreCase))
                                 {
@@ -11080,19 +11208,16 @@ namespace Oxide.Plugins
                         error = "RunResetCommands Error 2";
                         string command = command_string[0];
                         List<string> args = Pool.Get<List<string>>();
-                        foreach (var arg in command_string.Skip(1))
+                        for (int i = 1; i < command_string.Length; i++)
                         {
-                            var replaced = arg.Replace("{id}", playerID);
+                            var replaced = command_string[i].Replace("{id}", playerID);
                             if (replaced.Contains("{name}"))
                             {
                                 string name = null;
-                                foreach (var player in BasePlayer.allPlayerList)
+                                if (ulong.TryParse(playerID, out var resetUserID))
                                 {
-                                    if (player.UserIDString == playerID)
-                                    {
-                                        name = player.displayName;
-                                        break;
-                                    }
+                                    var resetPlayer = BasePlayer.FindAwakeOrSleepingByID(resetUserID);
+                                    if (resetPlayer != null) name = resetPlayer.displayName;
                                 }
                                 replaced = replaced.Replace("{name}", name ?? playerID);
                             }
@@ -11193,7 +11318,7 @@ namespace Oxide.Plugins
             var skinID = arg.GetUInt64(3);
 
             string displayName = null;
-            if (arg.Args.Length > 4) displayName = string.Join(" ", arg.Args.Skip(4));
+            if (arg.Args.Length > 4) displayName = JoinArgs(arg, 4);
             var item = ItemManager.CreateByName(arg.GetString(1), quantity, skinID);
             if (!string.IsNullOrEmpty(displayName)) item.name = displayName;
             target.GiveItem(item);
@@ -11319,6 +11444,75 @@ namespace Oxide.Plugins
         }
 
         List<ItemDefinition> ItemDefinitions;
+        string JoinArgs(ConsoleSystem.Arg arg, int start, int end = -1, string separator = " ")
+        {
+            if (arg == null || arg.Args == null) return string.Empty;
+            if (end < 0 || end > arg.Args.Length) end = arg.Args.Length;
+            if (start < 0) start = 0;
+            if (start >= end) return string.Empty;
+
+            var sb = Pool.Get<StringBuilder>();
+            try
+            {
+                for (int i = start; i < end; i++)
+                {
+                    if (i > start) sb.Append(separator);
+                    sb.Append(arg.GetString(i));
+                }
+
+                return sb.ToString();
+            }
+            finally
+            {
+                Pool.FreeUnmanaged(ref sb);
+            }
+        }
+
+        string JoinPlayerNames(IEnumerable<BasePlayer> players, string separator = ", ")
+        {
+            if (players == null) return string.Empty;
+
+            var sb = Pool.Get<StringBuilder>();
+            try
+            {
+                foreach (var target in players)
+                {
+                    if (target == null) continue;
+                    if (sb.Length > 0) sb.Append(separator);
+                    sb.Append(target.displayName);
+                }
+
+                return sb.ToString();
+            }
+            finally
+            {
+                Pool.FreeUnmanaged(ref sb);
+            }
+        }
+
+        string JoinSkinningBuffNames(string userID, string separator, bool onlyEnabled)
+        {
+            var skinningBuffs = config.ultimate_settings.ultimate_skinning.enabled_buffs;
+            if (skinningBuffs == null || skinningBuffs.Count == 0) return string.Empty;
+
+            var sb = Pool.Get<StringBuilder>();
+            try
+            {
+                foreach (var animalBuff in skinningBuffs)
+                {
+                    if (onlyEnabled && animalBuff.Value <= 0) continue;
+                    if (sb.Length > 0) sb.Append(separator);
+                    sb.Append(lang.GetMessage(animalBuff.Key.ToString().ToLower(), this, userID));
+                }
+
+                return sb.ToString();
+            }
+            finally
+            {
+                Pool.FreeUnmanaged(ref sb);
+            }
+        }
+
         List<ItemDefinition> GetCleanItemDefinitions()
         {
             if (ItemDefinitions != null) return ItemDefinitions;
@@ -11594,13 +11788,15 @@ namespace Oxide.Plugins
                         arg.ReplyWith($"No player found that matched {searchTerm}");
                         return null;
 
-                    case 1: return found.First();
+                    case 1:
+                        foreach (var member in found) return member;
+                        return null;
                     default:
                         foreach (var member in found)
                             if (member.displayName == searchTerm)
                                 return member;
 
-                        arg.ReplyWith(string.Format("Found multiple matches: {0}", string.Join(", ", found.Select(x => x.displayName))));
+                        arg.ReplyWith(string.Format("Found multiple matches: {0}", JoinPlayerNames(found)));
                         return null;
                 }
             }
@@ -11613,7 +11809,8 @@ namespace Oxide.Plugins
         BasePlayer FindPlayerByID(string id, BasePlayer searchingPlayer = null, bool consoleMsg = true)
         {
             if (!id.IsSteamId()) return null;
-            var player = BasePlayer.activePlayerList.Where(x => x.UserIDString == id).FirstOrDefault();
+            BasePlayer player = null;
+            if (ulong.TryParse(id, out var searchID)) player = BasePlayer.FindByID(searchID);
             if (player == null)
             {
                 if (searchingPlayer != null) PrintToChat(searchingPlayer, $"No player found matching ID: {id}");
@@ -11624,35 +11821,43 @@ namespace Oxide.Plugins
 
         private BasePlayer FindPlayerByName(string Playername, BasePlayer SearchingPlayer = null, bool consoleMsg = true)
         {
-            var lowered = Playername;
-            var targetList = BasePlayer.allPlayerList.Where(x => x.displayName.Contains(lowered, System.Globalization.CompareOptions.IgnoreCase)).OrderBy(x => x.displayName.Length);
-            if (targetList.Count() == 1)
+            var matches = Pool.Get<List<BasePlayer>>();
+            try
             {
-                return targetList.First();
-            }
-            if (targetList.Count() > 1)
-            {
-                if (targetList.First().displayName.Equals(Playername, StringComparison.OrdinalIgnoreCase))
+                foreach (var target in BasePlayer.allPlayerList)
                 {
-                    return targetList.First();
+                    if (target == null || string.IsNullOrEmpty(target.displayName)) continue;
+                    if (!target.displayName.Contains(Playername, CompareOptions.IgnoreCase)) continue;
+                    matches.Add(target);
                 }
+
+                if (matches.Count == 0)
+                {
+                    if (SearchingPlayer != null)
+                    {
+                        PrintToChat(SearchingPlayer, string.Format(lang.GetMessage("NoMatch", this, SearchingPlayer.UserIDString), Playername));
+                    }
+                    else if (consoleMsg) Puts(string.Format(lang.GetMessage("NoMatch", this), Playername));
+                    return null;
+                }
+
+                matches.Sort((a, b) => a.displayName.Length.CompareTo(b.displayName.Length));
+
+                if (matches.Count == 1) return matches[0];
+
+                if (matches[0].displayName.Equals(Playername, StringComparison.OrdinalIgnoreCase)) return matches[0];
+
                 if (SearchingPlayer != null)
                 {
-                    PrintToChat(SearchingPlayer, string.Format(lang.GetMessage("MorePlayersFound", this, SearchingPlayer.UserIDString), String.Join(",", targetList.Select(x => x.displayName))));
+                    PrintToChat(SearchingPlayer, string.Format(lang.GetMessage("MorePlayersFound", this, SearchingPlayer.UserIDString), JoinPlayerNames(matches, ",")));
                 }
-                else if (consoleMsg) Puts(string.Format(lang.GetMessage("MorePlayersFound", this), String.Join(",", targetList.Select(x => x.displayName))));
+                else if (consoleMsg) Puts(string.Format(lang.GetMessage("MorePlayersFound", this), JoinPlayerNames(matches, ",")));
                 return null;
             }
-            if (targetList.Count() == 0)
+            finally
             {
-                if (SearchingPlayer != null)
-                {
-                    PrintToChat(SearchingPlayer, string.Format(lang.GetMessage("NoMatch", this, SearchingPlayer.UserIDString), Playername));
-                }
-                else if (consoleMsg) Puts(string.Format(lang.GetMessage("NoMatch", this), Playername));
-                return null;
+                Pool.FreeUnmanaged(ref matches);
             }
-            return null;
         }
 
         bool RollSuccessful(float luck)
@@ -11902,7 +12107,7 @@ namespace Oxide.Plugins
             bool isModified = false;
             var hook = Interface.CallHook("CanGainXp", userid, plugin, value);
             if (hook != null) return;
-            var player = BasePlayer.activePlayerList.FirstOrDefault(x => x.userID == userid);
+            var player = BasePlayer.FindByID(userid);
             if (player != null && player.IsConnected) AwardXP(player, value, null, noMod, true, plugin, isModified);
             else AssignPendingXP(userid, value, noMod);
         }
@@ -12287,9 +12492,7 @@ namespace Oxide.Plugins
                 totalPoints += t.Value.points_spent;
             }
 
-            var total = Math.Round(totalPoints * cost, 2);
-            if (config.general_settings.respec_cost_cap > 0 && total > config.general_settings.respec_cost_cap) total = config.general_settings.respec_cost_cap;
-            return total;
+            return RoundRespecCost(totalPoints * cost);
         }
 
         int GetPointsToRespec(BasePlayer player, PlayerInfo playerData, string tree)
@@ -12313,11 +12516,20 @@ namespace Oxide.Plugins
                 var totalSpent = 0;
                 foreach (var _tree in treeData.trees)
                     totalSpent += _tree.Value.points_spent;
-                cost = Math.Round(totalSpent * respec_cost, 2);
+                cost = totalSpent * respec_cost;
             }
-            else cost = Math.Round(GetPointsToRespec(player, playerData, tree) * respec_cost, 2);
+            else cost = GetPointsToRespec(player, playerData, tree) * respec_cost;
 
-            if (config.general_settings.respec_cost_cap > 0 && cost > config.general_settings.respec_cost_cap) cost = config.general_settings.respec_cost_cap;
+            return RoundRespecCost(cost);
+        }
+
+        double RoundRespecCost(double cost)
+        {
+            var wholeNumbers = !"economics".Equals(config.general_settings.respec_currency, StringComparison.OrdinalIgnoreCase);
+            var cap = config.general_settings.respec_cost_cap;
+            cost = Math.Round(cost, 2);
+            if (wholeNumbers) cost = Math.Ceiling(cost);
+            if (cap > 0 && cost > cap) cost = wholeNumbers ? Math.Max(1, Math.Floor(cap)) : cap;
             return cost;
         }
 
@@ -12500,7 +12712,7 @@ namespace Oxide.Plugins
                             break;
 
                         case Buff.Skinning_Ultimate:
-                            nodeData.description = string.Format(lang.GetMessage(nodeData.buffInfo.Key.ToString(), this, player.UserIDString), config.ultimate_settings.ultimate_skinning.enabled_buffs.FirstOrDefault(x => x.Value > 0).Value > 0 ? string.Format(string.Join("</color>, <color=#42f105>", config.ultimate_settings.ultimate_skinning.enabled_buffs.Where(x => x.Value > 0).Select(x => lang.GetMessage(x.Key.ToString().ToLower(), this, player.UserIDString)))) : "");
+                            nodeData.description = string.Format(lang.GetMessage(nodeData.buffInfo.Key.ToString(), this, player.UserIDString), JoinSkinningBuffNames(player.UserIDString, "</color>, <color=#42f105>", true));
                             break;
 
                         case Buff.Medical_Ultimate:
@@ -12606,7 +12818,7 @@ namespace Oxide.Plugins
                     else nodeData.level_current = playerData.buff_values[node.Key];
                     ni.points_spent += nodeData.level_current;
 
-                    SetNodePoints(player, nodeData, bd, playerData, cfg.Key, node.Key);
+                    SetNodePoints(player, nodeData, bd, playerData, cfg.Key, node.Key, config.notification_settings.chatMessageNotificationSettings.ultimate_messages_on_connect);
                 }
 
                 
@@ -12732,7 +12944,7 @@ namespace Oxide.Plugins
             Pool.FreeUnmanaged(ref items);
         }
 
-        void SetNodePoints(BasePlayer player, NodeInfo nodeData, BuffDetails bd, PlayerInfo playerData, string tree, string node)
+        void SetNodePoints(BasePlayer player, NodeInfo nodeData, BuffDetails bd, PlayerInfo playerData, string tree, string node, bool sendUltimateMessages = true)
         {
             if (nodeData.level_current == 0) return;
             bd.AddBuff(nodeData.buffInfo.Key, nodeData.level_current * nodeData.value_per_buff);
@@ -12750,7 +12962,7 @@ namespace Oxide.Plugins
                 case Buff.Raiding_Ultimate:
                 case Buff.Woodcutting_Ultimate:
                 case Buff.Cooking_Ultimate:
-                    HandleUltimateToggle(player, nodeData.buffInfo.Key, playerData);
+                    HandleUltimateToggle(player, nodeData.buffInfo.Key, playerData, sendUltimateMessages);
                     break;
                 case Buff.ExtraPockets:
                     if (playerData.extra_pockets_button) SendExtraPocketsButton(player);
@@ -12775,8 +12987,8 @@ namespace Oxide.Plugins
                 if (results.Count == 0) return "";
                 if (results.Count == 1) return lang.GetMessage(results[0], this, userid);
                 var result = lang.GetMessage(results[0], this, userid);
-                foreach (var r in results.Skip(1))
-                    result += (", " + lang.GetMessage(r, this, userid));
+                for (int i = 1; i < results.Count; i++)
+                    result += (", " + lang.GetMessage(results[i], this, userid));
 
                 return result;
             }
@@ -13382,7 +13594,7 @@ namespace Oxide.Plugins
             if (!arg.HasArgs(1)) return;
 
             if (!int.TryParse(arg.Args[0], out var index)) return;
-            var tree = string.Join("_", arg.Args.Skip(1));
+            var tree = JoinArgs(arg, 1, -1, "_");
             SendBaseMenu(player, tree, config.general_settings.respecType == RespecType.Tree);
             var container = new CuiElementContainer();
             TreeNavButtons(player, Math.Max(0, Trees.IndexOf(tree)), container);
@@ -13561,7 +13773,8 @@ namespace Oxide.Plugins
             if (config.general_settings.respec_currency.Equals("scrap", StringComparison.OrdinalIgnoreCase))
             {
                 var found = 0;
-                var allItems = AllItems(player);
+                List<Item> allItems = Pool.Get<List<Item>>();
+                player.inventory.GetAllItems(allItems);
                 try
                 {
                     foreach (var item in allItems)
@@ -13662,7 +13875,8 @@ namespace Oxide.Plugins
             }
             else if (config.general_settings.respec_currency.Equals("custom", StringComparison.OrdinalIgnoreCase))
             {
-                var allItems = AllItems(player);
+                List<Item> allItems = Pool.Get<List<Item>>();
+                player.inventory.GetAllItems(allItems);
                 try
                 {
                     var found = 0;
@@ -13701,6 +13915,11 @@ namespace Oxide.Plugins
                 {
                     Pool.FreeUnmanaged(ref allItems);
                 }
+            }
+            else
+            {
+                SendPlayerMessage(player, lang.GetMessage("RespecCurrencyInvalid", this, player.UserIDString), config.misc_settings.messageSettings.RespecFail);
+                return false;
             }
             return true;
         }
@@ -14153,7 +14372,7 @@ namespace Oxide.Plugins
                 }
             }
 
-            var name = String.Join(" ", arg.Args.Take(arg.Args.Length -  1));
+            var name = JoinArgs(arg, 0, arg.Args.Length - 1);
             var target = name.IsNumeric() ? FindPlayerByID(name, admin ?? null) : FindPlayerByName(name, admin ?? null);
             if (target == null)
             {
@@ -14205,13 +14424,13 @@ namespace Oxide.Plugins
                 Player.Message(player, lang.GetMessage("GiveXPUsage", this, player.UserIDString), config.misc_settings.ChatID);
                 return;
             }
-            if (!args.Last().IsNumeric())
+            if (!args[args.Length - 1].IsNumeric())
             {
                 Player.Message(player, lang.GetMessage("XPLastArg", this, player.UserIDString), config.misc_settings.ChatID);
                 return;
             }
-            var xp = Convert.ToDouble(args.Last());
-            var name = String.Join(" ", args.Take(args.Length - 1));
+            var xp = Convert.ToDouble(args[args.Length - 1]);
+            var name = string.Join(" ", args, 0, args.Length - 1);
             var target = FindPlayerByName(name, player);
             if (target == null) return;
             AwardXP(target, xp, null, false, false, "chat command");
@@ -14233,7 +14452,7 @@ namespace Oxide.Plugins
                 return;
             }
             var amount = arg.GetInt(arg.Args.Length - 1);
-            var name = String.Join(" ", arg.Args.Take(arg.Args.Length - 1));
+            var name = JoinArgs(arg, 0, arg.Args.Length - 1);
             var target = name.IsNumeric() ? FindPlayerByID(name, player ?? null) : FindPlayerByName(name, player ?? null);
             if (target == null)
             {
@@ -14597,13 +14816,13 @@ namespace Oxide.Plugins
         void GiveSkillPoints(BasePlayer player, string command, string[] args)
         {
             if (!permission.UserHasPermission(player.UserIDString, "skilltree.admin")) return;
-            if (args.Length < 2 || !args.Last().IsNumeric())
+            if (args.Length < 2 || !args[args.Length - 1].IsNumeric())
             {
                 Player.Message(player, lang.GetMessage("GiveSPUsage", this, player.UserIDString), config.misc_settings.ChatID);
                 return;
             }
-            var amount = Convert.ToInt32(args.Last());
-            var target = FindPlayerByName(String.Join(" ", args.Take(args.Length - 1)), player);
+            var amount = Convert.ToInt32(args[args.Length - 1]);
+            var target = FindPlayerByName(string.Join(" ", args, 0, args.Length - 1), player);
             if (target == null) return;
 
             GiveSkillPoints(target, amount);
@@ -14692,6 +14911,7 @@ namespace Oxide.Plugins
                 if (p.isMounted) p.EnsureDismounted();
                 DoClear(p, true);
                 LoggingOff(p, true);
+                CuiHelper.DestroyUi(p, "ExtraPocketsButton");
             }
 
             List<string> files = Pool.Get<List<string>>();
@@ -14833,6 +15053,7 @@ namespace Oxide.Plugins
                     if (p.isMounted) p.EnsureDismounted();
                     DoClear(p, true);
                     LoggingOff(p, true);
+                    CuiHelper.DestroyUi(p, "ExtraPocketsButton");
                 }
             }
             buffDetails.Clear();
@@ -15501,7 +15722,7 @@ namespace Oxide.Plugins
 
         void AwardEventWinnerXP(ulong winnerID, double xp)
         {
-            var player = BasePlayer.activePlayerList.FirstOrDefault(x => x.userID == winnerID);
+            var player = BasePlayer.FindByID(winnerID);
             if (player != null) AwardXP(player, xp, null, false, false, "Event");
         }
 
@@ -15926,6 +16147,7 @@ namespace Oxide.Plugins
             foreach (var sub in subscriptions)
             {
                 if (sub.Key == nameof(OnPlayerInput) && !config.chat_commands.use_input_key_boat) continue;
+                if (sub.Key == nameof(OnPlayerAddModifiers) && TeaXpEnabled) continue;
                 sub.Value.subscribers.Remove(id);
                 if (sub.Value.isSubscribed && !sub.Value.Required())
                 {
@@ -15954,6 +16176,7 @@ namespace Oxide.Plugins
             foreach (var sub in subscriptions)
             {
                 if (sub.Key == nameof(OnPlayerInput) && !config.chat_commands.use_input_key_boat) continue;
+                if (sub.Key == nameof(OnPlayerAddModifiers) && TeaXpEnabled) continue;
                 if (!sub.Value.buffs.Contains(buff)) continue;
                 sub.Value.AddPlayer(id);
                 if (!sub.Value.isSubscribed)
@@ -15998,6 +16221,7 @@ namespace Oxide.Plugins
             foreach (var sub in subscriptions)
             {
                 if (sub.Key == nameof(OnPlayerInput) && !config.chat_commands.use_input_key_boat) continue;
+                if (sub.Key == nameof(OnPlayerAddModifiers) && TeaXpEnabled) continue;
                 if (!sub.Value.buffs.Contains(buff)) continue;
                 sub.Value.RemovePlayer(id);
                 if (sub.Value.isSubscribed && !sub.Value.Required())
@@ -16021,6 +16245,7 @@ namespace Oxide.Plugins
             foreach (var sub in subscriptions)
             {
                 if (sub.Key == nameof(OnPlayerInput) && !config.chat_commands.use_input_key_boat) continue;
+                if (sub.Key == nameof(OnPlayerAddModifiers) && TeaXpEnabled) continue;
                 if (!sub.Value.buffs.Contains(changed)) continue;
 
                 bool needed = false;
@@ -16066,6 +16291,7 @@ namespace Oxide.Plugins
                 foreach (var sub in subscriptions)
                 {
                     if (sub.Key == nameof(OnPlayerInput) && !config.chat_commands.use_input_key_boat) continue;
+                    if (sub.Key == nameof(OnPlayerAddModifiers) && TeaXpEnabled) continue;
                     Unsubscribe(sub.Key);
                     sub.Value.Unsubscribed();
                 }
@@ -16079,6 +16305,7 @@ namespace Oxide.Plugins
                         Unsubscribe(nameof(OnPlayerInput));
                         continue;
                     }
+                    if (sub.Key == nameof(OnPlayerAddModifiers) && TeaXpEnabled) continue;
                     if (!sub.Value.Required())
                     {
                         sub.Value.Unsubscribed();
@@ -16810,8 +17037,17 @@ namespace Oxide.Plugins
             }
 
             var animals = FindEntitiesOfType<BaseEntity>(player.transform.position, 300f);
-            animals.RemoveAll(x => x.skinID > 0 || !IsAnimal(x, !config.buff_settings.track_exclude_critters));
-            BaseEntity animal = animals.Count > 0 ? animals.OrderBy(x => Vector3.Distance(x.transform.position, player.transform.position)).First() : null;
+            animals.RemoveAll(x => x.skinID > 0 || !IsAnimal(x) || config.buff_settings.track_blacklist.Contains(x.ShortPrefabName));
+            BaseEntity animal = null;
+            var closestDistance = float.MaxValue;
+            var searchOrigin = player.transform.position;
+            for (int i = 0; i < animals.Count; i++)
+            {
+                var sqrDistance = (animals[i].transform.position - searchOrigin).sqrMagnitude;
+                if (sqrDistance >= closestDistance) continue;
+                closestDistance = sqrDistance;
+                animal = animals[i];
+            }
 
             if (animal == null)
             {
@@ -16831,9 +17067,8 @@ namespace Oxide.Plugins
             Pool.FreeUnmanaged(ref animals);
         }
 
-        bool IsAnimal(BaseEntity entity, bool includeCritters = true)
+        bool IsAnimal(BaseEntity entity)
         {
-            if (!includeCritters && (entity is CritterAnimal || entity is SwimmingNPC)) return false;
             return (entity is BaseNPC2 && !(entity is ScientistNPC2)) || entity is BaseAnimalNPC || entity is WildlifeHazard;
         }
 
@@ -17983,33 +18218,33 @@ namespace Oxide.Plugins
             return pcdData.pEntity.TryGetValue(player.userID, out playerData) && playerData.ultimate_settings.TryGetValue(buff, out buffSettings) && buffSettings.enabled;
         }
 
-        void HandleUltimateToggle(BasePlayer player, Buff buff, PlayerInfo pi)
+        void HandleUltimateToggle(BasePlayer player, Buff buff, PlayerInfo pi, bool sendMessages = true)
         {
             // Add handles here.
 
             UltimatePlayerSettings ups;
             if (!pi.ultimate_settings.TryGetValue(buff, out ups)) pi.ultimate_settings.Add(buff, ups = new UltimatePlayerSettings());
-            if (!ups.enabled) Player.Message(player, string.Format(lang.GetMessage("UltimateDisabledMessage", this, player.UserIDString), lang.GetMessage("UI" + buff.ToString(), this, player.UserIDString)), config.misc_settings.ChatID);
+            if (!ups.enabled && sendMessages) Player.Message(player, string.Format(lang.GetMessage("UltimateDisabledMessage", this, player.UserIDString), lang.GetMessage("UI" + buff.ToString(), this, player.UserIDString)), config.misc_settings.ChatID);
 
             if (buff == Buff.Mining_Ultimate)
             {
                 if (ups.enabled)
                 {
-                    Player.Message(player, string.Format(lang.GetMessage("UltimateToggleOnMining", this, player.UserIDString), config.ultimate_settings.ultimate_mining.distance_from_player, config.ultimate_settings.ultimate_mining.find_node_cmd, config.ultimate_settings.ultimate_mining.cooldown), config.misc_settings.ChatID);
+                    if (sendMessages) Player.Message(player, string.Format(lang.GetMessage("UltimateToggleOnMining", this, player.UserIDString), config.ultimate_settings.ultimate_mining.distance_from_player, config.ultimate_settings.ultimate_mining.find_node_cmd, config.ultimate_settings.ultimate_mining.cooldown), config.misc_settings.ChatID);
                 }
             }
             if (buff == Buff.Vehicle_Ultimate && GetBuffDetails(player.userID, out var buffData) && buffData.GetBuff(buff, out var value))
             {
                 if (ups.enabled)
                 {
-                    Player.Message(player, string.Format(lang.GetMessage("UltimateToggleOnVehicle", this, player.UserIDString), value * 100), config.misc_settings.ChatID);
+                    if (sendMessages) Player.Message(player, string.Format(lang.GetMessage("UltimateToggleOnVehicle", this, player.UserIDString), value * 100), config.misc_settings.ChatID);
                 }
             }
             if (buff == Buff.Medical_Ultimate)
             {
                 if (ups.enabled)
                 {
-                    Player.Message(player, string.Format(lang.GetMessage("UltimateToggleOnMedical", this, player.UserIDString), config.ultimate_settings.ultimate_medical.resurrection_chance), config.misc_settings.ChatID);
+                    if (sendMessages) Player.Message(player, string.Format(lang.GetMessage("UltimateToggleOnMedical", this, player.UserIDString), config.ultimate_settings.ultimate_medical.resurrection_chance), config.misc_settings.ChatID);
                 }
                 else CuiHelper.DestroyUi(player, "SkillTree_MedicalUltimate_ResurrectionButton");
             }
@@ -18017,7 +18252,7 @@ namespace Oxide.Plugins
             {
                 if (ups.enabled)
                 {
-                    Player.Message(player, string.Format(lang.GetMessage("UltimateToggleOnHarvester", this, player.UserIDString), config.ultimate_settings.ultimate_harvesting.gene_chat_command, config.ultimate_settings.ultimate_harvesting.cooldown), config.misc_settings.ChatID);
+                    if (sendMessages) Player.Message(player, string.Format(lang.GetMessage("UltimateToggleOnHarvester", this, player.UserIDString), config.ultimate_settings.ultimate_harvesting.gene_chat_command, config.ultimate_settings.ultimate_harvesting.cooldown), config.misc_settings.ChatID);
                 }
             }
 
@@ -18025,7 +18260,7 @@ namespace Oxide.Plugins
             {
                 if (ups.enabled)
                 {
-                    Player.Message(player, string.Format(lang.GetMessage("UltimateToggleOnBuildCraft", this, player.UserIDString), config.ultimate_settings.ultimate_buildCraft.success_chance), config.misc_settings.ChatID);
+                    if (sendMessages) Player.Message(player, string.Format(lang.GetMessage("UltimateToggleOnBuildCraft", this, player.UserIDString), config.ultimate_settings.ultimate_buildCraft.success_chance), config.misc_settings.ChatID);
                 }
             }
 
@@ -18033,7 +18268,7 @@ namespace Oxide.Plugins
             {
                 if (ups.enabled)
                 {
-                    Player.Message(player, string.Format(lang.GetMessage("UltimateToggleOnWoodcutting", this, player.UserIDString), config.ultimate_settings.ultimate_woodcutting.distance_from_player), config.misc_settings.ChatID);
+                    if (sendMessages) Player.Message(player, string.Format(lang.GetMessage("UltimateToggleOnWoodcutting", this, player.UserIDString), config.ultimate_settings.ultimate_woodcutting.distance_from_player), config.misc_settings.ChatID);
                 }
             }
 
@@ -18041,7 +18276,7 @@ namespace Oxide.Plugins
             {
                 if (ups.enabled)
                 {
-                    Player.Message(player, lang.GetMessage("UltimateToggleOnScavengers", this, player.UserIDString), config.misc_settings.ChatID);
+                    if (sendMessages) Player.Message(player, lang.GetMessage("UltimateToggleOnScavengers", this, player.UserIDString), config.misc_settings.ChatID);
                 }
             }
 
@@ -18067,7 +18302,7 @@ namespace Oxide.Plugins
                         if (config.ultimate_settings.ultimate_combat.players_enabled) formattedString += lang.GetMessage("CombatUltimateAnd", this, player.UserIDString);
                     }
                     if (config.ultimate_settings.ultimate_combat.players_enabled) formattedString += lang.GetMessage("CombatUltimatePlayers", this, player.UserIDString);
-                    Player.Message(player, string.Format(lang.GetMessage("CombatUltimateToggleOnMessage", this, player.UserIDString), config.ultimate_settings.ultimate_combat.health_scale * 100, formattedString), config.misc_settings.ChatID);
+                    if (sendMessages) Player.Message(player, string.Format(lang.GetMessage("CombatUltimateToggleOnMessage", this, player.UserIDString), config.ultimate_settings.ultimate_combat.health_scale * 100, formattedString), config.misc_settings.ChatID);
                     //Player.Message(player, $"You will now receive <color=#DFF008>{config.ultimate_settings.ultimate_combat.health_scale * 100}%</color> of the damage as health when damaging {formattedString}.", config.misc_settings.ChatID);
                 }
             }
@@ -18075,7 +18310,7 @@ namespace Oxide.Plugins
             {
                 if (ups.enabled)
                 {
-                    Player.Message(player, string.Format(lang.GetMessage("SkinningUltimateToggleText", this, player.UserIDString), string.Join("</color>, <color=#DFF008>", config.ultimate_settings.ultimate_skinning.enabled_buffs.Select(x => lang.GetMessage(x.Key.ToString().ToLower(), this, player.UserIDString)))), config.misc_settings.ChatID);
+                    if (sendMessages) Player.Message(player, string.Format(lang.GetMessage("SkinningUltimateToggleText", this, player.UserIDString), JoinSkinningBuffNames(player.UserIDString, "</color>, <color=#DFF008>", false)), config.misc_settings.ChatID);
                 }
                 else
                 {
@@ -18086,14 +18321,18 @@ namespace Oxide.Plugins
             if (buff == Buff.Raiding_Ultimate)
             {
                 if (ups.enabled)
-                    Player.Message(player, string.Format(lang.GetMessage("UltimateToggleOnRaiding", this, player.UserIDString), config.ultimate_settings.ultimate_raiding.command, config.ultimate_settings.ultimate_raiding.cooldown), config.misc_settings.ChatID);
+                {
+                    if (sendMessages) Player.Message(player, string.Format(lang.GetMessage("UltimateToggleOnRaiding", this, player.UserIDString), config.ultimate_settings.ultimate_raiding.command, config.ultimate_settings.ultimate_raiding.cooldown), config.misc_settings.ChatID);
+                }
                 else DestroyRaidBehaviour(player);
             }
 
             if (buff == Buff.Cooking_Ultimate)
             {
                 if (ups.enabled)
-                    Player.Message(player, string.Format(lang.GetMessage("UltimateToggleOnCooking", this, player.UserIDString), config.ultimate_settings.ultimate_cooking.command, config.ultimate_settings.ultimate_cooking.buff_cooldown), config.misc_settings.ChatID);
+                {
+                    if (sendMessages) Player.Message(player, string.Format(lang.GetMessage("UltimateToggleOnCooking", this, player.UserIDString), config.ultimate_settings.ultimate_cooking.command, config.ultimate_settings.ultimate_cooking.buff_cooldown), config.misc_settings.ChatID);
+                }
                 else RemoveCookingUltimateBuffs(player);
             }
         }
@@ -18135,13 +18374,6 @@ namespace Oxide.Plugins
                 Pool.FreeUnmanaged(ref entities);
                 if (mining_nodes.Count > 0)
                 {
-                    var wasAdmin = player.IsAdmin;
-                    if (!wasAdmin)
-                    {
-                        player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, true);
-                        player.SendNetworkUpdateImmediate();
-                    }
-
                     string nodeName;
                     foreach (var node in mining_nodes)
                     {
@@ -18152,12 +18384,6 @@ namespace Oxide.Plugins
                             lang.GetMessage("sulfur", this, player.UserIDString)) + 
                             (config.ultimate_settings.ultimate_mining.show_distance ? $" - Distance: {Mathf.Round(Vector3.Distance(player.transform.position, node.transform.position))}" : null));
                         player.SendConsoleCommand("ddraw.text", config.ultimate_settings.ultimate_mining.hud_time, GetNodeColor(node), node.transform.position, nodeName);
-                    }
-
-                    if (!wasAdmin)
-                    {
-                        player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, false);
-                        player.SendNetworkUpdateImmediate();
                     }
                 }
                 Pool.FreeUnmanaged(ref mining_nodes);
@@ -18690,23 +18916,10 @@ namespace Oxide.Plugins
                 StagDangerUI(player);
                 if (config.ultimate_settings.ultimate_skinning.stag_draw_enemy)
                 {
-                    var wasAdmin = player.IsAdmin;
-                    if (!wasAdmin)
-                    {
-                        player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, true);
-                        player.SendNetworkUpdateImmediate();
-                    }
-
                     foreach (var threat in neutral_players)
                     {
                         if (threat.limitNetworking) continue;
                         player.SendConsoleCommand("ddraw.text", 10f, Color.red, threat.transform.position, lang.GetMessage("DetectionText", this, player.UserIDString));
-                    }
-
-                    if (!wasAdmin)
-                    {
-                        player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, false);
-                        player.SendNetworkUpdateImmediate();
                     }
                 }
             }
@@ -19277,7 +19490,7 @@ namespace Oxide.Plugins
                 }
 
                 if (foundPlayers.Count == 0) arg.ReplyWith($"No players found that matched: {arg.GetString(0)}");
-                else if (foundPlayers.Count > 1) arg.ReplyWith($"Found multiple matches: {string.Join(", ", foundPlayers.Select(x => x.displayName))}");
+                else if (foundPlayers.Count > 1) arg.ReplyWith($"Found multiple matches: {JoinPlayerNames(foundPlayers)}");
                 else player = foundPlayers[0];
 
                 Pool.FreeUnmanaged(ref foundPlayers);
@@ -19676,7 +19889,6 @@ namespace Oxide.Plugins
             private bool striking = false;
             private Item binoculars;
 
-            private bool wsAdmin;
             private bool sendhudhint = false;
             private float startTime;
             private bool sentInstructions = false;
@@ -19688,7 +19900,6 @@ namespace Oxide.Plugins
             private void Awake()
             {
                 player = GetComponent<BasePlayer>();
-                wsAdmin = player.IsAdmin;
                 startTime = Time.time;
                 userid = player.userID;
                 foreach (var item in player.inventory.containerBelt.itemList)
@@ -19759,19 +19970,7 @@ namespace Oxide.Plugins
                     ResetLaunchProgress();
                     return;
                 }
-
-                if (!wsAdmin)
-                {
-                    player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, true);
-                    player.SendNetworkUpdateImmediate();
-                }
                 player.SendConsoleCommand("ddraw.text", Instance.CheckInterval, Color.red, targetPoint, "X");
-                if (!wsAdmin)
-                {
-                    player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, false);
-                    player.SendNetworkUpdateImmediate();
-                }
-
                 if (!string.IsNullOrEmpty(Instance.config.ultimate_settings.ultimate_raiding.valid_position_effect)) EffectNetwork.Send(new Effect(Instance.config.ultimate_settings.ultimate_raiding.valid_position_effect, player.transform.position, player.transform.position), player.net.connection);
                 if (pressedDuration >= Instance.DurationTicks)
                 {
@@ -20149,36 +20348,12 @@ namespace Oxide.Plugins
             }
             Pool.FreeUnmanaged(ref entitites);
 
-            var wasAdmin = player.IsAdmin;
-            try
+            foreach (var entity in validEntities)
             {
-                if (!wasAdmin)
-                {
-                    player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, true);
-                    player.SendNetworkUpdateImmediate();
-                }
-
-                foreach (var entity in validEntities)
-                {
-                    var type = GetEntityType(entity);
-                    Color col = GetSonarColor(type);
-                    var colString = string.Format(lang.GetMessage("Ddraw_Sonar_Format", this), entity.ShortPrefabName, config.buff_settings.sonar_settings.show_distance ? string.Format(lang.GetMessage("ShowDist", this, player.UserIDString), Math.Round(Vector3.Distance(player.transform.position, entity.transform.position), 0)) : null);
-                    player.SendConsoleCommand("ddraw.text", config.buff_settings.sonar_settings.time_on_screen, col, entity.transform.position, colString);
-                }
-
-                if (!wasAdmin)
-                {
-                    player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, false);
-                    player.SendNetworkUpdateImmediate();
-                }
-            }
-            finally
-            {
-                if (!wasAdmin)
-                {
-                    player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, false);
-                    player.SendNetworkUpdateImmediate();
-                }
+                var type = GetEntityType(entity);
+                Color col = GetSonarColor(type);
+                var colString = string.Format(lang.GetMessage("Ddraw_Sonar_Format", this), entity.ShortPrefabName, config.buff_settings.sonar_settings.show_distance ? string.Format(lang.GetMessage("ShowDist", this, player.UserIDString), Math.Round(Vector3.Distance(player.transform.position, entity.transform.position), 0)) : null);
+                player.SendConsoleCommand("ddraw.text", config.buff_settings.sonar_settings.time_on_screen, col, entity.transform.position, colString);
             }
 
             
@@ -20255,13 +20430,6 @@ namespace Oxide.Plugins
                 return;
             }
 
-            var wasAdmin = player.IsAdmin;
-            if (!wasAdmin)
-            {
-                player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, true);
-                player.SendNetworkUpdateImmediate();
-            }
-
             try
             {
                 foreach (var collectible in collectibles)
@@ -20274,12 +20442,6 @@ namespace Oxide.Plugins
             }
             finally
             {
-                if (!wasAdmin)
-                {
-                    player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, false);
-                    player.SendNetworkUpdateImmediate();
-                }
-
                 Pool.FreeUnmanaged(ref collectibles);
             }
         }
@@ -20521,7 +20683,7 @@ namespace Oxide.Plugins
                 [2] = new PermissionInfo(new Dictionary<string, string>() { ["cooking.instant"] = "Instant Cooking", ["cooking.free"] = "Free Cooking" })
             })));
 
-            config.trees["Cooking"].nodes.Add("Test perms node 2", new Configuration.TreeInfo.NodeInfo(false, 2, 2, 1, new KeyValuePair<Buff, BuffType>(Buff.Permission, BuffType.Permission), "https://www.dropbox.com/s/6blc3eiarm07rku/cooking%20tree%20example.v1.png?dl=1", 0, new Permissions("This is a test node. You can add your description here. Level 1 gives 6 backpack slots. Level 2 gives 12 backpack slots.", new Dictionary<int, PermissionInfo>()
+            config.trees["Cooking"].nodes.Add("Test perms node 2", new Configuration.TreeInfo.NodeInfo(false, 2, 2, 1, new KeyValuePair<Buff, BuffType>(Buff.Permission, BuffType.Permission), "https://www.dropbox.com/s/6blc3eiarm07rku/cooking%20tree%20example.v1.png?dl=1", 1796319603, new Permissions("This is a test node. You can add your description here. Level 1 gives 6 backpack slots. Level 2 gives 12 backpack slots.", new Dictionary<int, PermissionInfo>()
             {
                 [1] = new PermissionInfo(new Dictionary<string, string>() { ["backpacks.size.6"] = "6 Backpack slots" }),
                 [2] = new PermissionInfo(new Dictionary<string, string>() { ["backpacks.size.12"] = "12 Backpack slots" })
@@ -20733,13 +20895,6 @@ namespace Oxide.Plugins
             }
             playerData.Trap_Spotter_used_time = DateTime.Now;
 
-            var wasAdmin = player.IsAdmin;
-            if (!wasAdmin)
-            {
-                player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, true);
-                player.SendNetworkUpdateImmediate();
-            }
-
             var entities = FindEntitiesOfType<BaseCombatEntity>(player.transform.position, config.buff_settings.raid_perk_settings.Trap_Spotter_settings.distance);
             foreach (var entity in entities)
             {
@@ -20748,12 +20903,6 @@ namespace Oxide.Plugins
 
                 float[] cols = config.buff_settings.raid_perk_settings.Trap_Spotter_settings.show_names ? TrapDisplayColour(entity.ShortPrefabName) : DefaultSpotterCol;
                 player.SendConsoleCommand("ddraw.text", config.buff_settings.raid_perk_settings.Trap_Spotter_settings.time_on_screen, new Color(cols[0], cols[1], cols[2]), entity.transform.position, config.buff_settings.raid_perk_settings.Trap_Spotter_settings.show_names ? TrapDisplayName(entity.ShortPrefabName, player.UserIDString) : lang.GetMessage("Trap", this, player.UserIDString));
-            }
-
-            if (!wasAdmin)
-            {
-                player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, false);
-                player.SendNetworkUpdateImmediate();
             }
 
             Pool.FreeUnmanaged(ref entities);
@@ -20845,24 +20994,11 @@ namespace Oxide.Plugins
             }
             playerData.Loot_Spotter_used_time = DateTime.Now;
 
-            var wasAdmin = player.IsAdmin;
-            if (!wasAdmin)
-            {
-                player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, true);
-                player.SendNetworkUpdateImmediate();
-            }
-
             var entities = FindEntitiesOfType<BoxStorage>(player.transform.position, value);
             var col = config.buff_settings.raid_perk_settings.Loot_Spotter_settings.GetColour();
             foreach (var entity in entities)
             {
                 player.SendConsoleCommand("ddraw.text", config.buff_settings.raid_perk_settings.Loot_Spotter_settings.time_on_screen, col, entity.transform.position, config.buff_settings.raid_perk_settings.Loot_Spotter_settings.show_names ? lang.GetMessage(entity.ShortPrefabName, this, player.UserIDString) : lang.GetMessage("Container", this, player.UserIDString));
-            }
-
-            if (!wasAdmin)
-            {
-                player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, false);
-                player.SendNetworkUpdateImmediate();
             }
 
             Pool.FreeUnmanaged(ref entities);
@@ -21086,18 +21222,20 @@ namespace Oxide.Plugins
             }
         }
 
+        float ScaleHusbandryInterval(LivestockAnimal animal, float interval)
+        {
+            if (animal == null || interval <= 0f || !animal.HasOwner) return interval;
+            if (!GetBuffDetails(animal.OwnerID, out var bd) || !bd.GetBuff(Buff.Husbandry_Cooldown, out var reduction)) return interval;
+
+            return interval * Mathf.Clamp(1f - reduction, 0.05f, 1f);
+        }
+
         [AutoPatch]
         [HarmonyPatch(typeof(Cow), nameof(Cow.TryMilk))]
         internal class Cow_TryMilk_Patch
         {
-            [HarmonyPrefix]
-            private static void Prefix(Cow __instance, out bool __state)
-            {
-                __state = !__instance.milkTimer.IsRunning || __instance.milkTimer.Duration >= __instance.MilkInterval - 0.01f;
-            }
-
             [HarmonyPostfix]
-            private static void Postfix(Cow __instance, BasePlayer player, bool __result, bool __state)
+            private static void Postfix(Cow __instance, BasePlayer player, bool __result)
             {
                 if (!__result || player == null || Instance == null) return;
                 if (!Instance.GetBuffDetails(player.userID, out var bd)) return;
@@ -21107,9 +21245,18 @@ namespace Oxide.Plugins
                     var bonus = RollAmount(__instance.MilkedAmount() * yield);
                     if (bonus > 0) player.GiveItem(ItemManager.Create(__instance.MilkDef, bonus));
                 }
+            }
+        }
 
-                if (bd.GetBuff(Buff.Husbandry_Cooldown, out var reduction))
-                    if (__state && __instance.milkTimer.IsRunning) __instance.milkTimer.Start(__instance.milkTimer.Remaining * Mathf.Max(1f - reduction, 0f));
+        [AutoPatch]
+        [HarmonyPatch(typeof(Cow), nameof(Cow.MilkInterval), MethodType.Getter)]
+        internal class Cow_MilkInterval_Patch
+        {
+            [HarmonyPostfix]
+            private static void Postfix(Cow __instance, ref float __result)
+            {
+                if (Instance == null) return;
+                __result = Instance.ScaleHusbandryInterval(__instance, __result);
             }
         }
 
@@ -21137,16 +21284,14 @@ namespace Oxide.Plugins
         }
 
         [AutoPatch]
-        [HarmonyPatch(typeof(Sheep), nameof(Sheep.Shear))]
-        internal class Sheep_Shear_Patch
+        [HarmonyPatch(typeof(Sheep), nameof(Sheep.ShearInterval), MethodType.Getter)]
+        internal class Sheep_ShearInterval_Patch
         {
             [HarmonyPostfix]
-            private static void Postfix(Sheep __instance, BasePlayer player, bool __result)
+            private static void Postfix(Sheep __instance, ref float __result)
             {
-                if (!__result || player == null || Instance == null) return;
-                if (!Instance.GetBuffDetails(player.userID, out var bd) || !bd.GetBuff(Buff.Husbandry_Cooldown, out var reduction)) return;
-
-                if (__instance.shearTimer.IsRunning) __instance.shearTimer.Start(__instance.shearTimer.Remaining * Mathf.Max(1f - reduction, 0f));
+                if (Instance == null) return;
+                __result = Instance.ScaleHusbandryInterval(__instance, __result);
             }
         }
 
@@ -22542,10 +22687,9 @@ namespace Oxide.Plugins
             public void UpdateSkillLevel(int level)
             {
                 SkillLevel = level;
-                for (int i = TrackedPlayers.Count - 1; i >= 0; i--)
+                foreach (var tracked in TrackedPlayers)
                 {
-                    var _player = TrackedPlayers.ElementAt(i);
-                    RemoveTriggerFromPlayer(_player.Key, _player.Value);
+                    RemoveTriggerFromPlayer(tracked.Key, tracked.Value);
                 }
                 TrackedPlayers.Clear();
             }
@@ -22553,22 +22697,33 @@ namespace Oxide.Plugins
             private void CheckExistingPlayers()
             {
                 var hasTeam = player.Team != null && player.Team.members?.Count > 1;
-                for (int i = TrackedPlayers.Count - 1; i >= 0; i--)
+                var trackedKeys = Pool.Get<List<BasePlayer>>();
+                try
                 {
-                    var _player = TrackedPlayers.ElementAt(i);
-                    if (_player.Key == null)
-                    {
-                        TrackedPlayers.Remove(_player.Key);
-                        continue;
-                    }
+                    foreach (var entry in TrackedPlayers) trackedKeys.Add(entry.Key);
 
-                    if (!hasTeam || _player.Key.Team == null || _player.Key.Team.teamID != player.Team.teamID || !InRange(_player.Key.transform.position, player.transform.position, Range) || !_player.Key.IsConnected || _player.Key.IsDead())
+                    for (int i = 0; i < trackedKeys.Count; i++)
                     {
-                        if (_player.Key == player) continue;
-                        RemoveTriggerFromPlayer(_player.Key, _player.Value);
-                        TrackedPlayers.Remove(_player.Key);
-                        continue;
+                        var trackedPlayer = trackedKeys[i];
+                        if (trackedPlayer == null)
+                        {
+                            TrackedPlayers.Remove(trackedPlayer);
+                            continue;
+                        }
+
+                        if (trackedPlayer == player) continue;
+
+                        if (!hasTeam || trackedPlayer.Team == null || trackedPlayer.Team.teamID != player.Team.teamID || !InRange(trackedPlayer.transform.position, player.transform.position, Range) || !trackedPlayer.IsConnected || trackedPlayer.IsDead())
+                        {
+                            if (!TrackedPlayers.TryGetValue(trackedPlayer, out var workbench)) continue;
+                            RemoveTriggerFromPlayer(trackedPlayer, workbench);
+                            TrackedPlayers.Remove(trackedPlayer);
+                        }
                     }
+                }
+                finally
+                {
+                    Pool.FreeUnmanaged(ref trackedKeys);
                 }
             }
 
@@ -22879,23 +23034,10 @@ namespace Oxide.Plugins
                     AddType(entity);
                 }
 
-                var wasAdmin = player.IsAdmin;
-                if (!wasAdmin)
-                {
-                    player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, true);
-                    player.SendNetworkUpdateImmediate();
-                }
-
                 foreach (var entity in display)
                 {
                     var msg = string.Format(Instance.lang.GetMessage("AwarenessText", Instance, player.UserIDString), entity.displayName);
                     player.SendConsoleCommand("ddraw.text", hudTime, Color.white, entity.pos, msg);
-                }
-
-                if (!wasAdmin)
-                {
-                    player.SetPlayerFlag(BasePlayer.PlayerFlags.IsAdmin, false);
-                    player.SendNetworkUpdateImmediate();
                 }
 
                 display.Clear();
@@ -22966,20 +23108,19 @@ namespace Oxide.Plugins
                 return;
             }
 
-            var pointsInTree = playerData.buff_values.Sum(x => x.Value);
+            var pointsInTree = playerData.GetSpentSkillPoints;
 
             double cost = 0;
             if (config.misc_settings.presetSettings.setupCosts.chargeRespecCost)
             {
                 var respec_cost = GetRespecCost(player);
-                cost = Math.Round(pointsInTree * respec_cost, 2);
-                if (config.general_settings.respec_cost_cap > 0 && cost > config.general_settings.respec_cost_cap) cost = config.general_settings.respec_cost_cap;
+                cost = RoundRespecCost(pointsInTree * respec_cost);
             }
 
             if (!CanAffortNewProfile(player, pointsInTree, cost)) return;
+            if (!TakeItemsForNewProfile(player, cost)) return;
             if (playerData.presets != null && !string.IsNullOrEmpty(playerData.presets.activePreset)) SaveProfile(player, playerData, playerData.presets.activePreset);
 
-            TakeItemsForNewProfile(player, cost);
             RespecPlayer(player, playerData);
             SaveProfile(player, playerData, profileName);
             playerData.presets.activePreset = profileName;
@@ -23081,9 +23222,9 @@ namespace Oxide.Plugins
             return false;
         }
 
-        void TakeItemsForNewProfile(BasePlayer player, double cost)
+        bool TakeItemsForNewProfile(BasePlayer player, double cost)
         {
-            PaidForRespec(player, cost);
+            if (!PaidForRespec(player, cost)) return false;
 
             if (config.misc_settings.presetSettings.setupCosts.econ > 0) Economics?.Call("Withdraw", player.userID.Get(), config.misc_settings.presetSettings.setupCosts.econ);
 
@@ -23126,6 +23267,8 @@ namespace Oxide.Plugins
 
                 Pool.FreeUnmanaged(ref items);
             }
+
+            return true;
         }
 
         void HandleProfileSwap(BasePlayer player, string profileName)
@@ -23168,8 +23311,7 @@ namespace Oxide.Plugins
             if (config.misc_settings.presetSettings.swapCost.chargeRespecCost)
             {
                 var respec_cost = GetRespecCost(player);
-                cost = Math.Round(pointsInTree * respec_cost, 2);
-                if (config.general_settings.respec_cost_cap > 0 && cost > config.general_settings.respec_cost_cap) cost = config.general_settings.respec_cost_cap;
+                cost = RoundRespecCost(pointsInTree * respec_cost);
 
                 if (!CanAffordRespecCost(player, cost))
                 {
@@ -23235,7 +23377,7 @@ namespace Oxide.Plugins
                 Pool.FreeUnmanaged(ref items);
             }
 
-            PaidForRespec(player, cost);
+            if (!PaidForRespec(player, cost)) return false;
             TakeAdditionalCosts(player);
 
             return true;
@@ -23283,9 +23425,23 @@ namespace Oxide.Plugins
             }
         }
 
+        bool IsValidRespecCurrency(string currency)
+        {
+            switch (currency?.ToLowerInvariant())
+            {
+                case "scrap":
+                case "economics":
+                case "srp":
+                case "shoppystock":
+                case "custom":
+                    return true;
+            }
+            return false;
+        }
+
         bool CanAffordRespecCost(BasePlayer player, double cost)
         {
-            if (permission.UserHasPermission(player.UserIDString, perm_respec_bypass)) return true;
+            if (cost <= 0 || permission.UserHasPermission(player.UserIDString, perm_respec_bypass)) return true;
             switch (config.general_settings.respec_currency?.ToLowerInvariant())
             {
                 case "economics":
@@ -23995,7 +24151,7 @@ namespace Oxide.Plugins
             if (player == null) return;
             if (arg.Args == null) return;
             if (!bool.TryParse(arg.Args[0], out var adding)) return;
-            STAddSelectPresetPanel(player, adding, string.Join(" ", arg.Args.Skip(1)));
+            STAddSelectPresetPanel(player, adding, JoinArgs(arg, 1));
         }
 
         [ConsoleCommand("stconfirmpreset")]
@@ -24006,7 +24162,7 @@ namespace Oxide.Plugins
             if (!config.misc_settings.presetSettings.enabled) return;
             if (arg.Args == null) return;
             if (!bool.TryParse(arg.Args[0], out var added)) return;
-            var profile = string.Join(" ", arg.Args.Skip(1));
+            var profile = JoinArgs(arg, 1);
             if (string.IsNullOrEmpty(profile)) return;
 
             CuiHelper.DestroyUi(player, "PresetAddSelectBackpanel");
@@ -24479,7 +24635,7 @@ namespace Oxide.Plugins
             var player = arg.Player();
             if (player == null || !arg.HasArgs(1)) return;
             if (!bool.TryParse(arg.Args[0], out var result)) return;
-            VideoConfirmation(player, !result, string.Join(" ", arg.Args.Skip(1)));
+            VideoConfirmation(player, !result, JoinArgs(arg, 1));
         }
 
         [ConsoleCommand("stvideoconfirmation")]
@@ -24494,7 +24650,7 @@ namespace Oxide.Plugins
                 {
                     if (pcdData.pEntity.TryGetValue(player.userID, out var playerData)) playerData.ignoreWarning = stopConfirmation;
                 }
-                PlayVideo(player, string.Join(" ", arg.Args.Skip(2)));
+                PlayVideo(player, JoinArgs(arg, 2));
             }
             CuiHelper.DestroyUi(player, "PlayVideoBG");
             CuiHelper.DestroyUi(player, "VideoConfirmation");
@@ -25020,26 +25176,53 @@ namespace Oxide.Plugins
                 if (!nodesCount.ContainsKey(node.Value.tier)) nodesCount.Add(node.Value.tier, 1);
                 else nodesCount[node.Value.tier]++;                
             }
-            int widest = nodesCount.OrderByDescending(x => x.Value).FirstOrDefault().Value;
+            int widest = 0;
+            foreach (var tier in nodesCount)
+            {
+                if (tier.Value > widest) widest = tier.Value;
+            }
             int height = nodesCount.Count;
             nodesCount.Clear();
 
             return (height, widest);
         }
 
-        Dictionary<int, Dictionary<string, NodeInfo>> GetNodes(BasePlayer player, string tree, NodesInfo nodes)
+        List<KeyValuePair<int, Dictionary<string, NodeInfo>>> GetNodes(BasePlayer player, string tree, NodesInfo nodes)
         {
-            var result = new Dictionary<int, Dictionary<string, NodeInfo>>();
+            var result = new List<KeyValuePair<int, Dictionary<string, NodeInfo>>>();
             if (nodes == null)
             {
                 if (!TreeData.TryGetValue(player.userID, out var treeData)) return result;
                 if (!treeData.trees.TryGetValue(tree, out nodes)) return result;
             }
 
-            foreach (var node in nodes.nodes.OrderBy(x => x.Value.tier))
+            var tiers = Pool.Get<List<int>>();
+            try
             {
-                if (!result.TryGetValue(node.Value.tier, out var data)) result.Add(node.Value.tier, data = new Dictionary<string, NodeInfo>());
-                data.Add(node.Key, node.Value);
+                foreach (var node in nodes.nodes)
+                {
+                    if (tiers.Contains(node.Value.tier)) continue;
+                    tiers.Add(node.Value.tier);
+                }
+
+                tiers.Sort();
+
+                for (int i = 0; i < tiers.Count; i++)
+                {
+                    var tier = tiers[i];
+                    var data = new Dictionary<string, NodeInfo>();
+                    foreach (var node in nodes.nodes)
+                    {
+                        if (node.Value.tier != tier) continue;
+                        data.Add(node.Key, node.Value);
+                    }
+
+                    result.Add(new KeyValuePair<int, Dictionary<string, NodeInfo>>(tier, data));
+                }
+            }
+            finally
+            {
+                Pool.FreeUnmanaged(ref tiers);
             }
 
             return result;
@@ -25063,10 +25246,9 @@ namespace Oxide.Plugins
             for (int j = 0; j < nodeRows.Count; j++)
             {
                 int lengthMod = 0; // Represents nodes that were actually shown to the user and not excluded using ShouldShowNode.
-                var nodeColumns = nodeRows.ElementAt(j);
-                for (int i = 0; i < nodeColumns.Value.Count; i++)
+                var nodeColumns = nodeRows[j];
+                foreach (var node in nodeColumns.Value)
                 {
-                    var node = nodeColumns.Value.ElementAt(i);
                     if (!ShouldShowNode(player, playerData, node.Value)) continue;
 
                     container.Add(new CuiElement
@@ -25262,7 +25444,8 @@ namespace Oxide.Plugins
                 if (nodes.min_points > 0)
                 {
                     var minPoints = GetPointRequirement(player, tree, nodes.min_points);
-                    var totalPoints = treeData.trees.Sum(x => x.Value.points_spent);
+                    var totalPoints = 0;
+                    foreach (var treeEntry in treeData.trees) totalPoints += treeEntry.Value.points_spent;
 
                     container.Add(new CuiElement
                     {
@@ -25685,7 +25868,7 @@ namespace Oxide.Plugins
                 {
                     new CuiNeedsCursorComponent(),
                     new CuiImageComponent{ Color = "0.2352941 0.2352941 0.2352941 0.3176471" },
-                    new CuiRectTransformComponent{ AnchorMin = "1 0.5", AnchorMax = "1 0.5", OffsetMin = "-57.32 -16", OffsetMax = "0.68 16" }
+                    new CuiRectTransformComponent{ AnchorMin = "1 0.5", AnchorMax = "1 0.5", OffsetMin = "-57.32 -13", OffsetMax = "0.68 13" }
                 }
                 });
 
@@ -25715,7 +25898,7 @@ namespace Oxide.Plugins
                 {
                     new CuiNeedsCursorComponent(),
                     new CuiImageComponent{ Color = "0.2352941 0.2352941 0.2352941 0.3176471" },
-                    new CuiRectTransformComponent{ AnchorMin = "1 0.5", AnchorMax = "1 0.5", OffsetMin = "-57.32 -48", OffsetMax = "0.68 -16" }
+                    new CuiRectTransformComponent{ AnchorMin = "1 0.5", AnchorMax = "1 0.5", OffsetMin = "-57.32 -29.31", OffsetMax = "0.68 -15.31" }
                 }
                 });
 
@@ -25724,7 +25907,7 @@ namespace Oxide.Plugins
                     Name = "Title",
                     Parent = "SkillTree_Max",
                     Components = {
-                    new CuiTextComponent { Text = lang.GetMessage("UIMaxButton", this, player.UserIDString), Font = "robotocondensed-bold.ttf", FontSize = 16, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" },
+                    new CuiTextComponent { Text = lang.GetMessage("UIMaxButton", this, player.UserIDString), Font = "robotocondensed-bold.ttf", FontSize = 11, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" },
                     new CuiOutlineComponent { Color = "0 0 0 0.5", Distance = "1 -1" },
                     new CuiRectTransformComponent { AnchorMin = "0 0", AnchorMax = "1 1", OffsetMin = "0.32 0", OffsetMax = "0 0" }
                 }
@@ -25825,10 +26008,17 @@ namespace Oxide.Plugins
             var nodeArgs = $"{nodeArg} {parent} {treeArg} {nodeFormatted} {treeFormatted}";
             var container = new CuiElementContainer();
 
+            container.Add(new CuiPanel
+            {
+                CursorEnabled = true,
+                Image = { Color = "0 0 0 0.9907843" },
+                RectTransform = { AnchorMin = "0 0", AnchorMax = "1 1", OffsetMin = "0.011 0.009", OffsetMax = "0.011 0.339" }
+            }, "Overlay", "MaxConfirmation");
+
             container.Add(new CuiElement
             {
-                Name = "MaxConfirmation",
-                Parent = "Overlay",
+                Name = "MaxConfirmation_title",
+                Parent = "MaxConfirmation",
                 Components = {
                     new CuiTextComponent { Text = lang.GetMessage("UIMaxConfirmationMsg", this, player.UserIDString), Font = "robotocondensed-regular.ttf", FontSize = 18, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" },
                     new CuiOutlineComponent { Color = "0 0 0 0.5", Distance = "1 -1" },
@@ -25841,19 +26031,19 @@ namespace Oxide.Plugins
                 Button = { Color = "0.2264151 0.2168031 0.2168031 1", Command = $"stmaxconfirmation {true} {boxChecked} {nodeArgs}" },
                 Text = { Text = lang.GetMessage("UIYes", this, player.UserIDString), Font = "robotocondensed-bold.ttf", FontSize = 16, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" },
                 RectTransform = { AnchorMin = "0 0", AnchorMax = "0 0", OffsetMin = "0 -32", OffsetMax = "64 0" }
-            }, "MaxConfirmation", "Yes");
+            }, "MaxConfirmation_title", "Yes");
 
             container.Add(new CuiButton
             {
                 Button = { Color = "0.2264151 0.2168031 0.2168031 1", Command = $"stmaxconfirmation {false} {boxChecked} {nodeArgs}" },
                 Text = { Text = lang.GetMessage("UINo", this, player.UserIDString), Font = "robotocondensed-bold.ttf", FontSize = 16, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" },
                 RectTransform = { AnchorMin = "1 0", AnchorMax = "1 0", OffsetMin = "-63.79 -32", OffsetMax = "0.21 0" }
-            }, "MaxConfirmation", "No");
+            }, "MaxConfirmation_title", "No");
 
             container.Add(new CuiElement
             {
                 Name = "CheckBox",
-                Parent = "MaxConfirmation",
+                Parent = "MaxConfirmation_title",
                 Components =
                 {
                     new CuiNeedsCursorComponent(),
@@ -26147,4 +26337,4 @@ namespace Oxide.Plugins
 
         #endregion
     }
-} 
+}

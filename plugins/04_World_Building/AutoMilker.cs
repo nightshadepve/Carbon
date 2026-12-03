@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("AutoMilker", "kayotics", "1.5.0")]
+    [Info("AutoMilker", "kayotics", "1.5.4")]
     [Description("Custom 'Auto Milker' hopper item — place on any box to auto-milk nearby cows. Also extends the hopper pickup radius.")]
     public class AutoMilker : RustPlugin
     {
@@ -38,8 +38,6 @@ namespace Oxide.Plugins
 
         private const float MinFridgeSkimInterval = 60f;
 
-        // Cap work per skim pass so one base cannot stall the server.
-        private const int MaxFridgesPerSkimPass = 24;
         private const int MinMilkSkimsPerPass = 1;
         private const int MaxMilkSkimsPerPassCap = 4;
         private const int DefaultMilkSkimsPerPass = 4;
@@ -215,10 +213,16 @@ namespace Oxide.Plugins
                 return;
             }
 
-            var skimmed = SkimReadyMilkInOwnerFridges(hopper);
+            var skimmed = 0;
+            if (!SkimReadyMilkInOwnerFridges(hopper, out skimmed))
+            {
+                player.ChatMessage("Auto Milker must be inside a tool cupboard to skim fridges.");
+                return;
+            }
+
             player.ChatMessage(skimmed > 0
                 ? $"Skimmed {skimmed} milk."
-                : "No ready milk in your fridges right now.");
+                : "No ready milk in the tool cupboard fridges right now.");
         }
 
         private void HandleActivateLookHopper(BasePlayer player)
@@ -528,8 +532,19 @@ namespace Oxide.Plugins
             if (hopper == null)
                 return;
 
-            NextTick(() => TryClaimDeployedHopper(hopper));
-            timer.Once(0.15f, () => TryClaimDeployedHopper(hopper));
+            var claim = IsAutoMilkerHopper(hopper) || HasRecentPendingDeploy();
+            var radius = claim || !_config.PickupRadiusAutoMilkerOnly;
+            if (!claim && !radius)
+                return;
+
+            if (claim)
+            {
+                NextTick(() => TryClaimDeployedHopper(hopper));
+                timer.Once(0.15f, () => TryClaimDeployedHopper(hopper));
+            }
+
+            if (!radius)
+                return;
 
             // Extended pickup radius (delay so the hopper's colliders are fully set up).
             timer.Once(0.25f, () =>
@@ -539,6 +554,21 @@ namespace Oxide.Plugins
 
                 ApplyPickupRadius(hopper);
             });
+        }
+
+        private bool HasRecentPendingDeploy()
+        {
+            if (_pendingDeployByPlayer.Count == 0)
+                return false;
+
+            var now = Time.realtimeSinceStartup;
+            foreach (var pair in _pendingDeployByPlayer)
+            {
+                if (now - pair.Value < 8f)
+                    return true;
+            }
+
+            return false;
         }
 
         private void OnItemDeployed(Deployer deployer, ItemModDeployable modDeployable, BaseEntity entity)
@@ -1063,77 +1093,76 @@ namespace Oxide.Plugins
                 return;
 
             _nextOwnerFridgeSkimAt[key] = now + GetFridgeSkimInterval();
-            SkimReadyMilkInOwnerFridges(hopper);
+            SkimReadyMilkInOwnerFridges(hopper, out _);
         }
 
         /// <summary>
-        /// Skim ready milk in place inside owner (or same-TC) fridges.
-        /// World entity walk, but fridge-typed entities only — not every storage box.
+        /// Skim ready milk only in fridges on the Auto Milker owner's tool cupboard building.
         /// </summary>
-        private int SkimReadyMilkInOwnerFridges(Hopper hopper)
+        private bool SkimReadyMilkInOwnerFridges(Hopper hopper, out int skimmed)
         {
-            if (hopper == null || hopper.IsDestroyed)
-                return 0;
-
-            var ownerId = hopper.OwnerID;
-            var privilege = hopper.GetBuildingPrivilege();
-            var privilegeId = privilege != null && !privilege.IsDestroyed && privilege.net != null
-                ? privilege.net.ID.Value
-                : 0UL;
-            if (ownerId == 0UL && privilegeId == 0UL)
-                return 0;
+            skimmed = 0;
+            if (!TryGetTcBuilding(hopper, out var building))
+                return false;
 
             var milkDef = ItemManager.FindItemDefinition(MilkShortName);
             if (milkDef == null)
-                return 0;
+                return true;
 
             var maxSkims = GetMilkSkimsPerPass();
-            var skimmed = 0;
             var fridgesChecked = 0;
-
-            foreach (var networkable in BaseNetworkable.serverEntities)
+            var entities = building.decayEntities;
+            for (var i = 0; i < entities.Count; i++)
             {
-                if (skimmed >= maxSkims || fridgesChecked >= MaxFridgesPerSkimPass)
+                if (skimmed >= maxSkims)
                     break;
 
-                // Fast reject: only Fridge entities (includes mini fridge).
-                var fridge = networkable as Fridge;
+                var fridge = entities[i] as Fridge;
                 if (fridge == null || fridge.IsDestroyed)
                     continue;
-
-                if (!IsOwnerOrSameTc(fridge, ownerId, privilegeId))
-                    continue;
-
-                fridgesChecked++;
 
                 var container = fridge.inventory;
                 if (container?.itemList == null || container.itemList.Count == 0)
                     continue;
 
+                fridgesChecked++;
                 skimmed += SkimReadyMilkInContainer(container, milkDef, maxSkims - skimmed);
             }
 
             if (_config.DebugLog)
             {
                 Puts(
-                    $"Fridge skim owner={ownerId} fridges={fridgesChecked} skimmed={skimmed}/{maxSkims}");
+                    $"Fridge skim building={building.ID} fridges={fridgesChecked} skimmed={skimmed}/{maxSkims}");
             }
 
-            return skimmed;
+            return true;
         }
 
-        private static bool IsOwnerOrSameTc(BaseEntity entity, ulong ownerId, ulong privilegeId)
+        private static bool TryGetTcBuilding(Hopper hopper, out BuildingManager.Building building)
         {
-            if (ownerId != 0UL && entity.OwnerID == ownerId)
-                return true;
-
-            if (privilegeId == 0UL)
+            building = null;
+            if (hopper == null || hopper.IsDestroyed)
                 return false;
 
-            // Expensive — only when owner does not match (teammate-placed fridge).
-            var fridgePriv = entity.GetBuildingPrivilege();
-            return fridgePriv != null && fridgePriv.net != null
-                && fridgePriv.net.ID.Value == privilegeId;
+            var ownerId = hopper.OwnerID;
+            if (!ownerId.IsSteamId())
+                return false;
+
+            var privilege = hopper.GetBuildingPrivilege();
+            if (privilege == null || privilege.IsDestroyed || privilege.buildingID == 0)
+                return false;
+
+            if (!IsOwnerAuthorizedOnTc(privilege, ownerId))
+                return false;
+
+            building = BuildingManager.server?.GetBuilding(privilege.buildingID);
+            return building?.decayEntities != null;
+        }
+
+        private static bool IsOwnerAuthorizedOnTc(BuildingPrivlidge privilege, ulong ownerId)
+        {
+            var authorized = privilege.authorizedPlayers;
+            return authorized != null && authorized.Contains(ownerId);
         }
 
         private int SkimReadyMilkInContainer(ItemContainer container, ItemDefinition milkDef, int maxSkims)
@@ -1824,16 +1853,14 @@ namespace Oxide.Plugins
 
         private static Hopper FindLiveHopper(ulong netId)
         {
-            foreach (var networkable in BaseNetworkable.serverEntities)
-            {
-                if (networkable is Hopper hopper
-                    && hopper.net != null
-                    && hopper.net.ID.Value == netId
-                    && !hopper.IsDestroyed)
-                    return hopper;
-            }
+            if (netId == 0UL)
+                return null;
 
-            return null;
+            var hopper = BaseNetworkable.serverEntities.Find(new NetworkableId(netId)) as Hopper;
+            if (hopper == null || hopper.IsDestroyed)
+                return null;
+
+            return hopper;
         }
 
         private string ResolvePlayerName(ulong steamId)
