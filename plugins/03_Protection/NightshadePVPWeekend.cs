@@ -1136,7 +1136,7 @@ namespace Oxide.Plugins
     }
 
 #if !NIGHTSHADE_RAID_TESTS
-    [Info("NightshadePVPWeekend", "Nightshade", "2.0.0")]
+    [Info("NightshadePVPWeekend", "Nightshade", "2.0.1")]
     [Description("Eastern-time PvP weekend, owned TruePVE rulesets, TC raid shields, offline protection, the Giant Excavator boost, and a combat teleport block.")]
     public class NightshadePVPWeekend : RustPlugin
     {
@@ -3566,6 +3566,33 @@ namespace Oxide.Plugins
             }
         }
 
+        // Null unless Nightshade Purge Status is driving TruePVE (manual /purge, or the wipe-week window).
+        // A display-only purge does not return a name, so this plugin keeps the weekend or weekday profile.
+        private string ActivePurgeRuleset()
+        {
+            if (settings == null || !settings.YieldToPurge) return null;
+            Plugin plugin = PurgePlugin();
+            if (plugin == null) return null;
+            try
+            {
+                return plugin.Call("API_GetActiveRulesetOverride") as string;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private Plugin PurgePlugin()
+        {
+            if (PurgeStatus != null && PurgeStatus.IsLoaded) return PurgeStatus;
+            Plugin found = plugins.Find("Nightshade Purge Status");
+            if (found != null && found.IsLoaded) return found;
+            found = plugins.Find("NightshadePurgeStatus");
+            if (found != null && found.IsLoaded) return found;
+            return null;
+        }
+
         private void EnsureRuleset()
         {
             if (applyingRuleset || settings == null) return;
@@ -3581,14 +3608,11 @@ namespace Oxide.Plugins
                 }
                 return;
             }
-            string purgeRuleset = null;
-            bool purgeActive = false;
-            // Purge owns the ruleset for its whole span, including a weekend that falls inside a manual purge.
-            if (settings.YieldToPurge && PurgeStatus != null && PurgeStatus.IsLoaded)
-            {
-                purgeRuleset = PurgeStatus.Call("API_GetActiveRulesetOverride") as string;
-                purgeActive = !string.IsNullOrEmpty(purgeRuleset);
-            }
+            string purgeRuleset = ActivePurgeRuleset();
+            bool purgeActive = !string.IsNullOrEmpty(purgeRuleset);
+            // Purge owns the ruleset for the whole period, including a weekend or a full-weekend force inside it.
+            // API_GetActiveRulesetOverride is null when Nightshade Purge Status is not driving TruePVE,
+            // so this tick writes the weekend or weekday profile again. A matching file does not reload.
             DateTime start, end;
             bool scheduled;
             bool active = EffectiveNow(NowUtc(), out start, out end, out scheduled);
@@ -3714,7 +3738,8 @@ namespace Oxide.Plugins
             DateTime realStart, realEnd;
             bool realActive;
             Weekend(DateTime.UtcNow, out realStart, out realEnd, out realActive);
-            string purge = PurgeStatus != null && PurgeStatus.IsLoaded ? (PurgeStatus.Call("API_GetActiveRulesetOverride") as string ?? "inactive") : "(purge plugin not loaded)";
+            string purge = ActivePurgeRuleset();
+            if (string.IsNullOrEmpty(purge)) purge = PurgePlugin() == null ? "(purge plugin not loaded)" : "inactive";
             bool purgeActive = purge != "inactive" && purge != "(purge plugin not loaded)";
             NightshadeWeekendClock.TruePveState state = NightshadeWeekendClock.Read(Path.Combine(Interface.Oxide.ConfigDirectory, "TruePVE.json"));
             NightshadeWeekendClock.TogglePlan plan = NightshadeWeekendClock.Plan(state, purgeActive, purgeActive ? purge : null, active, settings.PvpRuleset, settings.PveRuleset);
@@ -3994,13 +4019,8 @@ namespace Oxide.Plugins
             bool scheduled;
             bool effective = EffectiveNow(NowUtc(), out start, out end, out scheduled);
             Weekend(DateTime.UtcNow, out start, out end, out realActive);
-            string purgeName = null;
-            bool purgeActive = false;
-            if (settings != null && settings.YieldToPurge && PurgeStatus != null && PurgeStatus.IsLoaded)
-            {
-                purgeName = PurgeStatus.Call("API_GetActiveRulesetOverride") as string;
-                purgeActive = !string.IsNullOrEmpty(purgeName);
-            }
+            string purgeName = ActivePurgeRuleset();
+            bool purgeActive = !string.IsNullOrEmpty(purgeName);
             string pvp = settings != null && !string.IsNullOrEmpty(settings.PvpRuleset) ? settings.PvpRuleset : "nightshade_pvp_weekend";
             string pve = settings != null && !string.IsNullOrEmpty(settings.PveRuleset) ? settings.PveRuleset : "default";
             NightshadeWeekendClock.TruePveState state = NightshadeWeekendClock.Read(Path.Combine(Interface.Oxide.ConfigDirectory, "TruePVE.json"));

@@ -515,22 +515,35 @@ namespace Oxide.Plugins
             }
         }
 
+        // 1.1.4: API_IsPurgeActive is the manual /purge toggle only.
+        // API_IsPurgePeriod is that toggle, the wipe-week window, or the TruePVE purge ruleset.
+        // A purge period is not a PvE day, even when the manual toggle is off.
         private bool PurgeOn()
         {
-            Plugin plugin = PurgeStatus;
-            if (plugin == null || !plugin.IsLoaded)
-                plugin = plugins.Find("NightshadePurgeStatus");
-            if (plugin == null || !plugin.IsLoaded) return false;
+            Plugin plugin = PurgePlugin();
+            if (plugin == null) return false;
             try
             {
-                object value = plugin.Call("API_IsPurgeActive");
-                return value is bool && (bool)value;
+                object period = plugin.Call("API_IsPurgePeriod");
+                if (period is bool) return (bool)period;
+                object active = plugin.Call("API_IsPurgeActive");
+                return active is bool && (bool)active;
             }
             catch (Exception ex)
             {
                 WarnOnce(ex);
                 return false;
             }
+        }
+
+        private Plugin PurgePlugin()
+        {
+            if (PurgeStatus != null && PurgeStatus.IsLoaded) return PurgeStatus;
+            Plugin found = plugins.Find("Nightshade Purge Status");
+            if (found != null && found.IsLoaded) return found;
+            found = plugins.Find("NightshadePurgeStatus");
+            if (found != null && found.IsLoaded) return found;
+            return null;
         }
 
         // Attacker 0 is an outsider, so cupboard auth cannot clear NightshadePVPWeekend's block.
