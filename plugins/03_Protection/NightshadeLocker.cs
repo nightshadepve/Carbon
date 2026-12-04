@@ -21,7 +21,7 @@ using UnityEngine.UI;
 
 namespace Oxide.Plugins
 {
-    [Info("NightshadeLocker", "Nightshade", "1.2.1")]
+    [Info("NightshadeLocker", "Nightshade", "1.2.2")]
     [Description("Nightshade locks, automatic lock placement, and automatic closing.")]
     public class NightshadeLocker : RustPlugin
     {
@@ -1383,7 +1383,11 @@ namespace Oxide.Plugins
             return null;
         }
 
-        private object CanLootEntity(BasePlayer player, StorageContainer container) => Deny(player, container);
+        private object CanLootEntity(BasePlayer player, StorageContainer container)
+        {
+            if (BotContainerOpen(player, container)) return null;
+            return Deny(player, container);
+        }
         private object CanLootEntity(BasePlayer player, BaseOven oven) => Deny(player, oven);
         private object CanLootEntity(BasePlayer player, VendingMachine machine) => Deny(player, machine);
         private object CanLootEntity(BasePlayer player, Locker locker) => Deny(player, locker);
@@ -1517,6 +1521,25 @@ namespace Oxide.Plugins
         {
             _ = number;
             return Deny(player, phone);
+        }
+
+        // NightshadeNPCRaid returns true for a bot-owned box, stash, or tool cupboard.
+        // null leaves the lock deny in place for every player-owned container.
+        private bool BotContainerOpen(BasePlayer player, BaseEntity entity)
+        {
+            if (player == null || entity == null) return false;
+            Plugin raid = plugins.Find("NightshadeNPCRaid");
+            if (raid == null || !raid.IsLoaded) return false;
+            try
+            {
+                object value = raid.Call("API_CanLootBotContainer", player, entity);
+                return value is bool && (bool)value;
+            }
+            catch (Exception ex)
+            {
+                PrintWarning("NightshadeLocker could not ask NightshadeNPCRaid: " + ex.Message);
+                return false;
+            }
         }
 
         private object Deny(BasePlayer player, BaseEntity entity)
