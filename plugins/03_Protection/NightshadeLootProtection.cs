@@ -101,7 +101,7 @@ namespace Carbon.Plugins
     }
 
 #if !NIGHTSHADE_LOOT_TESTS
-    [Info("NightshadeLootProtection", "Nightshade", "1.3.5")]
+    [Info("NightshadeLootProtection", "Nightshade", "1.3.6")]
     [Description("Team-shared player containers. Vehicle storage follows the vehicle owner, their team, and building privilege. NPC corpses and backpacks stay open. Everyone else has to destroy a player container. Raid protection still blocks that damage.")]
     public class NightshadeLootProtection : CarbonPlugin
     {
@@ -1813,6 +1813,25 @@ namespace Carbon.Plugins
             return false;
         }
 
+        // NightshadeNPCRaid returns true when this container belongs to a bot and the looter is a real player.
+        // null from Call means that plugin is absent or this container is not one of those.
+        private bool BotContainerOpen(BasePlayer player, BaseEntity entity)
+        {
+            if (player == null || entity == null) return false;
+            Plugin raid = plugins.Find("NightshadeNPCRaid");
+            if (raid == null || !raid.IsLoaded) return false;
+            try
+            {
+                object value = raid.Call("API_CanLootBotContainer", player, entity);
+                return value is bool && (bool)value;
+            }
+            catch (Exception ex)
+            {
+                PrintWarning("NightshadeLootProtection could not ask NightshadeNPCRaid: " + ex.Message);
+                return false;
+            }
+        }
+
         private object CheckLootAccess(BasePlayer player, BaseEntity entity)
         {
             if (player == null || entity == null) return null;
@@ -1827,6 +1846,8 @@ namespace Carbon.Plugins
             if (TryVehicleStorageAccess(player, entity, out vehicleDecision, true))
                 return vehicleDecision;
             if (DeferBradleyHeliLoot(entity)) return null;
+            // Bot-owned boxes, stashes, and tool cupboards. A false here would block the open.
+            if (BotContainerOpen(player, entity)) return null;
             if (IsPlayerPlacedStorage(entity))
                 return DecidePlayerPlaced(player, entity, true);
             if (IsNpcStampedContainer(entity)) return null;

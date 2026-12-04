@@ -1,0 +1,7 @@
+{
+  "Config Version": "1.0.0",
+  "Enabled": true,
+  "Allow raiding bot bases on PvE days": true,
+  "Raid damage multiplier": 1.0,
+  "RoamingNPCs bot name or id prefixes": []
+}
