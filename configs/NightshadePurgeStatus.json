@@ -22,5 +22,6 @@
   "Wipe minute": 0,
   "Days before wipe": 2,
   "Automatic purge start hour": 14,
-  "Automatic purge start minute": 0
+  "Automatic purge start minute": 0,
+  "Switch TruePVE to the purge ruleset during the automatic window": true
 }

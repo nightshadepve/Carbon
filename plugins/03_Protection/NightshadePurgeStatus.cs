@@ -11,12 +11,13 @@ using System.Text;
 
 namespace Oxide.Plugins
 {
-    [Info("Nightshade Purge Status", "Nightshade", "1.1.3")]
+    [Info("Nightshade Purge Status", "Nightshade", "1.1.4")]
     [Description("Wipe-week purge window plus a manual toggle: status API, join notice, and an AdvancedStatus bar while a manual purge is on.")]
     public class NightshadePurgeStatus : RustPlugin
     {
         [PluginReference] private Plugin AdvancedStatus;
         [PluginReference] private Plugin TruePVE;
+        [PluginReference] private Plugin NightshadePVPWeekend;
 
         private const string PermAdmin = "nightshadepurgestatus.admin";
         private const string BarId = "NightshadePurge";
@@ -26,6 +27,8 @@ namespace Oxide.Plugins
         private Timer _endTimer;
         private Timer _scheduleTimer;
         private bool _announcedEffective;
+        // "purge" after this plugin has applied the purge profile, "off" after it has restored, null until the first decision.
+        private string _truePveDrive;
         private bool _scheduleReady;
         private DateTime _rulesetCheckedUtc = DateTime.MinValue;
         private bool _rulesetIsPurge;
@@ -40,6 +43,8 @@ namespace Oxide.Plugins
             public double StartTime;
             public double EndTime;
             public string PreviousTruePveRuleset;
+            // True after this plugin writes the purge profile, so a restart mid-window can restore the right profile later.
+            public bool TruePveOwned;
         }
 
         private void SaveData() => Interface.Oxide.DataFileSystem.WriteObject(DataPath, _data);
@@ -130,6 +135,10 @@ namespace Oxide.Plugins
 
             [JsonProperty("Automatic purge start minute")]
             public int AutomaticStartMinute = 0;
+
+            // Manual /purge start still follows "Sync TruePVE default ruleset with purge state".
+            [JsonProperty("Switch TruePVE to the purge ruleset during the automatic window")]
+            public bool AutoSwitchTruePve = true;
         }
 
         protected override void LoadDefaultConfig() => _config = new PluginConfig();
@@ -170,6 +179,8 @@ namespace Oxide.Plugins
             if (raw == null || raw["Days before wipe"] == null) config.DaysBeforeWipe = 2;
             if (raw == null || raw["Automatic purge start hour"] == null) config.AutomaticStartHour = 14;
             if (raw == null || raw["Automatic purge start minute"] == null) config.AutomaticStartMinute = 0;
+            if (raw == null || raw["Switch TruePVE to the purge ruleset during the automatic window"] == null)
+                config.AutoSwitchTruePve = true;
             if (config.WipeOrdinal < 0) config.WipeOrdinal = 0;
             if (config.WipeOrdinal > 5) config.WipeOrdinal = 5;
             if (config.DaysBeforeWipe < 0) config.DaysBeforeWipe = 0;
@@ -211,9 +222,6 @@ namespace Oxide.Plugins
                 {
                     ScheduleEndTimer(remaining);
                     ApplyBarToAll();
-                    // The weekend scheduler may already have replaced the ruleset during boot.
-                    if (_config.SyncTruePve)
-                        timer.Once(1f, ReassertPurgeRuleset);
                 }
             }
 
@@ -363,14 +371,9 @@ namespace Oxide.Plugins
             _data.StartTime = now;
             _data.EndTime = endTimestamp;
 
-            if (_config.SyncTruePve)
-            {
-                if (TrySetTruePveDefaultRuleset(_config.TruePvePurgeRuleset, out string previous))
-                    _data.PreviousTruePveRuleset = previous;
-                else
-                    PrintWarning("Could not sync TruePVE ruleset on purge start - continuing without it.");
-            }
-
+            SaveData();
+            // One write and one TruePVE reload when this start is what turns purge ownership on.
+            SyncTruePveDrive();
             SaveData();
             _stateCachedUtc = DateTime.MinValue;
 
@@ -396,13 +399,9 @@ namespace Oxide.Plugins
             _endTimer?.Destroy();
             _data.Active = false;
 
-            if (_config.SyncTruePve && !string.IsNullOrEmpty(_data.PreviousTruePveRuleset))
-            {
-                if (!TrySetTruePveDefaultRuleset(_data.PreviousTruePveRuleset, out _))
-                    PrintWarning("Could not restore TruePVE's previous ruleset - check TruePVE.json manually.");
-                _data.PreviousTruePveRuleset = null;
-            }
-
+            SaveData();
+            // Keeps the purge profile when the wipe-week window is still open. Restores once when it is not.
+            SyncTruePveDrive();
             SaveData();
             _stateCachedUtc = DateTime.MinValue;
 
@@ -416,24 +415,20 @@ namespace Oxide.Plugins
             Interface.CallHook("OnPurgeEnded");
         }
 
-        // In-memory only. StartPurge already wrote the purge ruleset into TruePVE's config.
-        private void ReassertPurgeRuleset()
-        {
-            if (!_data.Active || !_config.SyncTruePve || string.IsNullOrEmpty(_config.TruePvePurgeRuleset)) return;
-            Server.Command("tpve.ruleset", _config.TruePvePurgeRuleset);
-        }
 
         #region API
         // API_IsPurgeActive() -> bool
-        //     Manual /purge only. NightshadePVPWeekend still asks API_GetActiveRulesetOverride
-        //     before it changes TruePVE, so the automatic window does not rewrite the ruleset.
+        //     Manual /purge only.
         // API_IsPurgePeriod() -> bool
         //     True when the manual purge, the wipe-week window, or the TruePVE purge ruleset is on.
         // API_GetPurgeState() -> Dictionary
         //     active, manual, scheduled, ruleset (bool), source (string),
         //     startUnix, endUnix, wipeUnix (double, unix seconds; 0 when unknown)
         // API_GetPurgeEndTimestamp() -> double unix seconds of the manual purge, or 0 when that toggle is off
-        // API_GetActiveRulesetOverride() -> string TruePVE ruleset while a manual purge is active, otherwise null
+        // API_GetActiveRulesetOverride() -> string
+        //     Purge ruleset name while this plugin owns TruePVE (manual sync, or the automatic
+        //     window when that switch is on). Null otherwise. NightshadePVPWeekend yields on this
+        //     and does not write its own profile until it becomes null.
         // Hooks: OnPurgeStarted(double endUnixTimestamp), OnPurgeEnded()
         // Hooks fire when a manual purge starts or ends, and when the combined period
         // opens or closes on the schedule timer. They do not fire for a period that
@@ -454,7 +449,7 @@ namespace Oxide.Plugins
         [HookMethod("API_GetActiveRulesetOverride")]
         public string API_GetActiveRulesetOverride()
         {
-            if (_data == null || !_data.Active || _config == null || !_config.SyncTruePve) return null;
+            if (!WantsPurgeRuleset()) return null;
             return _config.TruePvePurgeRuleset;
         }
 
@@ -543,51 +538,239 @@ namespace Oxide.Plugins
             return Path.Combine(Interface.Oxide.ConfigDirectory, "TruePVE.json");
         }
 
-        // Edits the "Default RuleSet" field directly in TruePVE's config file and asks
-        // TruePVE to reload. TruePVE's plugin API only exposes per-zone mapping
-        // add/remove hooks (AddOrUpdateMapping/RemoveMapping) - there's no documented
-        // API to change the global default ruleset at runtime, so this goes straight
-        // to the config file instead.
-        private bool TrySetTruePveDefaultRuleset(string newRuleset, out string previousRuleset)
+        // Manual /purge with sync, or the wipe-week window when the automatic switch is on.
+        // A ruleset that merely happens to be named purge does not count, or this would never turn off.
+        private bool WantsPurgeRuleset()
+        {
+            if (_config == null || string.IsNullOrEmpty(_config.TruePvePurgeRuleset)) return false;
+            if (_data != null && _data.Active && _config.SyncTruePve) return true;
+            if (!_config.AutomaticPurge || !_config.AutoSwitchTruePve) return false;
+            DateTime now = DateTime.UtcNow;
+            DateTime startUtc;
+            DateTime wipeUtc;
+            return TryWindow(now, out startUtc, out wipeUtc) && now >= startUtc && now < wipeUtc;
+        }
+
+        // Called from the 15s schedule tick and from /purge start and stop.
+        // Returns immediately when ownership did not change, so TruePVE is not reloaded on a steady tick.
+        private void SyncTruePveDrive()
+        {
+            bool want = WantsPurgeRuleset();
+            if (want)
+            {
+                if (_truePveDrive == "purge") return;
+                if (!ApplyPurgeRuleset()) return;
+                _truePveDrive = "purge";
+                return;
+            }
+            bool owned = _truePveDrive == "purge" || (_truePveDrive == null && _data != null && _data.TruePveOwned);
+            if (!owned)
+            {
+                _truePveDrive = "off";
+                return;
+            }
+            if (!RestoreNonPurgeRuleset()) return;
+            _truePveDrive = "off";
+        }
+
+        private bool ApplyPurgeRuleset()
+        {
+            if (_data == null) _data = new PurgeData();
+            string purgeName = _config.TruePvePurgeRuleset;
+            // Remember the profile we are leaving before the reload, so a crash mid-write can still restore it.
+            string current = ReadDefaultRuleset();
+            bool ownedBefore = _data.TruePveOwned;
+            string previousBefore = _data.PreviousTruePveRuleset;
+            if (!string.IsNullOrEmpty(current) && !string.Equals(current, purgeName, StringComparison.OrdinalIgnoreCase))
+                _data.PreviousTruePveRuleset = current;
+            _data.TruePveOwned = true;
+            if (ownedBefore != _data.TruePveOwned || previousBefore != _data.PreviousTruePveRuleset)
+                SaveData();
+            bool changed;
+            if (!TryWriteTruePve(purgeName, true, out _, out changed)) return false;
+            string path = GetTruePveConfigPath();
+            if (changed)
+                Puts("TruePVE Default RuleSet -> " + purgeName + " (" + path + ") and reloaded TruePVE.");
+            else
+                Puts("TruePVE already on " + purgeName + " (" + path + "). No reload.");
+            return true;
+        }
+
+        private bool RestoreNonPurgeRuleset()
+        {
+            string target = RestoreRulesetName();
+            bool changed;
+            if (!TryWriteTruePve(target, false, out _, out changed)) return false;
+            if (_data != null)
+            {
+                _data.TruePveOwned = false;
+                _data.PreviousTruePveRuleset = null;
+                SaveData();
+            }
+            string path = GetTruePveConfigPath();
+            if (changed)
+                Puts("TruePVE Default RuleSet restored to " + target + " (" + path + ") and reloaded TruePVE.");
+            else
+                Puts("TruePVE already on " + target + " (" + path + "). No reload.");
+            return true;
+        }
+
+        // NightshadePVPWeekend's effective ruleset includes the full-weekend force.
+        // That is the profile to put back: weekend name while that mode is on, otherwise its weekday profile.
+        private string RestoreRulesetName()
+        {
+            string purgeName = _config == null ? "" : _config.TruePvePurgeRuleset;
+            Plugin weekend = WeekendPlugin();
+            if (weekend != null)
+            {
+                try
+                {
+                    object raw = weekend.Call("API_GetWeekend");
+                    var dict = raw as System.Collections.IDictionary;
+                    if (dict != null && dict.Contains("ruleset") && dict["ruleset"] != null)
+                    {
+                        string name = dict["ruleset"] as string;
+                        if (string.IsNullOrEmpty(name)) name = dict["ruleset"].ToString();
+                        if (!string.IsNullOrEmpty(name) && !string.Equals(name, purgeName, StringComparison.OrdinalIgnoreCase))
+                            return name;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    PrintWarning("Could not read NightshadePVPWeekend's ruleset: " + ex.Message);
+                }
+            }
+            if (_data != null && !string.IsNullOrEmpty(_data.PreviousTruePveRuleset)
+                && !string.Equals(_data.PreviousTruePveRuleset, purgeName, StringComparison.OrdinalIgnoreCase))
+                return _data.PreviousTruePveRuleset;
+            return "default";
+        }
+
+        private Plugin WeekendPlugin()
+        {
+            if (NightshadePVPWeekend != null && NightshadePVPWeekend.IsLoaded) return NightshadePVPWeekend;
+            Plugin found = plugins.Find("NightshadePVPWeekend");
+            if (found != null && found.IsLoaded) return found;
+            found = plugins.Find("NightshadeRaidProtection");
+            if (found != null && found.IsLoaded) return found;
+            return null;
+        }
+
+        private string TruePveStatusSentence()
+        {
+            string purgeName = _config == null || string.IsNullOrEmpty(_config.TruePvePurgeRuleset) ? "purge" : _config.TruePvePurgeRuleset;
+            string path = GetTruePveConfigPath();
+            string fileName = ReadDefaultRuleset();
+            string file = fileName == null ? "unreadable" : (fileName.Length == 0 ? "(blank)" : fileName);
+            string drive = WantsPurgeRuleset() ? "driving " + purgeName : "not driving";
+            return "TruePVE " + drive + ". File Default RuleSet " + file + " (" + path + ").";
+        }
+
+        private string ReadDefaultRuleset()
+        {
+            try
+            {
+                string path = GetTruePveConfigPath();
+                if (!File.Exists(path)) return null;
+                JObject json = JObject.Parse(File.ReadAllText(path));
+                JToken token = json["Default RuleSet"];
+                if (token == null || token.Type == JTokenType.Null) return "";
+                return token.Type == JTokenType.String ? (string)token : token.ToString();
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        // Writes Default RuleSet in configs/TruePVE.json (or the configured path) and reloads TruePVE
+        // only when the file changed. installBody adds the purge profile when that name is missing.
+        private bool TryWriteTruePve(string newRuleset, bool installBody, out string previousRuleset, out bool changed)
         {
             previousRuleset = null;
+            changed = false;
+            if (string.IsNullOrEmpty(newRuleset)) return false;
             string path = GetTruePveConfigPath();
-
-            if (TruePVE == null)
+            if (TruePVE == null || !TruePVE.IsLoaded)
                 PrintWarning("TruePVE doesn't appear to be loaded - updating its config anyway, but the reload may not take effect.");
-
             try
             {
                 if (!File.Exists(path))
                 {
-                    PrintWarning($"TruePVE config not found at {path} - skipping ruleset sync. Set 'TruePVE config file path' in config if it lives somewhere else.");
+                    PrintWarning("TruePVE config not found at " + path + " - skipping ruleset sync. Set 'TruePVE config file path' in config if it lives somewhere else.");
                     return false;
                 }
-
-                var json = JObject.Parse(File.ReadAllText(path));
-                var token = json["Default RuleSet"];
+                JObject json = JObject.Parse(File.ReadAllText(path));
+                JToken token = json["Default RuleSet"];
                 if (token == null)
                 {
                     PrintWarning("Couldn't find 'Default RuleSet' in TruePVE's config - skipping ruleset sync.");
                     return false;
                 }
-
-                previousRuleset = token.Value<string>();
-
-                if (previousRuleset == newRuleset)
-                    return true; // already set, nothing to do
-
+                previousRuleset = token.Type == JTokenType.String ? (string)token : token.ToString();
+                bool bodyAdded = installBody && EnsurePurgeProfile(json, newRuleset);
+                bool defaultChanged = !string.Equals(previousRuleset, newRuleset, StringComparison.Ordinal);
+                if (!bodyAdded && !defaultChanged) return true;
                 json["Default RuleSet"] = newRuleset;
                 File.WriteAllText(path, json.ToString(Formatting.Indented));
-
+                changed = true;
                 ReloadTruePve();
                 return true;
             }
             catch (Exception ex)
             {
-                PrintWarning($"Failed to update TruePVE config: {ex.Message}");
+                PrintWarning("Failed to update TruePVE config: " + ex.Message);
                 return false;
             }
+        }
+
+        // Same profile the manual path selects by name. Installed only when RuleSets has no entry with that name.
+        private static bool EnsurePurgeProfile(JObject json, string rulesetName)
+        {
+            bool changed = false;
+            JArray sets = json["RuleSets"] as JArray;
+            if (sets == null)
+            {
+                sets = new JArray();
+                json["RuleSets"] = sets;
+                changed = true;
+            }
+            bool found = false;
+            for (int i = 0; i < sets.Count; i++)
+            {
+                JObject entry = sets[i] as JObject;
+                if (entry == null) continue;
+                JToken name = entry["name"];
+                if (name != null && name.Type == JTokenType.String && string.Equals((string)name, rulesetName, StringComparison.Ordinal))
+                {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found)
+            {
+                var body = new JObject();
+                body["name"] = rulesetName;
+                body["enabled"] = true;
+                body["defaultAllowDamage"] = true;
+                body["flags"] = "";
+                body["rules"] = new JArray(
+                    "players can hurt players",
+                    "players can hurt buildings",
+                    "players can hurt deployables",
+                    "players can hurt doors",
+                    "players can hurt traps",
+                    "players cannot hurt storages");
+                sets.Add(body);
+                changed = true;
+            }
+            JObject mappings = json["Mappings"] as JObject;
+            if (mappings != null && mappings[rulesetName] == null)
+            {
+                mappings[rulesetName] = rulesetName;
+                changed = true;
+            }
+            return changed;
         }
 
         private void ReloadTruePve()
@@ -601,6 +784,8 @@ namespace Oxide.Plugins
 
         private void RefreshSchedule(bool announce)
         {
+            // File and reload work happens only when purge ownership changes, including the first look after a restart.
+            SyncTruePveDrive();
             Dictionary<string, object> state = BuildState(true);
             bool active = state["active"] is bool flag && flag;
             if (!_scheduleReady || !announce)
@@ -637,15 +822,16 @@ namespace Oxide.Plugins
             string manualText = manual
                 ? "Manual purge is on (" + FormatTimeSpan(_data.EndTime - Network.TimeEx.currentTimestamp) + " left)."
                 : "Manual purge is off.";
+            string truePve = TruePveStatusSentence();
             if (!active)
             {
                 string next = _config != null && _config.AutomaticPurge && start > 0d ? " Next automatic purge " + FormatWall(start) + "." : "";
                 string wipeText = wipe > 0d ? " Wipe " + FormatWall(wipe) + "." : "";
-                return "Purge is not active. " + manualText + " Schedule " + (scheduled ? "open" : "waiting") + ", ruleset " + (ruleset ? "purge" : "other") + "." + next + wipeText;
+                return "Purge is not active. " + manualText + " Schedule " + (scheduled ? "open" : "waiting") + ", ruleset " + (ruleset ? "purge" : "other") + "." + next + wipeText + " " + truePve;
             }
             string until = wipe > 0d ? " Server wipe " + FormatWall(wipe) + "." : "";
             if (end > 0d) until += " Period ends " + FormatWall(end) + " (" + FormatTimeSpan(end - UnixNow()) + ").";
-            return "Purge is active via " + source + "." + until + " " + manualText;
+            return "Purge is active via " + source + "." + until + " " + manualText + " " + truePve;
         }
 
         private static double StateDouble(Dictionary<string, object> state, string key)
