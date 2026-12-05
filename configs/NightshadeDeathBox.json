@@ -22,6 +22,7 @@
   "Debug Logging": true,
   "Log bag creation to file": true,
   "Log bag removal to file": true,
+  "Log player death inventory to file": true,
   "Log time zone id": "America/New_York",
   "Container Prefab": "assets/prefabs/misc/item drop/item_drop_backpack.prefab"
 }
