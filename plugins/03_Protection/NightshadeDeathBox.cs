@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("NightshadeDeathBox", "Nightshade", "1.0.7")]
+    [Info("NightshadeDeathBox", "Nightshade", "1.0.8")]
     [Description("Puts a player's death loot in owner-only containers during the PvP weekend.")]
     public class NightshadeDeathBox : RustPlugin
     {
@@ -62,6 +62,9 @@ namespace Oxide.Plugins
         private const float PendingSeconds = 8f;
         private const int DecisionLimit = 20;
         private const string RaidbaseZonePrefix = "nightshade_raidbase";
+        // Inclusive Steam64 floor. Carbon's IsSteamId is strictly above this value.
+        private const ulong SteamIdMin = 76561197960265728UL;
+        private static readonly System.Version PluginVersion = new System.Version(1, 0, 8);
 
         private PluginConfig _config;
         private Store _store;
@@ -131,6 +134,7 @@ namespace Oxide.Plugins
             [JsonProperty("Debug Logging")] public bool DebugLogging = true;
             [JsonProperty("Log bag creation to file")] public bool LogBagCreation = true;
             [JsonProperty("Log bag removal to file")] public bool LogBagRemoval = true;
+            [JsonProperty("Log player death inventory to file")] public bool LogDeathInventory = true;
             [JsonProperty("Log time zone id")] public string LogTimeZoneId = "America/New_York";
             [JsonProperty("Container Prefab")] public string ContainerPrefab = BackpackPrefab;
         }
@@ -168,6 +172,34 @@ namespace Oxide.Plugins
             public List<ulong> CreatedNets = new List<ulong>();
             public List<VanillaMark> Vanilla = new List<VanillaMark>();
             public string Cause;
+            public DeathSnapshot Snapshot;
+            public bool DeathLogged;
+        }
+
+        // Copied at the death hook, before CreateCorpse or this plugin moves items.
+        private class DeathSnapshot
+        {
+            public ulong UserId;
+            public string Name;
+            public Vector3 Position;
+            public string Grid;
+            public string Cause;
+            public string Killer;
+            public string Error;
+            public List<LoggedItem> Items = new List<LoggedItem>();
+        }
+
+        private class LoggedItem
+        {
+            public string Slot;
+            public string Display;
+            public string Shortname;
+            public int Amount;
+            public ulong Skin;
+            public bool HasCondition;
+            public float Condition;
+            public float MaxCondition;
+            public int Depth;
         }
 
         private class VanillaMark
@@ -228,7 +260,7 @@ namespace Oxide.Plugins
             if (string.IsNullOrWhiteSpace(_config.ContainerPrefab)) _config.ContainerPrefab = BackpackPrefab;
             else _config.ContainerPrefab = _config.ContainerPrefab.Trim();
             // Older configs have no file-log keys. Newtonsoft leaves the new bools at
-            // their defaults (both true) and keeps every value that is already in the file.
+            // their defaults (true) and keeps every value that is already in the file.
             if (string.IsNullOrWhiteSpace(_config.LogTimeZoneId)) _config.LogTimeZoneId = "America/New_York";
             else _config.LogTimeZoneId = _config.LogTimeZoneId.Trim();
             SaveConfig();
@@ -308,7 +340,7 @@ namespace Oxide.Plugins
             _worldReady = true;
             _maintainTimer = timer.Every(60f, Maintain);
             WarnMissingDefaultPermission();
-            Puts("NightshadeDeathBox 1.0.7. Debug logging is " + (_config.DebugLogging ? "on" : "off")
+            Puts("NightshadeDeathBox " + PluginVersion.ToString() + ". Debug logging is " + (_config.DebugLogging ? "on" : "off")
                 + ". NPC damage block is " + (_config != null && _config.BlockNpcDamage ? "on" : "off")
                 + ". Container prefab: " + ContainerPrefabPath()
                 + ". New boxes follow NightshadePVPWeekend.API_IsPvPActive (Eastern weekend, test clock, and nspvp.pvpweekend)."
@@ -318,6 +350,7 @@ namespace Oxide.Plugins
 
         private void Unload()
         {
+            FlushDeathLogs();
             _maintainTimer?.Destroy();
             RestoreNpcImmunity();
             KillAllMarkers();
@@ -347,8 +380,9 @@ namespace Oxide.Plugins
             Puts("Map wipe: death boxes cleared.");
         }
 
-        // BasePlayer.Die calls this hook before BaseCombatEntity.Die. The method stays
-        // void: any non-null OnPlayerDeath result makes Carbon skip the rest of Die.
+        // BasePlayer.Die calls this hook before DropActive and BaseCombatEntity.Die.
+        // CreateCorpse has not copied the inventory yet. The method stays void: any
+        // non-null OnPlayerDeath result makes Carbon skip the rest of Die.
         private void OnPlayerDeath(BasePlayer player, HitInfo info)
         {
             HandleDeath(player, info);
@@ -586,22 +620,29 @@ namespace Oxide.Plugins
 
         private void HandleDeath(BasePlayer player, HitInfo info)
         {
-            if (player == null || player.IsNpc || !player.userID.IsSteamId()) return;
+            if (!IsLoggedPlayer(player)) return;
             PendingDeath existing;
             if (_pending.TryGetValue(player.userID, out existing) && existing != null && existing.Until >= Time.realtimeSinceStartup)
+            {
+                // OnEntityDeath and OnEntityKill follow OnPlayerDeath for the same death.
+                // The first snapshot is the body, taken before CreateCorpse moves items.
+                if (existing.Snapshot == null)
+                    existing.Snapshot = TakeDeathSnapshot(player, info);
                 return;
+            }
 
+            DeathSnapshot snapshot = TakeDeathSnapshot(player, info);
             DeathDecision decision = new DeathDecision
             {
                 UserId = player.userID,
-                Name = string.IsNullOrEmpty(player.displayName) ? player.userID.ToString() : player.displayName,
-                Place = FormatPos(player.transform.position)
+                Name = snapshot.Name,
+                Place = FormatPos(snapshot.Position)
             };
             if (!_worldReady || player.IsDestroyed)
             {
                 decision.Reason = !_worldReady ? "plugin not ready" : "player entity already destroyed";
                 decision.PvpDetail = "not checked";
-                HoldDecision(player.userID, decision);
+                HoldDecision(player.userID, decision, snapshot);
                 return;
             }
 
@@ -609,7 +650,7 @@ namespace Oxide.Plugins
             {
                 if (decision.Reason != "missing nightshadedeathbox.use" && decision.Reason != "pvp weekend inactive" && decision.Reason != "plugin disabled" && _config.LogConversions && !_config.DebugLogging)
                     Puts("Skipped " + decision.Name + " (" + decision.UserId + "): " + decision.Reason);
-                HoldDecision(player.userID, decision);
+                HoldDecision(player.userID, decision, snapshot);
                 return;
             }
 
@@ -617,14 +658,15 @@ namespace Oxide.Plugins
             {
                 UserId = player.userID,
                 Name = decision.Name,
-                Position = player.transform.position,
+                Position = snapshot.Position,
                 GroupId = NextGroup(),
                 Spawned = 0,
                 ItemsMoved = 0,
                 Until = Time.realtimeSinceStartup + PendingSeconds,
                 Convert = true,
                 Decision = decision,
-                Cause = DescribeCause(player, info)
+                Cause = DescribeCause(player, info),
+                Snapshot = snapshot
             };
             _pending[player.userID] = session;
             if (_config.ForceBackpackDrop) ForceBackpack(player, session);
@@ -836,8 +878,15 @@ namespace Oxide.Plugins
             PendingDeath session;
             // A skipped death stays in _pending so the decision can be logged, but Convert
             // is false. Touching that corpse deletes the vanilla loot. Only a real conversion may move items.
-            if (!_pending.TryGetValue(corpse.playerSteamID, out session) || session == null || !session.Convert || session.Until < Time.realtimeSinceStartup)
+            if (!_pending.TryGetValue(corpse.playerSteamID, out session) || session == null || session.Until < Time.realtimeSinceStartup)
                 return;
+            // A skipped death still records the vanilla corpse for the death log.
+            // Convert stays false, so the loot is not moved.
+            if (!session.Convert)
+            {
+                NoteVanilla(session, corpse, "vanilla corpse");
+                return;
+            }
             if (corpse.containers == null)
             {
                 NoteVanilla(session, corpse, "corpse with no containers");
@@ -881,8 +930,13 @@ namespace Oxide.Plugins
             if (!string.Equals(container.ShortPrefabName, "item_drop_backpack", StringComparison.OrdinalIgnoreCase)) return;
             NoteRecent(container, container.playerSteamID);
             PendingDeath session;
-            if (!_pending.TryGetValue(container.playerSteamID, out session) || session == null || !session.Convert || session.Until < Time.realtimeSinceStartup)
+            if (!_pending.TryGetValue(container.playerSteamID, out session) || session == null || session.Until < Time.realtimeSinceStartup)
                 return;
+            if (!session.Convert)
+            {
+                NoteVanilla(session, container, "vanilla backpack");
+                return;
+            }
             if (IsEmpty(container.inventory))
             {
                 NoteVanilla(session, container, "empty vanilla backpack");
@@ -2224,7 +2278,9 @@ namespace Oxide.Plugins
             string filter = JoinFilter(arg);
             List<BoxRecord> rows = CollectBoxes(filter);
             BasePlayer player = arg.Player();
-            RememberList(player == null ? 0UL : player.userID, rows);
+            ulong callerId = 0UL;
+            if (player != null) callerId = player.userID;
+            RememberList(callerId, rows);
             arg.ReplyWith(FormatBoxList(rows, filter));
         }
 
@@ -2464,7 +2520,7 @@ namespace Oxide.Plugins
                 return "No active death containers. Total: 0";
             }
             StringBuilder builder = new StringBuilder();
-            builder.Append("NightshadeDeathBox 1.0.7");
+            builder.Append("NightshadeDeathBox ").Append(PluginVersion.ToString());
             if (!string.IsNullOrEmpty(filter))
                 builder.Append(" matching \"").Append(OneLine(filter, 64)).Append("\"");
             for (int i = 0; i < count; i++)
@@ -2589,21 +2645,26 @@ namespace Oxide.Plugins
 
         // Records the skip. Convert stays false, so corpse and backpack hooks must not
         // move items or kill the body while this entry is alive.
-        private void HoldDecision(ulong userId, DeathDecision decision)
+        private void HoldDecision(ulong userId, DeathDecision decision, DeathSnapshot snapshot)
         {
             PendingDeath holder = new PendingDeath
             {
                 UserId = userId,
-                Name = decision.Name,
+                Name = decision == null ? "unknown" : decision.Name,
+                Position = snapshot == null ? Vector3.zero : snapshot.Position,
                 Until = Time.realtimeSinceStartup + PendingSeconds,
-                Decision = decision
+                Decision = decision,
+                Snapshot = snapshot
             };
             _pending[userId] = holder;
             PushDecision(decision);
             timer.Once(PendingSeconds, () =>
             {
                 PendingDeath current;
-                if (_pending.TryGetValue(userId, out current) && current != null && current.Decision != null && current.Decision.Logged)
+                if (!_pending.TryGetValue(userId, out current) || current == null || !object.ReferenceEquals(current, holder))
+                    return;
+                WriteDeathInventory(current);
+                if (current.Decision != null && current.Decision.Logged)
                     _pending.Remove(userId);
             });
         }
@@ -2615,6 +2676,7 @@ namespace Oxide.Plugins
             _pending.Remove(userId);
             if (session.CreatedNets != null && session.CreatedNets.Count > 0)
                 LogCreatedBags(session);
+            WriteDeathInventory(session);
             DeathDecision decision = session.Decision;
             if (decision == null || decision.Logged) return;
             decision.ItemsMoved = session.ItemsMoved;
@@ -2750,7 +2812,7 @@ namespace Oxide.Plugins
             try { granted = permission.GroupHasPermission("default", PermUse); }
             catch { granted = false; }
             StringBuilder builder = new StringBuilder();
-            builder.Append("NightshadeDeathBox 1.0.7");
+            builder.Append("NightshadeDeathBox ").Append(PluginVersion.ToString());
             builder.Append("\nadmin: nsdeathbox.list [name|steamid]   nsdeathbox.tp <netId|index> (player F1 only)");
             builder.Append("\ncontainer prefab: ").Append(ContainerPrefabPath());
             builder.Append("\ndefault group nightshadedeathbox.use: ").Append(granted ? "yes" : "NO");
@@ -2812,7 +2874,10 @@ namespace Oxide.Plugins
 
         // Daily file from Carbon.Core.Defines.GetLogsFolder(): carbon/logs/NightshadeDeathBox/YYYY-MM-DD.txt.
         // The date and the timestamp use "Log time zone id" (default America/New_York), not the host clock.
-        // One appended line per write. Creation is logged when the death session closes, after loot has moved.
+        // Carbon's LogToFile uses the host clock and a plugin-prefixed name, so this writer
+        // appends the daily file directly and creates the directory when it is missing.
+        // Creation is logged when the death session closes, after loot has moved.
+        // Death inventory is snapshotted in OnPlayerDeath and written when that session closes.
 
         private void LogCreatedBags(PendingDeath session)
         {
@@ -2864,12 +2929,14 @@ namespace Oxide.Plugins
 
         private string BagLogStatus()
         {
+            bool deaths = _config == null || _config.LogDeathInventory;
             bool create = _config == null || _config.LogBagCreation;
             bool remove = _config == null || _config.LogBagRemoval;
             string zone = _config == null || string.IsNullOrWhiteSpace(_config.LogTimeZoneId)
                 ? "America/New_York"
                 : _config.LogTimeZoneId.Trim();
-            return "creation " + (create ? "on" : "off")
+            return "death inventory " + (deaths ? "on" : "off")
+                + ", creation " + (create ? "on" : "off")
                 + ", removal " + (remove ? "on" : "off")
                 + ", " + LogDirectory() + "/YYYY-MM-DD.txt"
                 + ", zone " + zone;
@@ -3172,6 +3239,387 @@ namespace Oxide.Plugins
                 else amounts[index] = amounts[index] + amount;
                 if (item.contents != null) AddItems(item.contents, names, amounts, depth + 1);
             }
+        }
+
+        // Steam64 floor is inclusive. NPCs and bot ids below it are not logged.
+        private static bool IsLoggedPlayer(BasePlayer player)
+        {
+            if (player == null || player.IsNpc) return false;
+            ulong id = player.userID;
+            return id >= SteamIdMin;
+        }
+
+        private void FlushDeathLogs()
+        {
+            foreach (KeyValuePair<ulong, PendingDeath> pair in _pending)
+            {
+                if (pair.Value != null) WriteDeathInventory(pair.Value);
+            }
+        }
+
+        private void WriteDeathInventory(PendingDeath session)
+        {
+            if (session == null || session.DeathLogged) return;
+            session.DeathLogged = true;
+            if (_config != null && !_config.LogDeathInventory) return;
+            DeathSnapshot snapshot = session.Snapshot;
+            if (snapshot == null) return;
+            List<string> lines = new List<string>();
+            lines.Add(FormatDeathHeader(session, snapshot));
+            if (!string.IsNullOrEmpty(snapshot.Error))
+                lines.Add("death items error " + OneLine(snapshot.Error, 200));
+            lines.Add(FormatSlot("main", snapshot.Items));
+            lines.Add(FormatSlot("belt", snapshot.Items));
+            lines.Add(FormatSlot("wear", snapshot.Items));
+            int total = snapshot.Items == null ? 0 : snapshot.Items.Count;
+            lines.Add("death items total " + total.ToString(CultureInfo.InvariantCulture));
+            AppendDeathEntry(lines);
+        }
+
+        private string FormatDeathHeader(PendingDeath session, DeathSnapshot snapshot)
+        {
+            string name = snapshot == null || string.IsNullOrEmpty(snapshot.Name) ? "unknown" : snapshot.Name;
+            ulong userId = snapshot == null ? 0UL : snapshot.UserId;
+            string id = userId == 0UL ? "unknown" : userId.ToString(CultureInfo.InvariantCulture);
+            Vector3 position = snapshot == null ? Vector3.zero : snapshot.Position;
+            string grid = snapshot == null || string.IsNullOrEmpty(snapshot.Grid) ? GridOf(position) : snapshot.Grid;
+            string cause = snapshot == null || string.IsNullOrEmpty(snapshot.Cause) ? "unknown" : snapshot.Cause;
+            string killer = snapshot == null || string.IsNullOrEmpty(snapshot.Killer) ? "none" : snapshot.Killer;
+            return "death player " + OneLine(name, 32) + " (" + id + ")"
+                + " pos " + FormatPos(position)
+                + " grid " + OneLine(grid, 16)
+                + " cause " + OneLine(cause, 48)
+                + " killer " + OneLine(killer, 160)
+                + " loot " + OneLine(DescribeLootOutcome(session), 2000);
+        }
+
+        private string DescribeLootOutcome(PendingDeath session)
+        {
+            if (session == null) return "vanilla corpse left";
+            StringBuilder builder = new StringBuilder();
+            int parts = 0;
+            if (session.CreatedNets != null)
+            {
+                for (int i = 0; i < session.CreatedNets.Count; i++)
+                {
+                    if (parts > 0) builder.Append("; ");
+                    builder.Append(DescribeDeathBox(session, session.CreatedNets[i]));
+                    parts++;
+                }
+            }
+            if (session.Vanilla != null)
+            {
+                for (int i = 0; i < session.Vanilla.Count; i++)
+                {
+                    if (parts > 0) builder.Append("; ");
+                    builder.Append(DescribeVanillaLeft(session.Vanilla[i]));
+                    parts++;
+                }
+            }
+            if (parts == 0) return "vanilla corpse left";
+            return builder.ToString();
+        }
+
+        private string DescribeDeathBox(PendingDeath session, ulong netId)
+        {
+            Vector3 position = session != null ? session.Position : Vector3.zero;
+            BaseEntity entity = FindEntity(netId);
+            if (entity != null && !entity.IsDestroyed && entity.transform != null)
+                position = entity.transform.position;
+            else
+            {
+                BoxRecord record;
+                if (_byNet.TryGetValue(netId, out record) && record != null)
+                    position = new Vector3(record.X, record.Y, record.Z);
+            }
+            return "deathbox created net " + netId.ToString(CultureInfo.InvariantCulture)
+                + " at " + FormatPos(position)
+                + " grid " + OneLine(GridOf(position), 16);
+        }
+
+        private string DescribeVanillaLeft(VanillaMark mark)
+        {
+            if (mark == null) return "vanilla corpse left";
+            string label = "vanilla corpse left";
+            if (!string.IsNullOrEmpty(mark.Kind) && mark.Kind.IndexOf("backpack", StringComparison.OrdinalIgnoreCase) >= 0)
+                label = "vanilla backpack left";
+            string id = mark.NetId.ToString(CultureInfo.InvariantCulture);
+            BaseEntity entity = FindEntity(mark.NetId);
+            if (entity == null || entity.IsDestroyed || entity.transform == null)
+                return label + " net " + id;
+            Vector3 position = entity.transform.position;
+            return label + " net " + id
+                + " at " + FormatPos(position)
+                + " grid " + OneLine(GridOf(position), 16);
+        }
+
+        private static string FormatSlot(string slot, List<LoggedItem> items)
+        {
+            StringBuilder builder = new StringBuilder();
+            builder.Append("death items ");
+            builder.Append(slot);
+            builder.Append(": ");
+            int shown = 0;
+            int index = 0;
+            int count = items == null ? 0 : items.Count;
+            while (index < count)
+            {
+                LoggedItem item = items[index];
+                if (item == null || item.Depth != 0 || !string.Equals(item.Slot, slot, StringComparison.Ordinal))
+                {
+                    index++;
+                    continue;
+                }
+                if (shown > 0) builder.Append(", ");
+                index = AppendItemTree(builder, items, index);
+                shown++;
+            }
+            if (shown == 0) builder.Append("none");
+            return builder.ToString();
+        }
+
+        private static int AppendItemTree(StringBuilder builder, List<LoggedItem> items, int index)
+        {
+            LoggedItem item = items[index];
+            builder.Append(OneLine(item.Display, 48));
+            builder.Append(" (");
+            builder.Append(OneLine(item.Shortname, 48));
+            builder.Append(") x ");
+            builder.Append(item.Amount.ToString(CultureInfo.InvariantCulture));
+            builder.Append(" skin ");
+            builder.Append(item.Skin.ToString(CultureInfo.InvariantCulture));
+            if (item.HasCondition)
+            {
+                builder.Append(" condition ");
+                builder.Append(item.Condition.ToString("0.##", CultureInfo.InvariantCulture));
+                builder.Append("/");
+                builder.Append(item.MaxCondition.ToString("0.##", CultureInfo.InvariantCulture));
+            }
+            int cursor = index + 1;
+            int children = 0;
+            while (cursor < items.Count)
+            {
+                LoggedItem next = items[cursor];
+                if (next == null)
+                {
+                    cursor++;
+                    continue;
+                }
+                if (next.Depth <= item.Depth || !string.Equals(next.Slot, item.Slot, StringComparison.Ordinal))
+                    break;
+                if (next.Depth != item.Depth + 1)
+                    break;
+                if (children == 0) builder.Append(" [");
+                else builder.Append(", ");
+                cursor = AppendItemTree(builder, items, cursor);
+                children++;
+            }
+            if (children > 0) builder.Append("]");
+            return cursor;
+        }
+
+        private void AppendDeathEntry(List<string> lines)
+        {
+            if (lines == null || lines.Count == 0) return;
+            try
+            {
+                DateTime local = LogNow();
+                string directory = LogDirectory();
+                if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
+                string path = Path.Combine(directory, local.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".txt");
+                string stamp = local.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+                StringBuilder builder = new StringBuilder();
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    builder.Append(stamp);
+                    builder.Append(' ');
+                    builder.Append(OneLine(lines[i], 12000));
+                    builder.Append('\n');
+                }
+                lock (_logSync)
+                {
+                    using (StreamWriter writer = new StreamWriter(path, true, new UTF8Encoding(false)))
+                        writer.Write(builder.ToString());
+                }
+            }
+            catch (Exception ex)
+            {
+                PrintWarning("Death box log write failed. " + ex.Message);
+            }
+        }
+
+        private DeathSnapshot TakeDeathSnapshot(BasePlayer player, HitInfo info)
+        {
+            DeathSnapshot snapshot = new DeathSnapshot();
+            if (player == null) return snapshot;
+            try
+            {
+                snapshot.UserId = player.userID;
+                snapshot.Name = string.IsNullOrEmpty(player.displayName) ? player.userID.ToString() : player.displayName;
+                if (player.transform != null) snapshot.Position = player.transform.position;
+                snapshot.Grid = GridOf(snapshot.Position);
+                string cause;
+                string killer;
+                ReadDeathFacts(player, info, out cause, out killer);
+                snapshot.Cause = cause;
+                snapshot.Killer = killer;
+                PlayerInventory inventory = player.inventory;
+                if (inventory != null)
+                {
+                    CollectContainer(inventory.containerMain, "main", snapshot.Items, 0);
+                    CollectContainer(inventory.containerBelt, "belt", snapshot.Items, 0);
+                    CollectContainer(inventory.containerWear, "wear", snapshot.Items, 0);
+                }
+            }
+            catch (Exception ex)
+            {
+                snapshot.Error = ex.Message;
+            }
+            return snapshot;
+        }
+
+        private static void CollectContainer(ItemContainer container, string slot, List<LoggedItem> items, int depth)
+        {
+            if (container == null || container.itemList == null || items == null || depth > 3) return;
+            for (int i = 0; i < container.itemList.Count; i++)
+            {
+                Item item = container.itemList[i];
+                if (item == null) continue;
+                items.Add(ReadLoggedItem(item, slot, depth));
+                if (item.contents != null)
+                    CollectContainer(item.contents, slot, items, depth + 1);
+            }
+        }
+
+        private static LoggedItem ReadLoggedItem(Item item, string slot, int depth)
+        {
+            LoggedItem line = new LoggedItem();
+            line.Slot = slot;
+            line.Depth = depth;
+            line.Amount = item.amount < 0 ? 0 : item.amount;
+            line.Skin = item.skin;
+            line.HasCondition = item.hasCondition;
+            if (line.HasCondition)
+            {
+                line.Condition = item.condition;
+                line.MaxCondition = item.maxCondition;
+            }
+            string shortname = "item";
+            if (item.info != null && !string.IsNullOrEmpty(item.info.shortname))
+                shortname = item.info.shortname;
+            line.Shortname = shortname;
+            string display = null;
+            if (!string.IsNullOrEmpty(item.name)) display = item.name;
+            else if (item.info != null && item.info.displayName != null && !string.IsNullOrEmpty(item.info.displayName.english))
+                display = item.info.displayName.english;
+            if (string.IsNullOrEmpty(display)) display = shortname;
+            line.Display = display;
+            return line;
+        }
+
+        private void ReadDeathFacts(BasePlayer player, HitInfo info, out string cause, out string killer)
+        {
+            cause = "unknown";
+            killer = "none";
+            try
+            {
+                if (info == null)
+                {
+                    ReadFactsWithoutHit(player, out cause, out killer);
+                    return;
+                }
+                if (IsExplicitSuicide(player, info))
+                {
+                    cause = "suicide";
+                    killer = "self";
+                    return;
+                }
+                Rust.DamageType majority = Rust.DamageType.Generic;
+                if (info.damageTypes != null) majority = info.damageTypes.GetMajorityDamageType();
+                if (majority == Rust.DamageType.Suicide)
+                {
+                    cause = "suicide";
+                    killer = "self";
+                    return;
+                }
+                string kind = DamageKind(majority.ToString());
+                string via = CauseVia(info);
+                BasePlayer killerPlayer = info.InitiatorPlayer;
+                if (IsRealPlayer(killerPlayer) && (player == null || killerPlayer.userID != player.userID))
+                {
+                    cause = kind;
+                    killer = PlayerLabel(killerPlayer.userID) + via;
+                    return;
+                }
+                if (IsRealPlayer(killerPlayer) && player != null && killerPlayer.userID == player.userID)
+                {
+                    cause = majority == Rust.DamageType.Fall ? "fall" : kind;
+                    killer = "self";
+                    return;
+                }
+                ulong ownerId = CauseOwner(info);
+                if (ownerId != 0UL && (player == null || ownerId != player.userID))
+                {
+                    cause = kind;
+                    string source = DamageSourceName(info);
+                    killer = (source == "unknown" ? "entity" : OneLine(source, 48)) + " owner " + PlayerLabel(ownerId);
+                    return;
+                }
+                if (ownerId != 0UL)
+                {
+                    cause = kind;
+                    killer = "self";
+                    return;
+                }
+                if (IsNpcDamage(info) || (killerPlayer != null && (killerPlayer.IsNpc || !killerPlayer.userID.IsSteamId())))
+                {
+                    cause = kind == "unknown" ? "npc" : kind;
+                    killer = "npc " + OneLine(DamageSourceName(info), 48);
+                    return;
+                }
+                string sourceName = DamageSourceName(info);
+                cause = kind;
+                if (!string.IsNullOrEmpty(sourceName) && sourceName != "unknown" && sourceName.IndexOf("player", StringComparison.OrdinalIgnoreCase) < 0)
+                    killer = OneLine(sourceName, 48);
+                else
+                    killer = "none";
+            }
+            catch
+            {
+                cause = "unknown";
+                killer = "none";
+            }
+        }
+
+        private static void ReadFactsWithoutHit(BasePlayer player, out string cause, out string killer)
+        {
+            cause = "unknown";
+            killer = "none";
+            if (player == null) return;
+            cause = DamageKind(player.lastDamage.ToString());
+            BaseEntity attacker = player.lastAttacker;
+            if (attacker == null) return;
+            BasePlayer killerPlayer = attacker as BasePlayer;
+            if (IsRealPlayer(killerPlayer))
+            {
+                if (player.userID == killerPlayer.userID) killer = "self";
+                else killer = PlayerLabel(killerPlayer.userID);
+                return;
+            }
+            if (attacker.OwnerID.IsSteamId())
+            {
+                string prefab = string.IsNullOrEmpty(attacker.ShortPrefabName) ? "entity" : attacker.ShortPrefabName;
+                killer = OneLine(prefab, 48) + " owner " + PlayerLabel(attacker.OwnerID);
+                return;
+            }
+            if (IsNpcEntity(attacker) || (killerPlayer != null && (killerPlayer.IsNpc || !killerPlayer.userID.IsSteamId())))
+            {
+                string prefab = string.IsNullOrEmpty(attacker.ShortPrefabName) ? "npc" : attacker.ShortPrefabName;
+                killer = "npc " + OneLine(prefab, 48);
+                return;
+            }
+            if (!string.IsNullOrEmpty(attacker.ShortPrefabName))
+                killer = OneLine(attacker.ShortPrefabName, 48);
         }
 
         #endregion
