@@ -13,13 +13,13 @@ using UnityEngine.UI;
 
 namespace Oxide.Plugins
 {
-    [Info("NightshadeShop", "Nightshade", "1.9.1")]
+    [Info("NightshadeShop", "Nightshade", "1.9.3")]
     [Description("Seasonal-themed Server Rewards shop with in-game item management, an Admin Shop resource exchange, claimable kits, and an RP coin bank")]
     public class NightshadeShop : RustPlugin
     {
         #region Fields
 
-        private const string PluginVersion = "1.9.1";
+        private const string PluginVersion = "1.9.3";
 
         [PluginReference] private Plugin ServerRewards, RaidableBases, DungeonEvents, ImageLibrary;
 
@@ -697,8 +697,15 @@ namespace Oxide.Plugins
             [JsonProperty("Wipe Day")]
             public bool WipeDay;
 
+            // True: this kit stays visible and claimable without nightshadeshop.wipelock.
+            // VIP and other regular kits leave this false and keep the wipe-lock gate.
+            [JsonProperty("Ignore Wipe Lock")]
+            public bool IgnoreWipeLock;
+
             // Optional cost taken from main, belt, and wear. Empty shortname means no cost.
-            // Skin 0 matches any skin. Amounts below 1 are treated as 1 when a shortname is set.
+            // Required Item Skin 0 matches any skin of that shortname. A nonzero skin matches
+            // only that skin, so a skin 0 stack and every other skin are rejected.
+            // Amounts below 1 are treated as 1 when a shortname is set.
             [JsonProperty("Required Item")]
             public string RequiredItem = "";
 
@@ -3994,15 +4001,16 @@ namespace Oxide.Plugins
             return true;
         }
 
-        // Admin mode lists every kit. Otherwise: wipe-day kits only while the window is open,
-        // and only those kits for players without wipelock. VIP kits hide from VIPx. Empty
-        // permission is a regular kit for anyone with wipelock. VIPx still sees regular kits.
+        // Admin mode lists every kit. Otherwise: wipe-day kits only while the window is open.
+        // Ignore Wipe Lock kits stay visible without nightshadeshop.wipelock. Every other kit,
+        // including VIP, still requires it. VIP kits hide from VIPx. Empty permission is a
+        // regular kit for anyone who can see it. VIPx still sees regular kits.
         private bool KitVisible(BasePlayer p, KitDef kit, bool adminMode)
         {
             if (p == null || kit == null) return false;
             if (adminMode) return true;
             if (kit.WipeDay) return WipeWindowOpen(out _);
-            if (!CanSeeKits(p)) return false;
+            if (!kit.IgnoreWipeLock && !CanSeeKits(p)) return false;
             string perm = (kit.Permission ?? "").Trim();
             if (perm.Length == 0) return true;
             if (IsVipXPerm(perm)) return permission.UserHasPermission(p.UserIDString, PermVipXPerk);
@@ -4169,6 +4177,10 @@ namespace Oxide.Plugins
         // Room is checked against main and belt, the containers GiveItem fills.
         // pending is the cost that will be removed first. A full stack removed frees a slot.
         // Wear only matters when the cost itself is worn; freeing a wear slot does not hold kit loot.
+        // Player main and belt leave maxStackSize at 0, so Item.MoveToContainer does not split a
+        // remainder into vanilla stack sizes. Whatever does not fit in an existing partial stack
+        // occupies one slot, even when the amount is past item.stackable. Counting vanilla stacks
+        // here would refuse the large matrix kits on an empty 30-slot inventory.
         private bool KitHasRoom(BasePlayer p, KitDef kit, List<KitCostTake> pending)
         {
             var items = kit?.Items;
@@ -4193,8 +4205,7 @@ namespace Oxide.Plugins
                 remaining -= PartialRoomAfter(belt, def, stack.Skin, pending);
                 if (remaining > 0)
                 {
-                    int stackSize = Math.Max(1, def.stackable);
-                    slotsNeeded += (remaining + stackSize - 1) / stackSize;
+                    slotsNeeded++;
                 }
             }
             if (!any) return false;
@@ -4278,12 +4289,12 @@ namespace Oxide.Plugins
             return kit.RequiredItemAmount;
         }
 
-        private static string KitCostLabel(KitDef kit)
+        // Player-facing cost line. Amount is always shown, including 1: "Costs 1 Lavender ID Tag".
+        private static string KitCostPhrase(KitDef kit)
         {
             string name = NameOf((kit == null ? "" : kit.RequiredItem) ?? "");
             int amount = KitCostAmount(kit);
-            if (amount > 1) return amount.ToString(CultureInfo.InvariantCulture) + " " + name.Trim();
-            return name.Trim();
+            return "Costs " + amount.ToString(CultureInfo.InvariantCulture) + " " + name.Trim();
         }
 
         private string KitCostDeny(BasePlayer p, KitDef kit)
@@ -4353,6 +4364,7 @@ namespace Oxide.Plugins
             return left <= 0;
         }
 
+        // skin 0 matches any skin of the item. A nonzero skin matches only that skin.
         private static bool CostItemMatches(Item item, int itemid, ulong skin)
         {
             if (item == null || item.info == null || item.info.itemid != itemid || item.amount < 1) return false;
@@ -4360,9 +4372,8 @@ namespace Oxide.Plugins
         }
 
         // Inventory.Take covers main, belt, and wear, but it does not look at skin.
-        // Skin 0 uses that Take. A specific skin uses ItemContainer.Take only when every
-        // stack of the item in that container already has the skin; mixed stacks are split
-        // by hand so a different skin is not consumed.
+        // Skin 0 uses that Take. A specific skin is split by hand so skin 0 and every
+        // other skin stay in the inventory.
         private bool TryTakeKitCost(BasePlayer p, KitDef kit, List<Item> held)
         {
             var def = Def(kit.RequiredItem.Trim());
@@ -4380,7 +4391,7 @@ namespace Oxide.Plugins
             {
                 var container = containers[c];
                 if (container == null) continue;
-                if (skin == 0 || !ContainerHasOtherSkin(container, def.itemid, skin))
+                if (skin == 0)
                 {
                     got += container.Take(held, def.itemid, need - got, true, false);
                     continue;
@@ -4389,18 +4400,6 @@ namespace Oxide.Plugins
                     return false;
             }
             return got >= need;
-        }
-
-        private static bool ContainerHasOtherSkin(ItemContainer container, int itemid, ulong skin)
-        {
-            if (container?.itemList == null) return false;
-            for (int i = 0; i < container.itemList.Count; i++)
-            {
-                var item = container.itemList[i];
-                if (item == null || item.info == null || item.info.itemid != itemid || item.amount < 1) continue;
-                if (item.skin != skin) return true;
-            }
-            return false;
         }
 
         private static bool TakeMatchingSkin(ItemContainer container, int itemid, ulong skin, int amount, List<Item> held, ref int got)
@@ -4501,6 +4500,15 @@ namespace Oxide.Plugins
                     if (flag.Length == 0) kit.WipeDay = !kit.WipeDay;
                     else if (flag == "1" || flag.Equals("yes", StringComparison.OrdinalIgnoreCase) || flag.Equals("true", StringComparison.OrdinalIgnoreCase)) kit.WipeDay = true;
                     else if (flag == "0" || flag.Equals("no", StringComparison.OrdinalIgnoreCase) || flag.Equals("false", StringComparison.OrdinalIgnoreCase)) kit.WipeDay = false;
+                    else return false;
+                    return true;
+                }
+                case "ignorelock":
+                {
+                    string flag = (value ?? "").Trim();
+                    if (flag.Length == 0) kit.IgnoreWipeLock = !kit.IgnoreWipeLock;
+                    else if (flag == "1" || flag.Equals("yes", StringComparison.OrdinalIgnoreCase) || flag.Equals("true", StringComparison.OrdinalIgnoreCase)) kit.IgnoreWipeLock = true;
+                    else if (flag == "0" || flag.Equals("no", StringComparison.OrdinalIgnoreCase) || flag.Equals("false", StringComparison.OrdinalIgnoreCase)) kit.IgnoreWipeLock = false;
                     else return false;
                     return true;
                 }
@@ -4767,7 +4775,7 @@ namespace Oxide.Plugins
         private string KitsSubtitle(BasePlayer p, bool adminMode)
         {
             if (adminMode) return "All kits";
-            if (!CanSeeKits(p)) return "Wipe day";
+            if (!CanSeeKits(p)) return WipeWindowOpen(out _) ? "Wipe day" : "Caches";
             if (p != null && permission.UserHasPermission(p.UserIDString, PermVipXPerk)) return "VIPx";
             if (p != null && permission.UserHasPermission(p.UserIDString, PermVipPerk)) return "VIP";
             return "No rank required";
@@ -4824,11 +4832,10 @@ namespace Oxide.Plugins
             {
                 string itemName = NameOf((kit.RequiredItem ?? "").Trim());
                 int amount = KitCostAmount(kit);
-                status = amount > 1
-                    ? "Need " + amount.ToString(CultureInfo.InvariantCulture) + " " + itemName
-                    : "Need " + itemName;
+                string amountText = amount.ToString(CultureInfo.InvariantCulture);
+                status = "Need " + amountText + " " + itemName;
                 button = "NEED ITEM";
-                banner = "REQUIRES " + itemName.ToUpperInvariant();
+                banner = "COSTS " + amountText + " " + itemName.ToUpperInvariant();
                 return false;
             }
             return true;
@@ -4966,7 +4973,7 @@ namespace Oxide.Plugins
 
             string status, button, banner;
             bool ready = KitReady(p, kit, out status, out button, out banner);
-            string line = ready ? RefreshText(kit) : status;
+            string line = !ready ? status : (KitHasCost(kit) ? KitCostPhrase(kit) : RefreshText(kit));
             Label(c, card, line, 10, ready ? tc.SubText : KitWaitColor, TextAnchor.MiddleCenter, R(4, statusBottom, cardW - 4, statusTop), false);
 
             int claimSize = button.Length > 14 ? 9 : 11;
@@ -5030,7 +5037,7 @@ namespace Oxide.Plugins
                 var reqDef = Def((kit.RequiredItem ?? "").Trim());
                 if (reqDef != null) Icon(c, row, reqDef, kit.RequiredItemSkin, R(10, 4, 28, 22));
                 else Label(c, row, "?", 11, tc.Danger, TextAnchor.MiddleCenter, R(10, 4, 28, 22));
-                Label(c, row, "Requires: " + KitCostLabel(kit), 11, tc.SubText, TextAnchor.MiddleLeft, R(32, 2, textRight, 22), false);
+                Label(c, row, KitCostPhrase(kit), 11, tc.SubText, TextAnchor.MiddleLeft, R(32, 2, textRight, 22), false);
             }
 
             const int buttonW = 124;
@@ -5135,7 +5142,7 @@ namespace Oxide.Plugins
 
             int subBottom = H - 78;
             string countText = (n == 1 ? "1 item" : n.ToString(CultureInfo.InvariantCulture) + " items") + "  -  " + RefreshText(kit);
-            if (KitHasCost(kit)) countText += "  -  Requires " + KitCostLabel(kit);
+            if (KitHasCost(kit)) countText += "  -  " + KitCostPhrase(kit);
             Label(c, box, countText, 13, tc.SubText, TextAnchor.MiddleLeft, R(14, subBottom, W - 150, subBottom + 26), false);
             if (ready)
                 Label(c, box, "Ready", 13, KitReadyColor, TextAnchor.MiddleRight, R(W - 140, subBottom, W - 14, subBottom + 26));
@@ -5289,8 +5296,9 @@ namespace Oxide.Plugins
             Field(c, box, tc, 410, "PERMISSION", kit.Permission, cmd + " perm", 0, 128);
             Label(c, box, "Empty = regular (wipe unlock). vipperk = VIP only, hidden from VIPx. vipxperk = VIPx only. Icon: skin, shortname, or a png file in Icons/.", 10, tc.SubText, TextAnchor.MiddleLeft, R(175, 388, 960, 408), false);
             Field(c, box, tc, 350, "COOLDOWN (HOURS)", HoursText(kit.CooldownSeconds), cmd + " cooldown");
-            Btn(c, box, cmd + " wipeday", kit.WipeDay ? tc.Accent : tc.Button, R(500, 350, 760, 380), kit.WipeDay ? "WIPE DAY: YES" : "WIPE DAY: NO", 12, kit.WipeDay ? tc.AccentText : tc.ButtonText);
-            Label(c, box, "YES lists this kit for everyone only during the config wipe-day window. Card art is the Icon field.", 10, tc.SubText, TextAnchor.MiddleLeft, R(500, 318, 960, 344), false);
+            Btn(c, box, cmd + " wipeday", kit.WipeDay ? tc.Accent : tc.Button, R(500, 350, 730, 380), kit.WipeDay ? "WIPE DAY: YES" : "WIPE DAY: NO", 11, kit.WipeDay ? tc.AccentText : tc.ButtonText);
+            Btn(c, box, cmd + " ignorelock", kit.IgnoreWipeLock ? tc.Accent : tc.Button, R(738, 350, 960, 380), kit.IgnoreWipeLock ? "IGNORE LOCK: YES" : "IGNORE LOCK: NO", 10, kit.IgnoreWipeLock ? tc.AccentText : tc.ButtonText);
+            Label(c, box, "WIPE DAY lists this kit only during the wipe-day window. IGNORE LOCK shows and claims it without nightshadeshop.wipelock.", 10, tc.SubText, TextAnchor.MiddleLeft, R(500, 318, 960, 344), false);
             Field(c, box, tc, 310, "MAX USES / WIPE", kit.MaxUsesPerWipe.ToString(), cmd + " uses");
             Label(c, box, "0 uses means no wipe cap. Cooldown still applies.", 10, tc.SubText, TextAnchor.MiddleLeft, R(175, 288, 560, 308), false);
 

@@ -3,6 +3,7 @@
   "NextId": 5,
   "Placeholders Added": true,
   "Colored Id Tag Placeholders Added": true,
+  "Tag Requirements Added": true,
   "Kits": [
     {
       "Id": "vip-daily",
@@ -12,85 +13,84 @@
       "Cooldown (seconds)": 86400,
       "Max Uses Per Wipe (0 = no cap)": 0,
       "Wipe Day": false,
+      "Required Item": "",
+      "Required Item Skin": 0,
+      "Required Item Amount": 1,
+      "Consume Required Item": true,
       "Items": [
         {
-          "Shortname": "advanceharvestingtea",
-          "Amount": 1,
+          "Shortname": "wood",
+          "Amount": 2500,
           "Skin": 0
         },
         {
-          "Shortname": "healingtea.advanced",
-          "Amount": 1,
+          "Shortname": "stones",
+          "Amount": 2500,
           "Skin": 0
         },
         {
-          "Shortname": "oretea.advanced",
-          "Amount": 1,
-          "Skin": 0
-        },
-        {
-          "Shortname": "scraptea.advanced",
-          "Amount": 1,
-          "Skin": 0
-        },
-        {
-          "Shortname": "woodtea.advanced",
-          "Amount": 1,
-          "Skin": 0
-        },
-        {
-          "Shortname": "lowgradefuel",
+          "Shortname": "metal.fragments",
           "Amount": 1000,
           "Skin": 0
         },
         {
-          "Shortname": "pumpkin",
+          "Shortname": "metal.refined",
           "Amount": 10,
           "Skin": 0
         },
         {
-          "Shortname": "bandage",
+          "Shortname": "scrap",
+          "Amount": 100,
+          "Skin": 0
+        },
+        {
+          "Shortname": "cloth",
+          "Amount": 100,
+          "Skin": 0
+        },
+        {
+          "Shortname": "lowgradefuel",
+          "Amount": 100,
+          "Skin": 0
+        },
+        {
+          "Shortname": "diesel_barrel",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "gears",
+          "Amount": 2,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metalpipe",
+          "Amount": 2,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metalspring",
+          "Amount": 2,
+          "Skin": 0
+        },
+        {
+          "Shortname": "pumpkin",
+          "Amount": 5,
+          "Skin": 0
+        },
+        {
+          "Shortname": "ammo.rifle",
+          "Amount": 64,
+          "Skin": 0
+        },
+        {
+          "Shortname": "syringe.medical",
           "Amount": 5,
           "Skin": 0
         },
         {
           "Shortname": "largemedkit",
-          "Amount": 5,
-          "Skin": 0
-        },
-        {
-          "Shortname": "syringe.medical",
-          "Amount": 10,
-          "Skin": 0
-        },
-        {
-          "Shortname": "sewingkit",
-          "Amount": 10,
-          "Skin": 0
-        },
-        {
-          "Shortname": "sheetmetal",
-          "Amount": 10,
-          "Skin": 0
-        },
-        {
-          "Shortname": "roadsigns",
-          "Amount": 10,
-          "Skin": 0
-        },
-        {
-          "Shortname": "metalpipe",
-          "Amount": 5,
-          "Skin": 0
-        },
-        {
-          "Shortname": "cctv.camera",
-          "Amount": 2,
-          "Skin": 0
-        },
-        {
-          "Shortname": "tarp",
-          "Amount": 4,
+          "Amount": 1,
           "Skin": 0
         }
       ]
@@ -103,60 +103,84 @@
       "Cooldown (seconds)": 86400,
       "Max Uses Per Wipe (0 = no cap)": 0,
       "Wipe Day": false,
+      "Required Item": "",
+      "Required Item Skin": 0,
+      "Required Item Amount": 1,
+      "Consume Required Item": true,
       "Items": [
         {
-          "Shortname": "radiationresisttea.pure",
-          "Amount": 1,
+          "Shortname": "wood",
+          "Amount": 5000,
           "Skin": 0
         },
         {
-          "Shortname": "purecraftingtea_quality",
-          "Amount": 1,
+          "Shortname": "stones",
+          "Amount": 5000,
           "Skin": 0
         },
         {
-          "Shortname": "healingtea.pure",
+          "Shortname": "metal.fragments",
+          "Amount": 2000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metal.refined",
+          "Amount": 20,
+          "Skin": 0
+        },
+        {
+          "Shortname": "scrap",
+          "Amount": 200,
+          "Skin": 0
+        },
+        {
+          "Shortname": "cloth",
+          "Amount": 200,
+          "Skin": 0
+        },
+        {
+          "Shortname": "lowgradefuel",
+          "Amount": 200,
+          "Skin": 0
+        },
+        {
+          "Shortname": "diesel_barrel",
           "Amount": 2,
           "Skin": 0
         },
         {
-          "Shortname": "bandage",
+          "Shortname": "gears",
+          "Amount": 4,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metalpipe",
+          "Amount": 4,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metalspring",
+          "Amount": 4,
+          "Skin": 0
+        },
+        {
+          "Shortname": "pumpkin",
+          "Amount": 10,
+          "Skin": 0
+        },
+        {
+          "Shortname": "ammo.rifle",
+          "Amount": 128,
+          "Skin": 0
+        },
+        {
+          "Shortname": "syringe.medical",
           "Amount": 10,
           "Skin": 0
         },
         {
           "Shortname": "largemedkit",
-          "Amount": 5,
-          "Skin": 0
-        },
-        {
-          "Shortname": "syringe.medical",
-          "Amount": 20,
-          "Skin": 0
-        },
-        {
-          "Shortname": "sewingkit",
-          "Amount": 20,
-          "Skin": 0
-        },
-        {
-          "Shortname": "sheetmetal",
-          "Amount": 10,
-          "Skin": 0
-        },
-        {
-          "Shortname": "roadsigns",
-          "Amount": 10,
-          "Skin": 0
-        },
-        {
-          "Shortname": "metalpipe",
-          "Amount": 10,
-          "Skin": 0
-        },
-        {
-          "Shortname": "supply.signal",
-          "Amount": 1,
+          "Amount": 2,
           "Skin": 0
         }
       ]
@@ -169,30 +193,104 @@
       "Cooldown (seconds)": 345600,
       "Max Uses Per Wipe (0 = no cap)": 0,
       "Wipe Day": false,
+      "Required Item": "",
+      "Required Item Skin": 0,
+      "Required Item Amount": 1,
+      "Consume Required Item": true,
       "Items": [
         {
-          "Shortname": "hazmatsuit",
-          "Amount": 1,
+          "Shortname": "wood",
+          "Amount": 10000,
           "Skin": 0
         },
         {
-          "Shortname": "ammo.pistol",
-          "Amount": 100,
+          "Shortname": "stones",
+          "Amount": 10000,
           "Skin": 0
         },
         {
-          "Shortname": "keycard_green",
-          "Amount": 1,
+          "Shortname": "metal.fragments",
+          "Amount": 5000,
           "Skin": 0
         },
         {
-          "Shortname": "bandage",
+          "Shortname": "metal.refined",
+          "Amount": 50,
+          "Skin": 0
+        },
+        {
+          "Shortname": "sulfur",
+          "Amount": 1000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "scrap",
+          "Amount": 500,
+          "Skin": 0
+        },
+        {
+          "Shortname": "cloth",
+          "Amount": 500,
+          "Skin": 0
+        },
+        {
+          "Shortname": "lowgradefuel",
+          "Amount": 500,
+          "Skin": 0
+        },
+        {
+          "Shortname": "diesel_barrel",
           "Amount": 5,
           "Skin": 0
         },
         {
-          "Shortname": "bearmeat.cooked",
+          "Shortname": "gears",
+          "Amount": 10,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metalpipe",
+          "Amount": 10,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metalspring",
+          "Amount": 10,
+          "Skin": 0
+        },
+        {
+          "Shortname": "techparts",
+          "Amount": 5,
+          "Skin": 0
+        },
+        {
+          "Shortname": "wall.frame.garagedoor",
           "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "jackhammer",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "chainsaw",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "ammo.rifle",
+          "Amount": 256,
+          "Skin": 0
+        },
+        {
+          "Shortname": "syringe.medical",
+          "Amount": 15,
+          "Skin": 0
+        },
+        {
+          "Shortname": "largemedkit",
+          "Amount": 3,
           "Skin": 0
         },
         {
@@ -204,11 +302,6 @@
           "Shortname": "supply.signal",
           "Amount": 1,
           "Skin": 2905355269
-        },
-        {
-          "Shortname": "supply.signal",
-          "Amount": 1,
-          "Skin": 2920175997
         }
       ]
     },
@@ -220,15 +313,119 @@
       "Cooldown (seconds)": 345600,
       "Max Uses Per Wipe (0 = no cap)": 0,
       "Wipe Day": false,
+      "Required Item": "",
+      "Required Item Skin": 0,
+      "Required Item Amount": 1,
+      "Consume Required Item": true,
       "Items": [
         {
-          "Shortname": "explosive.timed",
+          "Shortname": "wood",
+          "Amount": 20000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "stones",
+          "Amount": 20000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metal.fragments",
+          "Amount": 10000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metal.refined",
+          "Amount": 100,
+          "Skin": 0
+        },
+        {
+          "Shortname": "sulfur",
+          "Amount": 2000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "scrap",
+          "Amount": 1000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "cloth",
+          "Amount": 1000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "lowgradefuel",
+          "Amount": 1000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "diesel_barrel",
+          "Amount": 10,
+          "Skin": 0
+        },
+        {
+          "Shortname": "gears",
+          "Amount": 20,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metalpipe",
+          "Amount": 20,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metalspring",
+          "Amount": 20,
+          "Skin": 0
+        },
+        {
+          "Shortname": "techparts",
+          "Amount": 10,
+          "Skin": 0
+        },
+        {
+          "Shortname": "wall.frame.garagedoor",
           "Amount": 2,
           "Skin": 0
         },
         {
-          "Shortname": "gunpowder",
-          "Amount": 5,
+          "Shortname": "jackhammer",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "chainsaw",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "ammo.rifle",
+          "Amount": 512,
+          "Skin": 0
+        },
+        {
+          "Shortname": "syringe.medical",
+          "Amount": 30,
+          "Skin": 0
+        },
+        {
+          "Shortname": "largemedkit",
+          "Amount": 6,
+          "Skin": 0
+        },
+        {
+          "Shortname": "autoturret",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "electric.battery.rechargable.large",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "supply.signal",
+          "Amount": 2,
           "Skin": 0
         },
         {
@@ -240,31 +437,6 @@
           "Shortname": "supply.signal",
           "Amount": 1,
           "Skin": 2920175997
-        },
-        {
-          "Shortname": "diesel_barrel",
-          "Amount": 5,
-          "Skin": 0
-        },
-        {
-          "Shortname": "keycard_green",
-          "Amount": 1,
-          "Skin": 0
-        },
-        {
-          "Shortname": "keycard_blue",
-          "Amount": 1,
-          "Skin": 0
-        },
-        {
-          "Shortname": "supply.signal",
-          "Amount": 2,
-          "Skin": 0
-        },
-        {
-          "Shortname": "syringe.medical",
-          "Amount": 40,
-          "Skin": 0
         }
       ]
     },
@@ -295,127 +467,579 @@
       ]
     },
     {
-      "Id": "tag-bluedogtags",
-      "Name": "PLACEHOLDER Blue Dog Tags",
-      "Icon (URL, skin ID or shortname)": "bluedogtags",
-      "Required Permission (empty = anyone who can open Kits)": "",
-      "Cooldown (seconds)": 86400,
-      "Max Uses Per Wipe (0 = no cap)": 0,
-      "Wipe Day": false,
-      "Items": [
-        {
-          "Shortname": "bluedogtags",
-          "Amount": 1,
-          "Skin": 0
-        },
-        {
-          "Shortname": "wood",
-          "Amount": 50,
-          "Skin": 0
-        }
-      ]
-    },
-    {
-      "Id": "tag-reddogtags",
-      "Name": "PLACEHOLDER Red Dog Tags",
-      "Icon (URL, skin ID or shortname)": "reddogtags",
-      "Required Permission (empty = anyone who can open Kits)": "",
-      "Cooldown (seconds)": 86400,
-      "Max Uses Per Wipe (0 = no cap)": 0,
-      "Wipe Day": false,
-      "Items": [
-        {
-          "Shortname": "reddogtags",
-          "Amount": 1,
-          "Skin": 0
-        },
-        {
-          "Shortname": "wood",
-          "Amount": 50,
-          "Skin": 0
-        }
-      ]
-    },
-    {
-      "Id": "tag-dogtagneutral",
-      "Name": "PLACEHOLDER Dog Tag",
-      "Icon (URL, skin ID or shortname)": "dogtagneutral",
-      "Required Permission (empty = anyone who can open Kits)": "",
-      "Cooldown (seconds)": 86400,
-      "Max Uses Per Wipe (0 = no cap)": 0,
-      "Wipe Day": false,
-      "Items": [
-        {
-          "Shortname": "dogtagneutral",
-          "Amount": 1,
-          "Skin": 0
-        },
-        {
-          "Shortname": "wood",
-          "Amount": 50,
-          "Skin": 0
-        }
-      ]
-    },
-    {
-      "Id": "tag-lavenderidtag",
-      "Name": "PLACEHOLDER Lavender ID Tag",
+      "Id": "tag-lavender-builder",
+      "Name": "Builder’s Cache",
       "Icon (URL, skin ID or shortname)": "lavenderidtag",
       "Required Permission (empty = anyone who can open Kits)": "",
-      "Cooldown (seconds)": 86400,
+      "Cooldown (seconds)": 0,
       "Max Uses Per Wipe (0 = no cap)": 0,
       "Wipe Day": false,
+      "Ignore Wipe Lock": true,
+      "Required Item": "lavenderidtag",
+      "Required Item Skin": 0,
+      "Required Item Amount": 1,
+      "Consume Required Item": true,
       "Items": [
         {
-          "Shortname": "lavenderidtag",
+          "Shortname": "wood",
+          "Amount": 10000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "stones",
+          "Amount": 10000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metal.fragments",
+          "Amount": 5000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metal.refined",
+          "Amount": 50,
+          "Skin": 0
+        },
+        {
+          "Shortname": "wall.frame.garagedoor",
+          "Amount": 2,
+          "Skin": 0
+        },
+        {
+          "Shortname": "door.hinged.metal",
+          "Amount": 2,
+          "Skin": 0
+        },
+        {
+          "Shortname": "lock.code",
+          "Amount": 4,
+          "Skin": 0
+        },
+        {
+          "Shortname": "box.wooden.large",
+          "Amount": 4,
+          "Skin": 0
+        },
+        {
+          "Shortname": "hammer",
           "Amount": 1,
           "Skin": 0
         },
         {
-          "Shortname": "wood",
-          "Amount": 50,
+          "Shortname": "building.planner",
+          "Amount": 1,
           "Skin": 0
         }
       ]
     },
     {
-      "Id": "tag-purpleidtag",
-      "Name": "PLACEHOLDER Purple ID Tag",
-      "Icon (URL, skin ID or shortname)": "purpleidtag",
+      "Id": "tag-lavender-industrial",
+      "Name": "Industrial Cache",
+      "Icon (URL, skin ID or shortname)": "lavenderidtag",
       "Required Permission (empty = anyone who can open Kits)": "",
-      "Cooldown (seconds)": 86400,
+      "Cooldown (seconds)": 0,
       "Max Uses Per Wipe (0 = no cap)": 0,
       "Wipe Day": false,
+      "Ignore Wipe Lock": true,
+      "Required Item": "lavenderidtag",
+      "Required Item Skin": 0,
+      "Required Item Amount": 1,
+      "Consume Required Item": true,
       "Items": [
         {
-          "Shortname": "purpleidtag",
+          "Shortname": "metal.fragments",
+          "Amount": 2500,
+          "Skin": 0
+        },
+        {
+          "Shortname": "gears",
+          "Amount": 10,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metalpipe",
+          "Amount": 10,
+          "Skin": 0
+        },
+        {
+          "Shortname": "electric.furnace",
+          "Amount": 2,
+          "Skin": 0
+        },
+        {
+          "Shortname": "industrial.conveyor",
+          "Amount": 3,
+          "Skin": 0
+        },
+        {
+          "Shortname": "storageadaptor",
+          "Amount": 6,
+          "Skin": 0
+        },
+        {
+          "Shortname": "industrial.crafter",
           "Amount": 1,
           "Skin": 0
         },
         {
-          "Shortname": "wood",
-          "Amount": 50,
+          "Shortname": "industrial.splitter",
+          "Amount": 2,
+          "Skin": 0
+        },
+        {
+          "Shortname": "industrial.combiner",
+          "Amount": 2,
+          "Skin": 0
+        },
+        {
+          "Shortname": "pipetool",
+          "Amount": 1,
           "Skin": 0
         }
       ]
     },
     {
-      "Id": "tag-pinkidtag",
-      "Name": "PLACEHOLDER Pink ID Tag",
+      "Id": "tag-pink-gatherer",
+      "Name": "Gatherer’s Cache",
       "Icon (URL, skin ID or shortname)": "pinkidtag",
       "Required Permission (empty = anyone who can open Kits)": "",
-      "Cooldown (seconds)": 86400,
+      "Cooldown (seconds)": 0,
       "Max Uses Per Wipe (0 = no cap)": 0,
       "Wipe Day": false,
+      "Ignore Wipe Lock": true,
+      "Required Item": "pinkidtag",
+      "Required Item Skin": 0,
+      "Required Item Amount": 1,
+      "Consume Required Item": true,
       "Items": [
         {
-          "Shortname": "pinkidtag",
+          "Shortname": "wood",
+          "Amount": 5000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "stones",
+          "Amount": 5000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metal.ore",
+          "Amount": 2500,
+          "Skin": 0
+        },
+        {
+          "Shortname": "sulfur.ore",
+          "Amount": 1000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "scrap",
+          "Amount": 250,
+          "Skin": 0
+        },
+        {
+          "Shortname": "lowgradefuel",
+          "Amount": 1000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "diesel_barrel",
+          "Amount": 10,
+          "Skin": 0
+        },
+        {
+          "Shortname": "crude.oil",
+          "Amount": 500,
+          "Skin": 0
+        },
+        {
+          "Shortname": "jackhammer",
           "Amount": 1,
           "Skin": 0
         },
         {
-          "Shortname": "wood",
-          "Amount": 50,
+          "Shortname": "chainsaw",
+          "Amount": 1,
+          "Skin": 0
+        }
+      ]
+    },
+    {
+      "Id": "tag-pink-farmer",
+      "Name": "Farmer’s Cache",
+      "Icon (URL, skin ID or shortname)": "pinkidtag",
+      "Required Permission (empty = anyone who can open Kits)": "",
+      "Cooldown (seconds)": 0,
+      "Max Uses Per Wipe (0 = no cap)": 0,
+      "Wipe Day": false,
+      "Ignore Wipe Lock": true,
+      "Required Item": "pinkidtag",
+      "Required Item Skin": 0,
+      "Required Item Amount": 1,
+      "Consume Required Item": true,
+      "Items": [
+        {
+          "Shortname": "planter.large",
+          "Amount": 6,
+          "Skin": 0
+        },
+        {
+          "Shortname": "electric.sprinkler",
+          "Amount": 6,
+          "Skin": 0
+        },
+        {
+          "Shortname": "waterpump",
+          "Amount": 2,
+          "Skin": 0
+        },
+        {
+          "Shortname": "fluid.splitter",
+          "Amount": 3,
+          "Skin": 0
+        },
+        {
+          "Shortname": "fluid.combiner",
+          "Amount": 2,
+          "Skin": 0
+        },
+        {
+          "Shortname": "fluid.switch",
+          "Amount": 2,
+          "Skin": 0
+        },
+        {
+          "Shortname": "ceilinglight",
+          "Amount": 6,
+          "Skin": 0
+        },
+        {
+          "Shortname": "fertilizer",
+          "Amount": 200,
+          "Skin": 0
+        },
+        {
+          "Shortname": "seed.hemp",
+          "Amount": 20,
+          "Skin": 0
+        },
+        {
+          "Shortname": "seed.pumpkin",
+          "Amount": 20,
+          "Skin": 0
+        },
+        {
+          "Shortname": "seed.corn",
+          "Amount": 20,
+          "Skin": 0
+        },
+        {
+          "Shortname": "water.catcher.large",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "hosetool",
+          "Amount": 1,
+          "Skin": 0
+        }
+      ]
+    },
+    {
+      "Id": "tag-purple-tactical",
+      "Name": "Tactical Cache",
+      "Icon (URL, skin ID or shortname)": "purpleidtag",
+      "Required Permission (empty = anyone who can open Kits)": "",
+      "Cooldown (seconds)": 0,
+      "Max Uses Per Wipe (0 = no cap)": 0,
+      "Wipe Day": false,
+      "Ignore Wipe Lock": true,
+      "Required Item": "purpleidtag",
+      "Required Item Skin": 0,
+      "Required Item Amount": 1,
+      "Consume Required Item": true,
+      "Items": [
+        {
+          "Shortname": "rifle.ak",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "smg.mp5",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "weapon.mod.lasersight",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "ammo.rifle",
+          "Amount": 256,
+          "Skin": 0
+        },
+        {
+          "Shortname": "ammo.pistol",
+          "Amount": 128,
+          "Skin": 0
+        },
+        {
+          "Shortname": "ammo.rifle.hv",
+          "Amount": 128,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metal.facemask",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "metal.plate.torso",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "roadsign.kilt",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "hoodie",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "pants",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "tactical.gloves",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "shoes.boots",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "syringe.medical",
+          "Amount": 20,
+          "Skin": 0
+        },
+        {
+          "Shortname": "largemedkit",
+          "Amount": 5,
+          "Skin": 0
+        }
+      ]
+    },
+    {
+      "Id": "tag-purple-defense",
+      "Name": "Defense Cache",
+      "Icon (URL, skin ID or shortname)": "purpleidtag",
+      "Required Permission (empty = anyone who can open Kits)": "",
+      "Cooldown (seconds)": 0,
+      "Max Uses Per Wipe (0 = no cap)": 0,
+      "Wipe Day": false,
+      "Ignore Wipe Lock": true,
+      "Required Item": "purpleidtag",
+      "Required Item Skin": 0,
+      "Required Item Amount": 1,
+      "Consume Required Item": true,
+      "Items": [
+        {
+          "Shortname": "ammo.rocket.sam",
+          "Amount": 20,
+          "Skin": 0
+        },
+        {
+          "Shortname": "autoturret",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "samsite",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "generator.wind.scrap",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "electric.battery.rechargable.large",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "electric.solarpanel.large",
+          "Amount": 2,
+          "Skin": 0
+        },
+        {
+          "Shortname": "electrical.branch",
+          "Amount": 4,
+          "Skin": 0
+        },
+        {
+          "Shortname": "electrical.combiner",
+          "Amount": 2,
+          "Skin": 0
+        },
+        {
+          "Shortname": "smart.switch",
+          "Amount": 2,
+          "Skin": 0
+        },
+        {
+          "Shortname": "electric.hbhfsensor",
+          "Amount": 2,
+          "Skin": 0
+        },
+        {
+          "Shortname": "electric.teslacoil",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "wiretool",
+          "Amount": 1,
+          "Skin": 0
+        }
+      ]
+    },
+    {
+      "Id": "tag-red-demolition",
+      "Name": "Demolition Cache",
+      "Icon (URL, skin ID or shortname)": "redidtag",
+      "Required Permission (empty = anyone who can open Kits)": "",
+      "Cooldown (seconds)": 0,
+      "Max Uses Per Wipe (0 = no cap)": 0,
+      "Wipe Day": false,
+      "Ignore Wipe Lock": true,
+      "Required Item": "redidtag",
+      "Required Item Skin": 0,
+      "Required Item Amount": 1,
+      "Consume Required Item": true,
+      "Items": [
+        {
+          "Shortname": "sulfur",
+          "Amount": 1000,
+          "Skin": 0
+        },
+        {
+          "Shortname": "gunpowder",
+          "Amount": 250,
+          "Skin": 0
+        },
+        {
+          "Shortname": "explosives",
+          "Amount": 5,
+          "Skin": 0
+        },
+        {
+          "Shortname": "rocket.launcher",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "ammo.rifle.explosive",
+          "Amount": 128,
+          "Skin": 0
+        },
+        {
+          "Shortname": "explosive.timed",
+          "Amount": 2,
+          "Skin": 0
+        },
+        {
+          "Shortname": "ammo.rocket.basic",
+          "Amount": 4,
+          "Skin": 0
+        },
+        {
+          "Shortname": "ammo.rocket.hv",
+          "Amount": 6,
+          "Skin": 0
+        },
+        {
+          "Shortname": "syringe.medical",
+          "Amount": 10,
+          "Skin": 0
+        }
+      ]
+    },
+    {
+      "Id": "tag-red-elite",
+      "Name": "Elite Weapons Cache",
+      "Icon (URL, skin ID or shortname)": "redidtag",
+      "Required Permission (empty = anyone who can open Kits)": "",
+      "Cooldown (seconds)": 0,
+      "Max Uses Per Wipe (0 = no cap)": 0,
+      "Wipe Day": false,
+      "Ignore Wipe Lock": true,
+      "Required Item": "redidtag",
+      "Required Item Skin": 0,
+      "Required Item Amount": 1,
+      "Consume Required Item": true,
+      "Items": [
+        {
+          "Shortname": "lmg.m249",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "rifle.l96",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "weapon.mod.small.scope",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "weapon.mod.extendedmags",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "weapon.mod.lasersight",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "weapon.mod.flashlight",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "weapon.mod.silencer",
+          "Amount": 1,
+          "Skin": 0
+        },
+        {
+          "Shortname": "ammo.rifle",
+          "Amount": 512,
+          "Skin": 0
+        },
+        {
+          "Shortname": "ammo.rifle.hv",
+          "Amount": 128,
+          "Skin": 0
+        },
+        {
+          "Shortname": "syringe.medical",
+          "Amount": 20,
+          "Skin": 0
+        },
+        {
+          "Shortname": "largemedkit",
+          "Amount": 5,
           "Skin": 0
         }
       ]
