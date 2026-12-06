@@ -13,13 +13,13 @@ using UnityEngine.UI;
 
 namespace Oxide.Plugins
 {
-    [Info("NightshadeShop", "Nightshade", "1.9.1")]
+    [Info("NightshadeShop", "Nightshade", "1.9.2")]
     [Description("Seasonal-themed Server Rewards shop with in-game item management, an Admin Shop resource exchange, claimable kits, and an RP coin bank")]
     public class NightshadeShop : RustPlugin
     {
         #region Fields
 
-        private const string PluginVersion = "1.9.1";
+        private const string PluginVersion = "1.9.2";
 
         [PluginReference] private Plugin ServerRewards, RaidableBases, DungeonEvents, ImageLibrary;
 
@@ -4169,6 +4169,10 @@ namespace Oxide.Plugins
         // Room is checked against main and belt, the containers GiveItem fills.
         // pending is the cost that will be removed first. A full stack removed frees a slot.
         // Wear only matters when the cost itself is worn; freeing a wear slot does not hold kit loot.
+        // Player main and belt leave maxStackSize at 0, so Item.MoveToContainer does not split a
+        // remainder into vanilla stack sizes. Whatever does not fit in an existing partial stack
+        // occupies one slot, even when the amount is past item.stackable. Counting vanilla stacks
+        // here would refuse the large matrix kits on an empty 30-slot inventory.
         private bool KitHasRoom(BasePlayer p, KitDef kit, List<KitCostTake> pending)
         {
             var items = kit?.Items;
@@ -4193,8 +4197,7 @@ namespace Oxide.Plugins
                 remaining -= PartialRoomAfter(belt, def, stack.Skin, pending);
                 if (remaining > 0)
                 {
-                    int stackSize = Math.Max(1, def.stackable);
-                    slotsNeeded += (remaining + stackSize - 1) / stackSize;
+                    slotsNeeded++;
                 }
             }
             if (!any) return false;
@@ -4278,12 +4281,12 @@ namespace Oxide.Plugins
             return kit.RequiredItemAmount;
         }
 
-        private static string KitCostLabel(KitDef kit)
+        // Player-facing cost line. Amount is always shown, including 1: "Costs 1 Lavender ID Tag".
+        private static string KitCostPhrase(KitDef kit)
         {
             string name = NameOf((kit == null ? "" : kit.RequiredItem) ?? "");
             int amount = KitCostAmount(kit);
-            if (amount > 1) return amount.ToString(CultureInfo.InvariantCulture) + " " + name.Trim();
-            return name.Trim();
+            return "Costs " + amount.ToString(CultureInfo.InvariantCulture) + " " + name.Trim();
         }
 
         private string KitCostDeny(BasePlayer p, KitDef kit)
@@ -4824,11 +4827,10 @@ namespace Oxide.Plugins
             {
                 string itemName = NameOf((kit.RequiredItem ?? "").Trim());
                 int amount = KitCostAmount(kit);
-                status = amount > 1
-                    ? "Need " + amount.ToString(CultureInfo.InvariantCulture) + " " + itemName
-                    : "Need " + itemName;
+                string amountText = amount.ToString(CultureInfo.InvariantCulture);
+                status = "Need " + amountText + " " + itemName;
                 button = "NEED ITEM";
-                banner = "REQUIRES " + itemName.ToUpperInvariant();
+                banner = "COSTS " + amountText + " " + itemName.ToUpperInvariant();
                 return false;
             }
             return true;
@@ -4966,7 +4968,7 @@ namespace Oxide.Plugins
 
             string status, button, banner;
             bool ready = KitReady(p, kit, out status, out button, out banner);
-            string line = ready ? RefreshText(kit) : status;
+            string line = !ready ? status : (KitHasCost(kit) ? KitCostPhrase(kit) : RefreshText(kit));
             Label(c, card, line, 10, ready ? tc.SubText : KitWaitColor, TextAnchor.MiddleCenter, R(4, statusBottom, cardW - 4, statusTop), false);
 
             int claimSize = button.Length > 14 ? 9 : 11;
@@ -5030,7 +5032,7 @@ namespace Oxide.Plugins
                 var reqDef = Def((kit.RequiredItem ?? "").Trim());
                 if (reqDef != null) Icon(c, row, reqDef, kit.RequiredItemSkin, R(10, 4, 28, 22));
                 else Label(c, row, "?", 11, tc.Danger, TextAnchor.MiddleCenter, R(10, 4, 28, 22));
-                Label(c, row, "Requires: " + KitCostLabel(kit), 11, tc.SubText, TextAnchor.MiddleLeft, R(32, 2, textRight, 22), false);
+                Label(c, row, KitCostPhrase(kit), 11, tc.SubText, TextAnchor.MiddleLeft, R(32, 2, textRight, 22), false);
             }
 
             const int buttonW = 124;
@@ -5135,7 +5137,7 @@ namespace Oxide.Plugins
 
             int subBottom = H - 78;
             string countText = (n == 1 ? "1 item" : n.ToString(CultureInfo.InvariantCulture) + " items") + "  -  " + RefreshText(kit);
-            if (KitHasCost(kit)) countText += "  -  Requires " + KitCostLabel(kit);
+            if (KitHasCost(kit)) countText += "  -  " + KitCostPhrase(kit);
             Label(c, box, countText, 13, tc.SubText, TextAnchor.MiddleLeft, R(14, subBottom, W - 150, subBottom + 26), false);
             if (ready)
                 Label(c, box, "Ready", 13, KitReadyColor, TextAnchor.MiddleRight, R(W - 140, subBottom, W - 14, subBottom + 26));
