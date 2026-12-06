@@ -1135,8 +1135,51 @@ namespace Oxide.Plugins
         }
     }
 
+    // CanEntityTakeDamage opinion for one hit.
+    // true means return null and let TruePVE, BradleyDrops, HeliSignals, and NightshadeDeathBox decide.
+    // false means a real player (or their turret, trap, or explosive) is hitting a player base,
+    // so a full shield may still return false. This method never means "return true":
+    // true would force TruePVE to allow the hit.
+    // Event and NPC are checked first. A BradleyDrops APC is owned by the caller, so a steam
+    // OwnerID must not keep the hit. The same applies to its scientists, CH47, rockets,
+    // cannon shells, MLRS rounds those NPCs fire, fire, crates, and gibs.
+    public static class NightshadeDamageYield
+    {
+        public static bool LeaveToOthers(bool victimIsEventOrNpc, bool attackerIsEventOrNpc, bool playerAttack)
+        {
+            if (victimIsEventOrNpc || attackerIsEventOrNpc) return true;
+            if (playerAttack) return false;
+            return true;
+        }
+    }
+
+#if NIGHTSHADE_RAID_TESTS
+    public static class NightshadeDamageYieldTest
+    {
+        public static int Main()
+        {
+            int failed = 0;
+            failed += Expect(true, NightshadeDamageYield.LeaveToOthers(false, true, false), "bradley, scientist, heli, rocket, or shell hitting a base");
+            failed += Expect(true, NightshadeDamageYield.LeaveToOthers(false, true, true), "event attacker with a steam owner id still yields");
+            failed += Expect(true, NightshadeDamageYield.LeaveToOthers(true, false, true), "player hitting a bradley, scientist, crate, or gib");
+            failed += Expect(true, NightshadeDamageYield.LeaveToOthers(true, true, false), "npc versus npc");
+            failed += Expect(false, NightshadeDamageYield.LeaveToOthers(false, false, true), "player or player turret hitting a player base");
+            failed += Expect(true, NightshadeDamageYield.LeaveToOthers(false, false, false), "non-player initiator");
+            if (failed == 0) System.Console.WriteLine("damage yield ok");
+            return failed;
+        }
+
+        private static int Expect(bool want, bool got, string name)
+        {
+            if (want == got) return 0;
+            System.Console.Error.WriteLine("FAIL " + name);
+            return 1;
+        }
+    }
+#endif
+
 #if !NIGHTSHADE_RAID_TESTS
-    [Info("NightshadePVPWeekend", "Nightshade", "2.0.1")]
+    [Info("NightshadePVPWeekend", "Nightshade", "2.0.2")]
     [Description("Eastern-time PvP weekend, owned TruePVE rulesets, TC raid shields, offline protection, the Giant Excavator boost, and a combat teleport block.")]
     public class NightshadePVPWeekend : RustPlugin
     {
@@ -1146,6 +1189,7 @@ namespace Oxide.Plugins
         private const string DataPath = "Nightshade/NightshadePVPWeekend/RaidProtection";
         private const string LegacyDataDirName = "NightshadeRaidProtection";
         private const ulong SteamIdMin = 76561197960265728UL;
+        private static readonly System.Version PluginVersion = new System.Version(2, 0, 2);
         // Shop purchases are PAPER items. The skin id is the tier. See NightshadeVoucherTiers.
         private const string VoucherShortname = "paper";
 
@@ -1200,6 +1244,8 @@ namespace Oxide.Plugins
         // Admin hit log. Memory only. At most one line per entity every two seconds.
         private bool debugHits;
         private readonly Dictionary<ulong, float> debugNext = new Dictionary<ulong, float>();
+        private readonly Dictionary<ulong, float> blockLogNext = new Dictionary<ulong, float>();
+        private readonly Dictionary<ulong, bool> eventSkins = new Dictionary<ulong, bool>();
         private readonly Dictionary<ulong, float> combatUntil = new Dictionary<ulong, float>();
         private int scaleFrame = -1;
         private ulong scaleEntity;
@@ -1227,6 +1273,8 @@ namespace Oxide.Plugins
             // Map wipe destroys every TC. Shields are cleared with the wipe unless this is on.
             [JsonProperty("Keep paid shields across a map wipe")] public bool KeepPaidShieldsOnWipe = false;
             [JsonProperty("Show blocked-hit message to attacker (rate limited)")] public bool NotifyAttacker = true;
+            // Off unless an admin turns it on. One line per entity every two seconds.
+            [JsonProperty("Log the reason when a hit is blocked")] public bool LogBlockedHits = false;
             [JsonProperty("Maximum total paid shield time on one TC in hours")] public int MaximumStackedHours = 72;
             // 0 uses the Eastern window length (Friday 8 PM through Monday 3 AM, about 55 hours).
             // A positive value is the weekend token's shield hours instead of that window.
@@ -1566,8 +1614,12 @@ namespace Oxide.Plugins
 
         private void OnPluginLoaded(Plugin plugin)
         {
-            if (plugin != null && plugin.Name == "TruePVE")
+            if (plugin == null) return;
+            if (plugin.Name == "TruePVE")
                 timer.Once(1f, EnsureRuleset);
+            if (plugin.Name == "Bradley Drops" || plugin.Name == "BradleyDrops"
+                || plugin.Name == "Heli Signals" || plugin.Name == "HeliSignals")
+                eventSkins.Clear();
         }
 
         private void OnPurgeStarted(double endTimestamp) => timer.Once(1f, EnsureRuleset);
@@ -1641,6 +1693,7 @@ namespace Oxide.Plugins
         //     entries (string, comma-separated seconds, front of the queue first)
         // API_IsEntityProtected(BaseEntity entity, ulong attackerSteamId) -> bool
         //     True when this plugin would reduce that attacker's damage to the entity.
+        //     CanEntityTakeDamage does not call this for an NPC, Bradley, heli, or event hit.
         //     Pass 0 for an outsider. A real steam id is cleared only when
         //     "Prevent teammates authorized on TC from damaging their own shielded building"
         //     is false and that player is authorized on the cupboard that would block.
@@ -2810,17 +2863,35 @@ namespace Oxide.Plugins
         // TruePVE asks this before its ruleset. false blocks the hit. null lets TruePVE decide.
         // Never return true: that would force TruePVE to allow the hit and skip its own rules.
         // The argument is BaseEntity because TruePVE passes whatever it was given, including non-combat.
+        // Saturday night is the Eastern PvP weekend (Friday 20:00 through Monday 03:00). Purge is a
+        // separate switch. A fully protected building (paid shield, or offline protection at 100
+        // percent) used to return false for every attacker. BradleyDrops 1.4.1 returns true when
+        // the initiator skin is one of its profiles (the APC, its scientists, the CH47, crate fire,
+        // and gibs). false against true is the hook conflict, including scientist shots that hit a
+        // base while the player is killing those scientists.
+        // Pairs that must return null:
+        //   BradleyAPC, its coax, and its cannon shell or rockets hitting a player or a base
+        //   scientist, heli, CH47, NPC turret, MLRS round those NPCs fire, crate, gib, or their fire
+        //   a player hitting the Bradley, a scientist, a crate, or a gib
+        //   any other initiator that is not a real player
+        // A real player, or that player's turret, trap, or explosive, still returns false when the
+        // base is fully protected. NightshadeNPCRaid returns true only for an unshielded bot base;
+        // a paid shield still returns false here, and NPCRaid leaves shields alone.
+        // NightshadeDeathBox returns false for NPC damage to a death bag. This method returns null
+        // for that NPC hit, so DeathBox remains the block and the two results do not conflict.
         private object CanEntityTakeDamage(BaseEntity entity, HitInfo hit)
         {
             BaseCombatEntity combat = entity as BaseCombatEntity;
             if (combat == null || hit == null || hit.damageTypes == null) return null;
             if (hit.damageTypes.Has(Rust.DamageType.Decay)) return null;
             if (combat is BasePlayer) return null;
+            if (LeaveHit(combat, hit)) return null;
             ulong attacker = AttackerId(hit);
             ScaleResult result = ScaleForHit(combat, attacker);
             if (result.Reduction < 1f) return null;
             NotifyBlocked(hit, result.Paid);
             NoteHit(combat, attacker, result);
+            LogBlock(combat, attacker, result);
             return false;
         }
 
@@ -2834,16 +2905,159 @@ namespace Oxide.Plugins
                 NotePlayerCombat(hit.InitiatorPlayer, entity as BasePlayer, hit);
                 return null;
             }
+            if (LeaveHit(entity, hit)) return null;
             ulong attacker = AttackerId(hit);
             ScaleResult result = ScaleForHit(entity, attacker);
             NoteHit(entity, attacker, result);
             if (result.Reduction <= 0f) return null;
             hit.damageTypes.ScaleAll(1f - result.Reduction);
             NotifyBlocked(hit, result.Paid);
+            LogBlock(entity, attacker, result);
             // A full block must cancel the hit. Scaling to zero and returning null still lets
             // a later hook, including TruePVE's weekend "anything can hurt anything" ruleset, treat it as a normal hit.
             if (result.Reduction >= 1f) return true;
             return null;
+        }
+
+        // null from both damage hooks. Event and NPC first, then a real player's own gear, then anyone else.
+        private bool LeaveHit(BaseEntity victim, HitInfo hit)
+        {
+            if (hit == null) return true;
+            BaseEntity weapon = hit.Weapon as BaseEntity;
+            bool eventVictim = IsEventOrNpc(victim, 0);
+            bool eventAttacker = IsEventOrNpc(hit.Initiator, 0) || IsEventOrNpc(hit.WeaponPrefab, 0) || IsEventOrNpc(weapon, 0);
+            bool playerAttack = IsPlayerAttack(hit);
+            return NightshadeDamageYield.LeaveToOthers(eventVictim, eventAttacker, playerAttack);
+        }
+
+        private bool IsEventOrNpc(BaseEntity entity, int depth)
+        {
+            if (entity == null || depth > 4) return false;
+            if (RealFighter(entity as BasePlayer)) return false;
+            if (IsNpcKind(entity) || IsEventPrefab(entity) || IsEventSkin(entity)) return true;
+            BaseEntity creator = entity.creatorEntity;
+            if (creator != null && creator != entity && IsEventOrNpc(creator, depth + 1)) return true;
+            BaseEntity parent = entity.GetParentEntity();
+            if (parent != null && parent != entity && IsEventOrNpc(parent, depth + 1)) return true;
+            return false;
+        }
+
+        private static bool IsNpcKind(BaseEntity entity)
+        {
+            if (entity == null) return false;
+            if (entity is BradleyAPC || entity is PatrolHelicopter || entity is CH47Helicopter || entity is HelicopterDebris)
+                return true;
+            if (entity is NPCAutoTurret || entity is ScientistNPC || entity is NPCPlayer) return true;
+            if (entity is BaseNpc || entity is BaseNPC2) return true;
+            BasePlayer npc = entity as BasePlayer;
+            if (npc == null) return false;
+            if (npc.IsNpc) return true;
+            return SteamIdOf(npc) < SteamIdMin;
+        }
+
+        // Cannon shells and heli rockets keep this name when their creator is already gone.
+        // Player MLRS is not in this list. A scientist's rocket is caught because its creator is the NPC.
+        private static bool IsEventPrefab(BaseEntity entity)
+        {
+            if (entity == null) return false;
+            string name = entity.ShortPrefabName;
+            if (string.IsNullOrEmpty(name)) name = entity.PrefabName;
+            if (string.IsNullOrEmpty(name)) return false;
+            if (name.IndexOf("maincannonshell", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (name.IndexOf("bradleyapc", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (name.IndexOf("patrolhelicopter", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (name.IndexOf("rocket_heli", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (name.IndexOf("ch47", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return name.IndexOf("heli", StringComparison.OrdinalIgnoreCase) >= 0
+                && name.IndexOf("napalm", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        // BradleyDrops.IsBradleyDrop and HeliSignals.IsHeliSignalObject. Crates, gibs, and fire use the profile skin.
+        private bool IsEventSkin(BaseEntity entity)
+        {
+            if (entity == null) return false;
+            ulong skin = entity.skinID;
+            if (skin == 0UL) return false;
+            bool cached;
+            if (eventSkins.TryGetValue(skin, out cached)) return cached;
+            Plugin bradley = FindNamedPlugin("Bradley Drops", "BradleyDrops");
+            Plugin heli = FindNamedPlugin("Heli Signals", "HeliSignals");
+            if (bradley == null && heli == null) return false;
+            bool claimed = ClaimsSkin(bradley, "IsBradleyDrop", skin) || ClaimsSkin(heli, "IsHeliSignalObject", skin);
+            if (eventSkins.Count > 128) eventSkins.Clear();
+            eventSkins[skin] = claimed;
+            return claimed;
+        }
+
+        private Plugin FindNamedPlugin(string primary, string alternate)
+        {
+            if (plugins == null) return null;
+            Plugin found = plugins.Find(primary);
+            if (found != null && found.IsLoaded) return found;
+            found = plugins.Find(alternate);
+            if (found != null && found.IsLoaded) return found;
+            return null;
+        }
+
+        private static bool ClaimsSkin(Plugin plugin, string hookName, ulong skin)
+        {
+            if (plugin == null || string.IsNullOrEmpty(hookName)) return false;
+            try
+            {
+                object value = plugin.Call(hookName, skin);
+                return value is bool && (bool)value;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        // A real player, or a turret, trap, or explosive they own. Not a Bradley that copied their id.
+        private static bool IsPlayerAttack(HitInfo hit)
+        {
+            if (hit == null) return false;
+            if (RealFighter(hit.InitiatorPlayer)) return true;
+            if (IsPlayerOwned(hit.Initiator, 0)) return true;
+            if (IsPlayerOwned(hit.WeaponPrefab, 0)) return true;
+            return IsPlayerOwned(hit.Weapon as BaseEntity, 0);
+        }
+
+        // Walk the creator before the steam id. BradleyDrops stamps the caller's id on the APC,
+        // its scientists, and its fire, and that id must not count as the player raiding.
+        private static bool IsPlayerOwned(BaseEntity entity, int depth)
+        {
+            if (entity == null || depth > 4) return false;
+            if (IsNpcKind(entity) || IsEventPrefab(entity)) return false;
+            if (RealFighter(entity as BasePlayer)) return true;
+            BaseEntity creator = entity.creatorEntity;
+            if (creator != null && creator != entity)
+            {
+                if (IsNpcKind(creator) || IsEventPrefab(creator)) return false;
+                if (IsPlayerOwned(creator, depth + 1)) return true;
+            }
+            if (entity.OwnerID >= SteamIdMin) return true;
+            BaseEntity parent = entity.GetParentEntity();
+            if (parent != null && parent != entity) return IsPlayerOwned(parent, depth + 1);
+            return false;
+        }
+
+        private void LogBlock(BaseCombatEntity entity, ulong attacker, ScaleResult result)
+        {
+            if (settings == null || !settings.LogBlockedHits || result.Reduction <= 0f || entity == null || entity.net == null) return;
+            float now = Time.realtimeSinceStartup;
+            if (blockLogNext.Count > 300) blockLogNext.Clear();
+            ulong id = entity.net.ID.Value;
+            float next;
+            if (blockLogNext.TryGetValue(id, out next) && now < next) return;
+            blockLogNext[id] = now + 2f;
+            string name = string.IsNullOrEmpty(entity.ShortPrefabName) ? entity.GetType().Name : entity.ShortPrefabName;
+            Puts("NightshadePVPWeekend " + PluginVersion.ToString()
+                + " blocked " + name
+                + " net " + id.ToString(CultureInfo.InvariantCulture)
+                + " attacker " + attacker.ToString(CultureInfo.InvariantCulture)
+                + " reduction " + result.Reduction.ToString("0.##", CultureInfo.InvariantCulture)
+                + " " + (result.Reason ?? ""));
         }
 
         private void OnPlayerAttack(BasePlayer attacker, HitInfo info)
