@@ -26,5 +26,6 @@
   "Log time zone id": "America/New_York",
   "Container Prefab": "assets/prefabs/misc/item drop/item_drop_backpack.prefab",
   "Restore records keep days": 14,
-  "Restore box lifetime hours": 0.0
+  "Restore box lifetime hours": 0.0,
+  "Backpack wear slot": 7
 }
