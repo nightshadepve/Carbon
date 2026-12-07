@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("NightshadeDeathBox", "Nightshade", "1.1.1")]
+    [Info("NightshadeDeathBox", "Nightshade", "1.1.2")]
     [Description("Puts a player's death loot in owner-only containers during the PvP weekend.")]
     public class NightshadeDeathBox : RustPlugin
     {
@@ -76,7 +76,10 @@ namespace Oxide.Plugins
         private const string RaidbaseZonePrefix = "nightshade_raidbase";
         // Inclusive Steam64 floor. Carbon's IsSteamId is strictly above this value.
         private const ulong SteamIdMin = 76561197960265728UL;
-        private static readonly System.Version PluginVersion = new System.Version(1, 1, 1);
+        private static readonly System.Version PluginVersion = new System.Version(1, 1, 2);
+        // Wear container slot used by the vanilla backpack. Not an engine constant:
+        // ItemContainer.BackpackSlotIndex is absent on the live Rust build.
+        private const int DefaultBackpackWearSlot = 7;
 
         private PluginConfig _config;
         private Store _store;
@@ -155,6 +158,7 @@ namespace Oxide.Plugins
             [JsonProperty("Container Prefab")] public string ContainerPrefab = BackpackPrefab;
             [JsonProperty("Restore records keep days")] public int RestoreKeepDays = 14;
             [JsonProperty("Restore box lifetime hours")] public float RestoreBoxLifetimeHours = 0f;
+            [JsonProperty("Backpack wear slot")] public int BackpackWearSlot = 7;
         }
 
         private class Store
@@ -361,6 +365,8 @@ namespace Oxide.Plugins
             if (float.IsNaN(_config.RestoreBoxLifetimeHours) || _config.RestoreBoxLifetimeHours < 0f)
                 _config.RestoreBoxLifetimeHours = 0f;
             if (_config.RestoreBoxLifetimeHours > 8760f) _config.RestoreBoxLifetimeHours = 8760f;
+            if (_config.BackpackWearSlot < 0 || _config.BackpackWearSlot > 30)
+                _config.BackpackWearSlot = DefaultBackpackWearSlot;
             SaveConfig();
         }
 
@@ -1884,8 +1890,11 @@ namespace Oxide.Plugins
                 }
                 if (restoreBox)
                 {
+                    // A restore box that still has items is never killed here.
+                    // Lifetime only applies once the box is empty. "entity missing"
+                    // below only forgets a net id that is already gone; it does not Kill.
                     float restoreHours = _config == null ? 0f : _config.RestoreBoxLifetimeHours;
-                    if (restoreHours > 0f && tracked.CreatedUtcTicks > 0L)
+                    if (restoreHours > 0f && EntityEmpty(entity) && tracked.CreatedUtcTicks > 0L)
                     {
                         DateTime born = new DateTime(tracked.CreatedUtcTicks, DateTimeKind.Utc);
                         if ((now - born).TotalHours >= restoreHours) remove.Add(entity);
@@ -1916,7 +1925,10 @@ namespace Oxide.Plugins
                 BoxRecord record;
                 bool expired;
                 if (TryRecord(entity, out record) && record != null && record.Restore)
-                    expired = _config != null && _config.RestoreBoxLifetimeHours > 0f && !EntityEmpty(entity);
+                {
+                    if (!EntityEmpty(entity)) continue;
+                    expired = false;
+                }
                 else
                     expired = lifeHours > 0d && !EntityEmpty(entity);
                 if (expired && record != null) expiredOwners.Add(record.OwnerId);
@@ -3623,10 +3635,8 @@ namespace Oxide.Plugins
                     CollectSaved(inventory.containerMain, "main", snapshot.Saved, 0);
                     CollectSaved(inventory.containerBelt, "belt", snapshot.Saved, 0);
                     CollectSaved(inventory.containerWear, "wear", snapshot.Saved, 0);
-                    // Wear slot 7 is the backpack. Its items live on that item's contents,
-                    // which the wear walk already nests. This only adds a backpack that
-                    // GetAnyBackpack can see but containerWear.itemList does not.
-                    EnsureBackpackSnapshot(inventory, snapshot);
+                    // The backpack item sits in containerWear (slot 7). CollectContainer
+                    // walks that item's contents, so nested backpack loot is on the wear line.
                 }
             }
             catch (Exception ex)
@@ -3634,33 +3644,6 @@ namespace Oxide.Plugins
                 snapshot.Error = ex.Message;
             }
             return snapshot;
-        }
-
-        // The backpack is wear slot 7. containerWear already includes that item and,
-        // through item.contents, everything inside it. This catches a backpack
-        // GetAnyBackpack returns that is missing from containerWear.itemList.
-        private static void EnsureBackpackSnapshot(PlayerInventory inventory, DeathSnapshot snapshot)
-        {
-            if (inventory == null || snapshot == null) return;
-            Item backpack = null;
-            try { backpack = inventory.GetAnyBackpack(); }
-            catch { return; }
-            if (backpack == null) return;
-            ItemContainer wear = inventory.containerWear;
-            if (wear != null && wear.itemList != null)
-            {
-                for (int i = 0; i < wear.itemList.Count; i++)
-                {
-                    if (wear.itemList[i] == backpack) return;
-                }
-            }
-            if (snapshot.Saved == null) snapshot.Saved = new List<SavedItem>();
-            SavedItem saved = ReadSavedItem(backpack, "wear", 0);
-            if (saved != null) snapshot.Saved.Add(saved);
-            if (snapshot.Items == null) snapshot.Items = new List<LoggedItem>();
-            snapshot.Items.Add(ReadLoggedItem(backpack, "wear", 0));
-            if (backpack.contents != null)
-                CollectContainer(backpack.contents, "wear", snapshot.Items, 1);
         }
 
         private static void CollectContainer(ItemContainer container, string slot, List<LoggedItem> items, int depth)
@@ -4769,9 +4752,9 @@ namespace Oxide.Plugins
             if (IsBackpackItem(item))
             {
                 ItemContainer wear = player.inventory.containerWear;
-                int slot = ItemContainer.BackpackSlotIndex;
-                if (slot < 0) slot = 7;
-                if (wear != null && wear.GetSlot(slot) == null && item.MoveToContainer(wear, slot))
+                int slot = BackpackSlot();
+                Item worn = FindWornBackpack(wear);
+                if (worn == null && wear != null && wear.GetSlot(slot) == null && item.MoveToContainer(wear, slot))
                     return true;
             }
             if (player.inventory.containerMain != null && item.MoveToContainer(player.inventory.containerMain))
@@ -4825,10 +4808,32 @@ namespace Oxide.Plugins
             return true;
         }
 
+        private int BackpackSlot()
+        {
+            if (_config == null || _config.BackpackWearSlot < 0) return DefaultBackpackWearSlot;
+            return _config.BackpackWearSlot;
+        }
+
+        private static Item FindWornBackpack(ItemContainer wear)
+        {
+            if (wear == null || wear.itemList == null) return null;
+            for (int i = 0; i < wear.itemList.Count; i++)
+            {
+                Item worn = wear.itemList[i];
+                if (worn != null && IsBackpackItem(worn)) return worn;
+            }
+            return null;
+        }
+
         private static bool IsBackpackItem(Item item)
         {
-            if (item == null) return false;
-            return IsBackpackDefinition(item.info, item.info == null ? null : item.info.shortname);
+            if (item == null || item.info == null) return false;
+            try
+            {
+                if (item.info.GetComponent<ItemModBackpack>() != null) return true;
+            }
+            catch { }
+            return IsBackpackDefinition(item.info, item.info.shortname);
         }
 
         private static bool IsBackpackSaved(SavedItem saved)
