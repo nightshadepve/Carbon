@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("NightshadeDeathBox", "Nightshade", "1.0.8")]
+    [Info("NightshadeDeathBox", "Nightshade", "1.1.0")]
     [Description("Puts a player's death loot in owner-only containers during the PvP weekend.")]
     public class NightshadeDeathBox : RustPlugin
     {
@@ -48,10 +48,22 @@ namespace Oxide.Plugins
         // is still cancelled and the attacker is still told. While Block NPC Damage
         // is on, the container protection is replaced so a blast that never enters
         // the hook still does not destroy the loot.
+        // Every real player death gets an increasing id stored in
+        // carbon/data/Nightshade/NightshadeDeathBox/counter.json. The same moment
+        // writes a restore record (deaths.json) with the inventory. nsdeathbox.restore
+        // spawns that inventory into a large wood box. nsdeathbox.importlog reads
+        // 1.0.8 daily logs that have no id yet. The id counter is not cleared on wipe.
 
         private const string PermUse = "nightshadedeathbox.use";
         private const string PermAdmin = "nightshadedeathbox.admin";
         private const string DataPath = "Nightshade/NightshadeDeathBox/boxes";
+        private const string DeathsDataPath = "Nightshade/NightshadeDeathBox/deaths";
+        private const string CounterDataPath = "Nightshade/NightshadeDeathBox/counter";
+        private const string RestorePrefab = "assets/prefabs/deployable/large wood storage/box.wooden.large.prefab";
+        private const string ImportSource = "Imported from log";
+        private const float RestoreAheadMeters = 2f;
+        private const int ImportDefaultCount = 5;
+        private const int ImportMaxCount = 200;
         private const string BackpackPrefab = "assets/prefabs/misc/item drop/item_drop_backpack.prefab";
         private const string MarkerPrefab = "assets/prefabs/deployable/vendingmachine/vending_mapmarker.prefab";
         private const string LootPanel = "generic_resizable";
@@ -64,10 +76,14 @@ namespace Oxide.Plugins
         private const string RaidbaseZonePrefix = "nightshade_raidbase";
         // Inclusive Steam64 floor. Carbon's IsSteamId is strictly above this value.
         private const ulong SteamIdMin = 76561197960265728UL;
-        private static readonly System.Version PluginVersion = new System.Version(1, 0, 8);
+        private static readonly System.Version PluginVersion = new System.Version(1, 1, 0);
 
         private PluginConfig _config;
         private Store _store;
+        private DeathFile _deaths;
+        private IdCounter _counter;
+        private readonly Dictionary<long, DeathRecord> _deathById = new Dictionary<long, DeathRecord>();
+        private bool _deathsReady;
         private Timer _maintainTimer;
         private bool _wipeNoted;
         private bool _raidWarned;
@@ -137,6 +153,8 @@ namespace Oxide.Plugins
             [JsonProperty("Log player death inventory to file")] public bool LogDeathInventory = true;
             [JsonProperty("Log time zone id")] public string LogTimeZoneId = "America/New_York";
             [JsonProperty("Container Prefab")] public string ContainerPrefab = BackpackPrefab;
+            [JsonProperty("Restore records keep days")] public int RestoreKeepDays = 14;
+            [JsonProperty("Restore box lifetime hours")] public float RestoreBoxLifetimeHours = 0f;
         }
 
         private class Store
@@ -156,6 +174,8 @@ namespace Oxide.Plugins
             public float Z;
             public long CreatedUtcTicks;
             public long GroupId;
+            public long DeathId;
+            public bool Restore;
         }
 
         private class PendingDeath
@@ -174,6 +194,7 @@ namespace Oxide.Plugins
             public string Cause;
             public DeathSnapshot Snapshot;
             public bool DeathLogged;
+            public long DeathId;
         }
 
         // Copied at the death hook, before CreateCorpse or this plugin moves items.
@@ -186,7 +207,9 @@ namespace Oxide.Plugins
             public string Cause;
             public string Killer;
             public string Error;
+            public long DeathId;
             public List<LoggedItem> Items = new List<LoggedItem>();
+            public List<SavedItem> Saved = new List<SavedItem>();
         }
 
         private class LoggedItem
@@ -200,6 +223,74 @@ namespace Oxide.Plugins
             public float Condition;
             public float MaxCondition;
             public int Depth;
+        }
+
+        // Nested restore record. Live deaths fill every field that the item has.
+        // A log import only has what the 1.0.8 line stored: display, shortname,
+        // amount, skin, condition, and bracketed children. Name stays empty on
+        // imports so the english display name is not written back as a rename.
+        private class SavedItem
+        {
+            public string Slot;
+            public int Position = -1;
+            public string Shortname;
+            public int ItemId;
+            public int Amount;
+            public ulong Skin;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string Name;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string Text;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string Display;
+            public bool HasCondition;
+            public float Condition;
+            public float MaxCondition;
+            public bool Blueprint;
+            public int BlueprintTarget;
+            public int BlueprintAmount;
+            public int DataInt;
+            public int Flags;
+            public bool HasAmmo;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string AmmoShortname;
+            public int AmmoItemId;
+            public int Ammo;
+            public bool HasFuel;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string FuelShortname;
+            public int FuelItemId;
+            public int Fuel;
+            public int ContentsCapacity;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public List<SavedItem> Contents;
+        }
+
+        private class IdCounter
+        {
+            public long NextId = 1;
+        }
+
+        private class DeathFile
+        {
+            public List<DeathRecord> Deaths = new List<DeathRecord>();
+        }
+
+        private class DeathRecord
+        {
+            public long Id;
+            public long UtcTicks;
+            public ulong UserId;
+            public string Name;
+            public float X;
+            public float Y;
+            public float Z;
+            public string Grid;
+            public string Cause;
+            public string Killer;
+            public string Error;
+            public bool Restored;
+            public ulong RestoredById;
+            public string RestoredByName;
+            public long RestoredUtcTicks;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string Source;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string SourceTime;
+            public long ImportedUtcTicks;
+            public List<SavedItem> Items = new List<SavedItem>();
         }
 
         private class VanillaMark
@@ -263,6 +354,11 @@ namespace Oxide.Plugins
             // their defaults (true) and keeps every value that is already in the file.
             if (string.IsNullOrWhiteSpace(_config.LogTimeZoneId)) _config.LogTimeZoneId = "America/New_York";
             else _config.LogTimeZoneId = _config.LogTimeZoneId.Trim();
+            // 0 keeps restore records until an admin deletes the data file.
+            if (_config.RestoreKeepDays < 0) _config.RestoreKeepDays = 14;
+            if (float.IsNaN(_config.RestoreBoxLifetimeHours) || _config.RestoreBoxLifetimeHours < 0f)
+                _config.RestoreBoxLifetimeHours = 0f;
+            if (_config.RestoreBoxLifetimeHours > 8760f) _config.RestoreBoxLifetimeHours = 8760f;
             SaveConfig();
         }
 
@@ -325,11 +421,20 @@ namespace Oxide.Plugins
             permission.RegisterPermission(PermUse, this);
             permission.RegisterPermission(PermAdmin, this);
             LoadData();
+            LoadDeaths();
             cmd.AddChatCommand("deathbox", this, nameof(CmdDeathBoxChat));
             cmd.AddConsoleCommand("deathbox", this, nameof(CmdDeathBoxConsole));
             cmd.AddConsoleCommand("nsdeathbox.status", this, nameof(CmdStatusConsole));
             cmd.AddConsoleCommand("nsdeathbox.list", this, nameof(CmdListConsole));
             cmd.AddConsoleCommand("nsdeathbox.tp", this, nameof(CmdTpConsole));
+            cmd.AddChatCommand("nsdeathbox.restore", this, nameof(CmdRestoreChat));
+            cmd.AddConsoleCommand("nsdeathbox.restore", this, nameof(CmdRestoreConsole));
+            cmd.AddChatCommand("nsdeathbox.deaths", this, nameof(CmdDeathsChat));
+            cmd.AddConsoleCommand("nsdeathbox.deaths", this, nameof(CmdDeathsConsole));
+            cmd.AddChatCommand("nsdeathbox.view", this, nameof(CmdViewChat));
+            cmd.AddConsoleCommand("nsdeathbox.view", this, nameof(CmdViewConsole));
+            cmd.AddChatCommand("nsdeathbox.importlog", this, nameof(CmdImportChat));
+            cmd.AddConsoleCommand("nsdeathbox.importlog", this, nameof(CmdImportConsole));
         }
 
         private void OnServerInitialized()
@@ -345,6 +450,7 @@ namespace Oxide.Plugins
                 + ". Container prefab: " + ContainerPrefabPath()
                 + ". New boxes follow NightshadePVPWeekend.API_IsPvPActive (Eastern weekend, test clock, and nspvp.pvpweekend)."
                 + " Admin locate: nsdeathbox.list [name|steamid], nsdeathbox.tp <netId|index>."
+                + " Restore: nsdeathbox.restore <id> [here|player] [force], nsdeathbox.deaths <name|steamid> [count], nsdeathbox.view <id>, nsdeathbox.importlog [count]."
                 + " Bag file log: " + BagLogStatus() + ".");
         }
 
@@ -355,12 +461,14 @@ namespace Oxide.Plugins
             RestoreNpcImmunity();
             KillAllMarkers();
             if (_worldReady) SaveData();
+            if (_deathsReady) SaveDeaths();
             _npcImmunity = null;
         }
 
         private void OnServerSave()
         {
             if (_worldReady) SaveData();
+            if (_deathsReady) SaveDeaths();
         }
 
         private void OnNewSave(string filename)
@@ -377,6 +485,7 @@ namespace Oxide.Plugins
             _store.SaveId = null;
             _nextGroup = 1;
             SaveData();
+            // Death ids and restore records stay across a wipe. Only placed boxes are cleared.
             Puts("Map wipe: death boxes cleared.");
         }
 
@@ -627,11 +736,16 @@ namespace Oxide.Plugins
                 // OnEntityDeath and OnEntityKill follow OnPlayerDeath for the same death.
                 // The first snapshot is the body, taken before CreateCorpse moves items.
                 if (existing.Snapshot == null)
+                {
                     existing.Snapshot = TakeDeathSnapshot(player, info);
+                    AssignDeathRecord(existing.Snapshot);
+                    existing.DeathId = existing.Snapshot == null ? 0L : existing.Snapshot.DeathId;
+                }
                 return;
             }
 
             DeathSnapshot snapshot = TakeDeathSnapshot(player, info);
+            AssignDeathRecord(snapshot);
             DeathDecision decision = new DeathDecision
             {
                 UserId = player.userID,
@@ -666,7 +780,8 @@ namespace Oxide.Plugins
                 Convert = true,
                 Decision = decision,
                 Cause = DescribeCause(player, info),
-                Snapshot = snapshot
+                Snapshot = snapshot,
+                DeathId = snapshot == null ? 0L : snapshot.DeathId
             };
             _pending[player.userID] = session;
             if (_config.ForceBackpackDrop) ForceBackpack(player, session);
@@ -1131,7 +1246,7 @@ namespace Oxide.Plugins
             if (drop != null)
             {
                 drop.lootPanelName = LootPanel;
-                drop.playerName = TrimName(session.Name) + NameSuffix;
+                drop.playerName = DeathBagName(session);
                 drop.playerSteamID = 0UL;
                 drop.inventory = new ItemContainer();
                 drop.inventory.ServerInitialize(null, BoxSlots);
@@ -1199,7 +1314,8 @@ namespace Oxide.Plugins
                 Y = entity.transform.position.y,
                 Z = entity.transform.position.z,
                 CreatedUtcTicks = DateTime.UtcNow.Ticks,
-                GroupId = session.GroupId
+                GroupId = session.GroupId,
+                DeathId = session.DeathId
             };
             _byNet[record.NetId] = record;
             session.Spawned++;
@@ -1217,7 +1333,7 @@ namespace Oxide.Plugins
             DroppedItemContainer drop = entity as DroppedItemContainer;
             if (drop != null)
             {
-                drop.playerName = TrimName(session.Name) + NameSuffix;
+                drop.playerName = DeathBagName(session);
                 drop.playerSteamID = 0UL;
                 drop.OwnerID = session.UserId;
                 drop.skinID = MarkerSkin;
@@ -1239,7 +1355,8 @@ namespace Oxide.Plugins
                 Y = entity.transform.position.y,
                 Z = entity.transform.position.z,
                 CreatedUtcTicks = DateTime.UtcNow.Ticks,
-                GroupId = session.GroupId
+                GroupId = session.GroupId,
+                DeathId = session.DeathId
             };
             _byNet[record.NetId] = record;
             ProtectContainer(entity);
@@ -1651,8 +1768,11 @@ namespace Oxide.Plugins
 
         private void TryRemoveIfEmpty(BaseEntity entity)
         {
-            if (!_config.RemoveWhenEmpty || entity == null || entity.IsDestroyed) return;
+            if (entity == null || entity.IsDestroyed) return;
             if (!IsTracked(entity)) return;
+            BoxRecord known;
+            bool restoreBox = TryRecord(entity, out known) && known != null && known.Restore;
+            if (!restoreBox && (_config == null || !_config.RemoveWhenEmpty)) return;
             if (!EntityEmpty(entity)) return;
             SuppressDestroyLoot(entity);
             NoteRemoval(entity, "owner emptied it");
@@ -1753,9 +1873,21 @@ namespace Oxide.Plugins
                     if (stash != null && stash.IsHidden()) stash.SetHidden(false);
                 }
 
-                if (_config.RemoveWhenEmpty && EntityEmpty(entity))
+                BoxRecord tracked = pair.Value;
+                bool restoreBox = tracked != null && tracked.Restore;
+                if (EntityEmpty(entity) && (restoreBox || _config.RemoveWhenEmpty))
                 {
                     remove.Add(entity);
+                    continue;
+                }
+                if (restoreBox)
+                {
+                    float restoreHours = _config == null ? 0f : _config.RestoreBoxLifetimeHours;
+                    if (restoreHours > 0f && tracked.CreatedUtcTicks > 0L)
+                    {
+                        DateTime born = new DateTime(tracked.CreatedUtcTicks, DateTimeKind.Utc);
+                        if ((now - born).TotalHours >= restoreHours) remove.Add(entity);
+                    }
                     continue;
                 }
                 if (lifeHours > 0d && pair.Value.CreatedUtcTicks > 0L)
@@ -1780,8 +1912,12 @@ namespace Oxide.Plugins
                 BaseEntity entity = remove[i];
                 if (entity == null || entity.IsDestroyed) continue;
                 BoxRecord record;
-                bool expired = lifeHours > 0d && !EntityEmpty(entity);
-                if (expired && TryRecord(entity, out record)) expiredOwners.Add(record.OwnerId);
+                bool expired;
+                if (TryRecord(entity, out record) && record != null && record.Restore)
+                    expired = _config != null && _config.RestoreBoxLifetimeHours > 0f && !EntityEmpty(entity);
+                else
+                    expired = lifeHours > 0d && !EntityEmpty(entity);
+                if (expired && record != null) expiredOwners.Add(record.OwnerId);
                 SuppressDestroyLoot(entity);
                 NoteRemoval(entity, expired ? "lifetime expired" : "empty during upkeep");
                 entity.Kill();
@@ -2015,7 +2151,8 @@ namespace Oxide.Plugins
             DroppedItemContainer drop = container as DroppedItemContainer;
             string name = drop == null ? null : drop.playerName;
             if (!string.IsNullOrEmpty(name) && name.EndsWith(NameSuffix, StringComparison.Ordinal))
-                name = name.Substring(0, name.Length - NameSuffix.Length);
+                name = name.Substring(0, name.Length - NameSuffix.Length).Trim();
+            name = StripTrailingDeathId(name);
             if (string.IsNullOrEmpty(name)) name = owner.ToString();
             return new BoxRecord
             {
@@ -2041,7 +2178,7 @@ namespace Oxide.Plugins
             }
             VendingMachineMapMarker marker = GameManager.server.CreateEntity(MarkerPrefab, position) as VendingMachineMapMarker;
             if (marker == null) return;
-            marker.markerShopName = TrimName(session.Name) + " Death Box";
+            marker.markerShopName = MarkerTitle(session);
             marker.enableSaving = false;
             marker.limitNetworking = true;
             marker.globalBroadcast = false;
@@ -2068,10 +2205,12 @@ namespace Oxide.Plugins
             }
             foreach (KeyValuePair<long, BoxRecord> pair in first)
             {
+                if (pair.Value != null && pair.Value.Restore) continue;
                 PendingDeath session = new PendingDeath
                 {
                     UserId = pair.Value.OwnerId,
                     Name = pair.Value.OwnerName,
+                    DeathId = pair.Value.DeathId,
                     GroupId = pair.Key,
                     Position = new Vector3(pair.Value.X, pair.Value.Y, pair.Value.Z)
                 };
@@ -2540,7 +2679,8 @@ namespace Oxide.Plugins
             string items = alive ? CountItems(entity).ToString(CultureInfo.InvariantCulture) : "n/a";
             string state = alive ? "exists" : "STALE";
             return index.ToString(CultureInfo.InvariantCulture)
-                + ". owner " + OwnerText(record)
+                + ". " + FormatDeathId(record == null ? 0L : record.DeathId)
+                + " owner " + OwnerText(record)
                 + " net " + (record == null ? "0" : record.NetId.ToString(CultureInfo.InvariantCulture))
                 + " pos " + FormatPos(position)
                 + " grid " + GridOf(position)
@@ -2654,7 +2794,8 @@ namespace Oxide.Plugins
                 Position = snapshot == null ? Vector3.zero : snapshot.Position,
                 Until = Time.realtimeSinceStartup + PendingSeconds,
                 Decision = decision,
-                Snapshot = snapshot
+                Snapshot = snapshot,
+                DeathId = snapshot == null ? 0L : snapshot.DeathId
             };
             _pending[userId] = holder;
             PushDecision(decision);
@@ -2814,6 +2955,7 @@ namespace Oxide.Plugins
             StringBuilder builder = new StringBuilder();
             builder.Append("NightshadeDeathBox ").Append(PluginVersion.ToString());
             builder.Append("\nadmin: nsdeathbox.list [name|steamid]   nsdeathbox.tp <netId|index> (player F1 only)");
+            builder.Append("\nrestore: nsdeathbox.restore <id> [here|player] [force]   nsdeathbox.deaths <name|steamid> [count]   nsdeathbox.view <id>   nsdeathbox.importlog [count]");
             builder.Append("\ncontainer prefab: ").Append(ContainerPrefabPath());
             builder.Append("\ndefault group nightshadedeathbox.use: ").Append(granted ? "yes" : "NO");
             builder.Append("\npvp active: ").Append(pvp ? "yes" : "no").Append(" (").Append(pvpDetail).Append(")");
@@ -2894,7 +3036,10 @@ namespace Oxide.Plugins
                 string items;
                 try { items = SummarizeItems(entity); }
                 catch { items = "0: unknown"; }
-                AppendBagLog("created victim " + victim + " (" + id + ")"
+                string deathLabel = session.DeathId > 0L
+                    ? "created death #" + session.DeathId.ToString(CultureInfo.InvariantCulture) + " victim "
+                    : "created victim ";
+                AppendBagLog(deathLabel + victim + " (" + id + ")"
                     + " cause " + cause
                     + " grid " + OneLine(GridOf(position), 16)
                     + " pos " + FormatPos(position)
@@ -3285,7 +3430,10 @@ namespace Oxide.Plugins
             string grid = snapshot == null || string.IsNullOrEmpty(snapshot.Grid) ? GridOf(position) : snapshot.Grid;
             string cause = snapshot == null || string.IsNullOrEmpty(snapshot.Cause) ? "unknown" : snapshot.Cause;
             string killer = snapshot == null || string.IsNullOrEmpty(snapshot.Killer) ? "none" : snapshot.Killer;
-            return "death player " + OneLine(name, 32) + " (" + id + ")"
+            string deathToken = snapshot != null && snapshot.DeathId > 0L
+                ? "death #" + snapshot.DeathId.ToString(CultureInfo.InvariantCulture) + " player "
+                : "death player ";
+            return deathToken + OneLine(name, 32) + " (" + id + ")"
                 + " pos " + FormatPos(position)
                 + " grid " + OneLine(grid, 16)
                 + " cause " + OneLine(cause, 48)
@@ -3469,6 +3617,10 @@ namespace Oxide.Plugins
                     CollectContainer(inventory.containerMain, "main", snapshot.Items, 0);
                     CollectContainer(inventory.containerBelt, "belt", snapshot.Items, 0);
                     CollectContainer(inventory.containerWear, "wear", snapshot.Items, 0);
+                    if (snapshot.Saved == null) snapshot.Saved = new List<SavedItem>();
+                    CollectSaved(inventory.containerMain, "main", snapshot.Saved, 0);
+                    CollectSaved(inventory.containerBelt, "belt", snapshot.Saved, 0);
+                    CollectSaved(inventory.containerWear, "wear", snapshot.Saved, 0);
                 }
             }
             catch (Exception ex)
@@ -3623,6 +3775,1663 @@ namespace Oxide.Plugins
         }
 
         #endregion
+
+        #region Restore
+
+        private static string DeathBagName(PendingDeath session)
+        {
+            string name = TrimName(session == null ? null : session.Name);
+            if (session != null && session.DeathId > 0L)
+                return name + " #" + session.DeathId.ToString(CultureInfo.InvariantCulture) + NameSuffix;
+            return name + NameSuffix;
+        }
+
+        private static string MarkerTitle(PendingDeath session)
+        {
+            string name = TrimName(session == null ? null : session.Name);
+            if (session != null && session.DeathId > 0L)
+                return name + " #" + session.DeathId.ToString(CultureInfo.InvariantCulture) + " Death Box";
+            return name + " Death Box";
+        }
+
+        private static string StripTrailingDeathId(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return name;
+            int hash = name.LastIndexOf(" #", StringComparison.Ordinal);
+            if (hash <= 0) return name;
+            for (int i = hash + 2; i < name.Length; i++)
+            {
+                char c = name[i];
+                if (c < '0' || c > '9') return name;
+            }
+            string trimmed = name.Substring(0, hash).Trim();
+            return trimmed.Length == 0 ? name : trimmed;
+        }
+
+        private static string FormatDeathId(long id)
+        {
+            if (id <= 0L) return "death -";
+            return "death #" + id.ToString(CultureInfo.InvariantCulture);
+        }
+
+        private void LoadDeaths()
+        {
+            try
+            {
+                _counter = Interface.Oxide.DataFileSystem.ReadObject<IdCounter>(CounterDataPath) ?? new IdCounter();
+            }
+            catch (Exception ex)
+            {
+                PrintWarning("Death id counter could not be read. Starting at 1. " + ex.Message);
+                _counter = new IdCounter();
+            }
+            if (_counter == null) _counter = new IdCounter();
+            if (_counter.NextId < 1L) _counter.NextId = 1L;
+            try
+            {
+                _deaths = Interface.Oxide.DataFileSystem.ReadObject<DeathFile>(DeathsDataPath) ?? new DeathFile();
+            }
+            catch (Exception ex)
+            {
+                PrintWarning("Death restore records could not be read. Starting empty. " + ex.Message);
+                _deaths = new DeathFile();
+            }
+            if (_deaths == null) _deaths = new DeathFile();
+            if (_deaths.Deaths == null) _deaths.Deaths = new List<DeathRecord>();
+            _deathById.Clear();
+            long maxId = 0L;
+            for (int i = 0; i < _deaths.Deaths.Count; i++)
+            {
+                DeathRecord loaded = _deaths.Deaths[i];
+                if (loaded == null || loaded.Id <= 0L) continue;
+                _deathById[loaded.Id] = loaded;
+                if (loaded.Id > maxId) maxId = loaded.Id;
+            }
+            bool counterMoved = false;
+            if (_counter.NextId <= maxId)
+            {
+                _counter.NextId = maxId + 1L;
+                counterMoved = true;
+            }
+            int before = _deaths.Deaths.Count;
+            _deathsReady = true;
+            PruneDeaths();
+            if (counterMoved) SaveCounter();
+            if (_deaths.Deaths.Count != before) SaveDeaths();
+        }
+
+        private void SaveDeaths()
+        {
+            if (!_deathsReady) return;
+            if (_deaths == null) _deaths = new DeathFile();
+            if (_deaths.Deaths == null) _deaths.Deaths = new List<DeathRecord>();
+            Interface.Oxide.DataFileSystem.WriteObject(DeathsDataPath, _deaths);
+        }
+
+        private void SaveCounter()
+        {
+            if (_counter == null) _counter = new IdCounter();
+            if (_counter.NextId < 1L) _counter.NextId = 1L;
+            Interface.Oxide.DataFileSystem.WriteObject(CounterDataPath, _counter);
+        }
+
+        private long TakeDeathId()
+        {
+            if (_counter == null) _counter = new IdCounter();
+            if (_counter.NextId < 1L) _counter.NextId = 1L;
+            long id = _counter.NextId;
+            _counter.NextId = id + 1L;
+            SaveCounter();
+            return id;
+        }
+
+        private void PruneDeaths()
+        {
+            if (_deaths == null || _deaths.Deaths == null) return;
+            int days = _config == null ? 14 : _config.RestoreKeepDays;
+            if (days <= 0) return;
+            long cutoff = DateTime.UtcNow.AddDays(-days).Ticks;
+            for (int i = _deaths.Deaths.Count - 1; i >= 0; i--)
+            {
+                DeathRecord old = _deaths.Deaths[i];
+                if (!DeathExpired(old, cutoff)) continue;
+                if (old != null) _deathById.Remove(old.Id);
+                _deaths.Deaths.RemoveAt(i);
+            }
+        }
+
+        private static bool DeathExpired(DeathRecord record, long cutoff)
+        {
+            if (record == null) return true;
+            if (record.ImportedUtcTicks > 0L && record.ImportedUtcTicks >= cutoff) return false;
+            if (record.UtcTicks <= 0L) return false;
+            return record.UtcTicks < cutoff;
+        }
+
+        private void AssignDeathRecord(DeathSnapshot snapshot)
+        {
+            if (snapshot == null || snapshot.DeathId > 0L) return;
+            if (snapshot.UserId < SteamIdMin) return;
+            long id = TakeDeathId();
+            snapshot.DeathId = id;
+            DeathRecord record = new DeathRecord();
+            record.Id = id;
+            record.UtcTicks = DateTime.UtcNow.Ticks;
+            record.UserId = snapshot.UserId;
+            record.Name = snapshot.Name;
+            record.X = snapshot.Position.x;
+            record.Y = snapshot.Position.y;
+            record.Z = snapshot.Position.z;
+            record.Grid = snapshot.Grid;
+            record.Cause = snapshot.Cause;
+            record.Killer = snapshot.Killer;
+            record.Error = snapshot.Error;
+            record.Items = snapshot.Saved ?? new List<SavedItem>();
+            AddDeath(record);
+            PruneDeaths();
+            SaveDeaths();
+        }
+
+        private void AddDeath(DeathRecord record)
+        {
+            if (record == null) return;
+            if (_deaths == null) _deaths = new DeathFile();
+            if (_deaths.Deaths == null) _deaths.Deaths = new List<DeathRecord>();
+            _deaths.Deaths.Add(record);
+            if (record.Id > 0L) _deathById[record.Id] = record;
+        }
+
+        private DeathRecord FindDeath(long id)
+        {
+            DeathRecord record;
+            if (id > 0L && _deathById.TryGetValue(id, out record)) return record;
+            return null;
+        }
+
+        private static void CollectSaved(ItemContainer container, string slot, List<SavedItem> items, int depth)
+        {
+            if (container == null || container.itemList == null || items == null || depth > 8) return;
+            for (int i = 0; i < container.itemList.Count; i++)
+            {
+                Item item = container.itemList[i];
+                if (item == null) continue;
+                SavedItem saved = ReadSavedItem(item, slot, depth);
+                if (saved != null) items.Add(saved);
+            }
+        }
+
+        private static SavedItem ReadSavedItem(Item item, string slot, int depth)
+        {
+            if (item == null) return null;
+            SavedItem saved = new SavedItem();
+            if (depth == 0) saved.Slot = slot;
+            saved.Position = item.position;
+            saved.Amount = item.amount < 0 ? 0 : item.amount;
+            saved.Skin = item.skin;
+            saved.HasCondition = item.hasCondition;
+            if (saved.HasCondition)
+            {
+                saved.Condition = item.condition;
+                saved.MaxCondition = item.maxCondition;
+            }
+            if (!string.IsNullOrEmpty(item.name)) saved.Name = item.name;
+            if (!string.IsNullOrEmpty(item.text)) saved.Text = item.text;
+            saved.Flags = (int)item.flags;
+            ItemDefinition info = item.info;
+            if (info != null)
+            {
+                saved.ItemId = info.itemid;
+                if (!string.IsNullOrEmpty(info.shortname)) saved.Shortname = info.shortname;
+            }
+            if (string.IsNullOrEmpty(saved.Shortname)) saved.Shortname = "item";
+            bool blueprint = false;
+            try { blueprint = item.IsBlueprint(); }
+            catch { blueprint = false; }
+            if (!blueprint && info != null && string.Equals(info.shortname, "blueprintbase", StringComparison.Ordinal))
+                blueprint = true;
+            saved.Blueprint = blueprint;
+            try
+            {
+                if (item.blueprintTarget != 0) saved.BlueprintTarget = item.blueprintTarget;
+            }
+            catch { }
+            try
+            {
+                if (item.instanceData != null)
+                {
+                    saved.DataInt = item.instanceData.dataInt;
+                    if (saved.BlueprintTarget == 0 && item.instanceData.blueprintTarget != 0)
+                        saved.BlueprintTarget = item.instanceData.blueprintTarget;
+                    if (item.instanceData.blueprintAmount != 0)
+                        saved.BlueprintAmount = item.instanceData.blueprintAmount;
+                }
+            }
+            catch { }
+            ReadHeldAmmo(item, saved);
+            if (item.contents != null)
+            {
+                saved.ContentsCapacity = item.contents.capacity;
+                if (item.contents.itemList != null && item.contents.itemList.Count > 0 && depth < 8)
+                {
+                    saved.Contents = new List<SavedItem>();
+                    CollectSaved(item.contents, slot, saved.Contents, depth + 1);
+                }
+            }
+            return saved;
+        }
+
+        private static void ReadHeldAmmo(Item item, SavedItem saved)
+        {
+            if (item == null || saved == null) return;
+            BaseEntity held = null;
+            try { held = item.GetHeldEntity(); }
+            catch { held = null; }
+            if (held == null) return;
+            BaseProjectile projectile = held as BaseProjectile;
+            if (projectile != null && projectile.primaryMagazine != null)
+            {
+                saved.HasAmmo = true;
+                saved.Ammo = projectile.primaryMagazine.contents;
+                ItemDefinition ammo = projectile.primaryMagazine.ammoType;
+                if (ammo != null)
+                {
+                    saved.AmmoItemId = ammo.itemid;
+                    saved.AmmoShortname = ammo.shortname;
+                }
+                return;
+            }
+            FlameThrower flame = held as FlameThrower;
+            if (flame != null)
+            {
+                saved.HasFuel = true;
+                saved.Fuel = flame.ammo;
+                return;
+            }
+            Chainsaw saw = held as Chainsaw;
+            if (saw == null) return;
+            saved.HasFuel = true;
+            saved.Fuel = saw.ammo;
+            if (saw.fuelType == null) return;
+            saved.FuelItemId = saw.fuelType.itemid;
+            saved.FuelShortname = saw.fuelType.shortname;
+        }
+
+        // Chat args are string[]. ConsoleSystem.Arg.Args is Facepunch.StringView[] on Carbon.
+        // Console handlers read tokens with GetString and never index Args.
+        private void CmdRestoreChat(BasePlayer player, string command, string[] args)
+        {
+            if (!AllowAdminChat(player)) return;
+            player.ChatMessage(Msg("Prefix", player.UserIDString) + RunRestore(player, args));
+        }
+
+        private void CmdRestoreConsole(ConsoleSystem.Arg arg)
+        {
+            if (arg == null || !AllowAdminConsole(arg)) return;
+            arg.ReplyWith(RunRestore(arg.Player(), ReadCommandArgs(arg)));
+        }
+
+        private void CmdDeathsChat(BasePlayer player, string command, string[] args)
+        {
+            if (!AllowAdminChat(player)) return;
+            player.ChatMessage(Msg("Prefix", player.UserIDString) + RunDeaths(args));
+        }
+
+        private void CmdDeathsConsole(ConsoleSystem.Arg arg)
+        {
+            if (arg == null || !AllowAdminConsole(arg)) return;
+            arg.ReplyWith(RunDeaths(ReadCommandArgs(arg)));
+        }
+
+        private void CmdViewChat(BasePlayer player, string command, string[] args)
+        {
+            if (!AllowAdminChat(player)) return;
+            player.ChatMessage(Msg("Prefix", player.UserIDString) + RunView(args));
+        }
+
+        private void CmdViewConsole(ConsoleSystem.Arg arg)
+        {
+            if (arg == null || !AllowAdminConsole(arg)) return;
+            arg.ReplyWith(RunView(ReadCommandArgs(arg)));
+        }
+
+        private void CmdImportChat(BasePlayer player, string command, string[] args)
+        {
+            if (!AllowAdminChat(player)) return;
+            player.ChatMessage(Msg("Prefix", player.UserIDString) + RunImport(player, args));
+        }
+
+        private void CmdImportConsole(ConsoleSystem.Arg arg)
+        {
+            if (arg == null || !AllowAdminConsole(arg)) return;
+            arg.ReplyWith(RunImport(arg.Player(), ReadCommandArgs(arg)));
+        }
+
+        private bool AllowAdminChat(BasePlayer player)
+        {
+            if (player == null) return false;
+            if (permission.UserHasPermission(player.UserIDString, PermAdmin)) return true;
+            player.ChatMessage(Msg("Prefix", player.UserIDString) + "You need the nightshadedeathbox.admin permission.");
+            return false;
+        }
+
+        private static string[] ReadCommandArgs(ConsoleSystem.Arg arg)
+        {
+            if (arg == null || !arg.HasArgs()) return new string[0];
+            int count = 0;
+            for (int i = 0; i < 24; i++)
+            {
+                if (!arg.HasArgs(i + 1)) break;
+                count++;
+            }
+            string[] tokens = new string[count];
+            for (int n = 0; n < count; n++)
+            {
+                string part = arg.GetString(n);
+                tokens[n] = part == null ? "" : part.Trim();
+            }
+            return tokens;
+        }
+
+        private string RunRestore(BasePlayer caller, string[] args)
+        {
+            if (args == null || args.Length < 1)
+                return "Usage: nsdeathbox.restore <id> [here|player] [force]";
+            long id;
+            if (!TryDeathToken(args[0], out id))
+                return "Usage: nsdeathbox.restore <id> [here|player] [force]";
+            string mode = "here";
+            bool force = false;
+            for (int i = 1; i < args.Length; i++)
+            {
+                string token = args[i] == null ? "" : args[i].Trim();
+                if (token.Length == 0) continue;
+                if (token.Equals("force", StringComparison.OrdinalIgnoreCase))
+                {
+                    force = true;
+                    continue;
+                }
+                if (token.Equals("here", StringComparison.OrdinalIgnoreCase))
+                {
+                    mode = "here";
+                    continue;
+                }
+                if (token.Equals("player", StringComparison.OrdinalIgnoreCase))
+                {
+                    mode = "player";
+                    continue;
+                }
+                return "Usage: nsdeathbox.restore <id> [here|player] [force]";
+            }
+            DeathRecord record = FindDeath(id);
+            if (record == null)
+                return "No restore record for death #" + id.ToString(CultureInfo.InvariantCulture) + ". Deaths from before 1.1.0 have none until nsdeathbox.importlog.";
+            if (record.Restored && !force)
+            {
+                string who = string.IsNullOrEmpty(record.RestoredByName) ? "someone" : OneLine(record.RestoredByName, 32);
+                string when = record.RestoredUtcTicks > 0L ? " at " + CreatedText(record.RestoredUtcTicks) : "";
+                return "Death #" + id.ToString(CultureInfo.InvariantCulture) + " was already restored by " + who + when + ". Add force to restore it again.";
+            }
+            BasePlayer anchor = caller;
+            string where = "in front of you";
+            if (mode == "player")
+            {
+                BasePlayer owner = FindPlayer(record.UserId);
+                if (owner == null || !owner.IsConnected)
+                    return "Death #" + id.ToString(CultureInfo.InvariantCulture) + " belongs to " + PlayerTag(record) + ", who is not online. Use here, or wait until they connect.";
+                anchor = owner;
+                where = "in front of " + OneLine(string.IsNullOrEmpty(owner.displayName) ? record.Name : owner.displayName, 32);
+            }
+            if (anchor == null || anchor.transform == null)
+                return "here needs the admin running the command. From the server console use: nsdeathbox.restore " + id.ToString(CultureInfo.InvariantCulture) + " player";
+            if (CountSaved(record.Items) == 0)
+                return "Death #" + id.ToString(CultureInfo.InvariantCulture) + " for " + PlayerTag(record) + " has no items to restore.";
+            bool again = record.Restored;
+            List<BaseEntity> boxes = new List<BaseEntity>();
+            List<string> problems = new List<string>();
+            int placed = 0;
+            long groupId = NextGroup();
+            PlaceDeathItems(record, anchor, boxes, groupId, problems, ref placed);
+            DropEmptyRestores(boxes);
+            int liveBoxes = CountLiveBoxes(boxes);
+            if (placed <= 0 || liveBoxes <= 0)
+            {
+                DropEmptyRestores(boxes);
+                return "Death #" + id.ToString(CultureInfo.InvariantCulture) + " could not be restored. No items were placed." + ProblemText(problems);
+            }
+            MarkRestored(record, caller);
+            SaveDeaths();
+            string adminName = caller == null || string.IsNullOrEmpty(caller.displayName) ? "console" : OneLine(caller.displayName, 32);
+            string adminId = caller == null ? "0" : ((ulong)caller.userID).ToString(CultureInfo.InvariantCulture);
+            AppendBagLog("restore #" + record.Id.ToString(CultureInfo.InvariantCulture)
+                + " by " + adminName + " (" + adminId + ") items " + placed.ToString(CultureInfo.InvariantCulture));
+            BaseEntity first = FirstLiveBox(boxes);
+            Vector3 spot = first != null && first.transform != null ? first.transform.position : anchor.transform.position;
+            string imported = string.Equals(record.Source, ImportSource, StringComparison.Ordinal)
+                ? " Imported from log: no magazine ammo, fuel, or custom names."
+                : "";
+            string againText = again ? " Forced a second restore." : "";
+            return "Restored death #" + record.Id.ToString(CultureInfo.InvariantCulture)
+                + " for " + PlayerTag(record)
+                + ". " + placed.ToString(CultureInfo.InvariantCulture) + " items in "
+                + liveBoxes.ToString(CultureInfo.InvariantCulture) + (liveBoxes == 1 ? " large wood box" : " large wood boxes")
+                + " " + where
+                + " at " + FormatPos(spot) + " grid " + GridOf(spot)
+                + ". Owner " + record.UserId.ToString(CultureInfo.InvariantCulture)
+                + ". " + DescribeRestoreNets(boxes)
+                + againText
+                + imported
+                + ProblemText(problems);
+        }
+
+        private void MarkRestored(DeathRecord record, BasePlayer caller)
+        {
+            if (record == null) return;
+            record.Restored = true;
+            record.RestoredUtcTicks = DateTime.UtcNow.Ticks;
+            if (caller == null)
+            {
+                record.RestoredById = 0UL;
+                record.RestoredByName = "console";
+                return;
+            }
+            record.RestoredById = caller.userID;
+            record.RestoredByName = string.IsNullOrEmpty(caller.displayName) ? caller.UserIDString : caller.displayName;
+        }
+
+        private string RunDeaths(string[] args)
+        {
+            if (args == null || args.Length < 1)
+                return "Usage: nsdeathbox.deaths <player name|steamid> [count]";
+            int count = 10;
+            int nameParts = args.Length;
+            int parsedCount;
+            if (args.Length >= 2 && int.TryParse(args[args.Length - 1], NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedCount))
+            {
+                count = parsedCount;
+                nameParts = args.Length - 1;
+            }
+            if (nameParts < 1) return "Usage: nsdeathbox.deaths <player name|steamid> [count]";
+            if (count < 1) count = 1;
+            if (count > 30) count = 30;
+            StringBuilder filterBuilder = new StringBuilder();
+            for (int i = 0; i < nameParts; i++)
+            {
+                if (string.IsNullOrEmpty(args[i])) continue;
+                if (filterBuilder.Length > 0) filterBuilder.Append(' ');
+                filterBuilder.Append(args[i].Trim());
+            }
+            string filter = filterBuilder.ToString().Trim();
+            if (filter.Length == 0) return "Usage: nsdeathbox.deaths <player name|steamid> [count]";
+            ulong steamId;
+            bool byId = TrySteamId(filter, out steamId);
+            List<DeathRecord> rows = new List<DeathRecord>();
+            if (_deaths != null && _deaths.Deaths != null)
+            {
+                for (int n = 0; n < _deaths.Deaths.Count; n++)
+                {
+                    DeathRecord row = _deaths.Deaths[n];
+                    if (row == null) continue;
+                    if (byId)
+                    {
+                        if (row.UserId == steamId) rows.Add(row);
+                    }
+                    else if (!string.IsNullOrEmpty(row.Name) && ContainsText(row.Name, filter))
+                        rows.Add(row);
+                }
+            }
+            rows.Sort((left, right) =>
+            {
+                if (left == null && right == null) return 0;
+                if (left == null) return 1;
+                if (right == null) return -1;
+                int time = right.UtcTicks.CompareTo(left.UtcTicks);
+                if (time != 0) return time;
+                return right.Id.CompareTo(left.Id);
+            });
+            if (rows.Count == 0) return "No restore records for " + OneLine(filter, 64) + ".";
+            int shown = Math.Min(count, rows.Count);
+            StringBuilder builder = new StringBuilder();
+            builder.Append("Deaths for ").Append(OneLine(filter, 64));
+            builder.Append(" (").Append(rows.Count.ToString(CultureInfo.InvariantCulture)).Append("):");
+            for (int s = 0; s < shown; s++)
+            {
+                DeathRecord shownRow = rows[s];
+                builder.Append("\n#").Append(shownRow.Id.ToString(CultureInfo.InvariantCulture));
+                builder.Append(" ").Append(CreatedText(shownRow.UtcTicks));
+                builder.Append(" grid ").Append(string.IsNullOrEmpty(shownRow.Grid) ? "-" : shownRow.Grid);
+                builder.Append(" items ").Append(CountSaved(shownRow.Items).ToString(CultureInfo.InvariantCulture));
+                builder.Append(" ").Append(PlayerTag(shownRow));
+                if (shownRow.Restored) builder.Append(" restored");
+                if (string.Equals(shownRow.Source, ImportSource, StringComparison.Ordinal)) builder.Append(" imported");
+            }
+            if (rows.Count > shown)
+                builder.Append("\n... ").Append((rows.Count - shown).ToString(CultureInfo.InvariantCulture)).Append(" older not shown.");
+            return builder.ToString();
+        }
+
+        private string RunView(string[] args)
+        {
+            if (args == null || args.Length != 1) return "Usage: nsdeathbox.view <id>";
+            long id;
+            if (!TryDeathToken(args[0], out id)) return "Usage: nsdeathbox.view <id>";
+            DeathRecord record = FindDeath(id);
+            if (record == null)
+                return "No restore record for death #" + id.ToString(CultureInfo.InvariantCulture) + ". Deaths from before 1.1.0 have none until nsdeathbox.importlog.";
+            StringBuilder builder = new StringBuilder();
+            builder.Append("death #").Append(record.Id.ToString(CultureInfo.InvariantCulture));
+            builder.Append(" ").Append(PlayerTag(record));
+            builder.Append(" ").Append(CreatedText(record.UtcTicks));
+            builder.Append(" grid ").Append(string.IsNullOrEmpty(record.Grid) ? "-" : record.Grid);
+            builder.Append(" pos ").Append(FormatPos(new Vector3(record.X, record.Y, record.Z)));
+            builder.Append(" items ").Append(CountSaved(record.Items).ToString(CultureInfo.InvariantCulture));
+            if (!string.IsNullOrEmpty(record.Cause)) builder.Append(" cause ").Append(OneLine(record.Cause, 48));
+            if (record.Restored) builder.Append(" restored");
+            if (!string.IsNullOrEmpty(record.Source)) builder.Append("\n").Append(record.Source);
+            if (string.Equals(record.Source, ImportSource, StringComparison.Ordinal))
+                builder.Append(". No magazine ammo, fuel, or custom names were in the log.");
+            int lines = 70;
+            AppendViewSlot(builder, record.Items, "main", ref lines);
+            AppendViewSlot(builder, record.Items, "belt", ref lines);
+            AppendViewSlot(builder, record.Items, "wear", ref lines);
+            if (lines <= 0) builder.Append("\n... more items not shown.");
+            return builder.ToString();
+        }
+
+        private string RunImport(BasePlayer caller, string[] args)
+        {
+            int count = ImportDefaultCount;
+            if (args != null && args.Length > 1)
+                return "Usage: nsdeathbox.importlog [count]";
+            if (args != null && args.Length == 1 && !string.IsNullOrEmpty(args[0]))
+            {
+                int parsed;
+                string countText = args[0].Trim();
+                if (!int.TryParse(countText, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed) || parsed < 1 || parsed > ImportMaxCount)
+                    return "Usage: nsdeathbox.importlog [count]   count is 1-" + ImportMaxCount.ToString(CultureInfo.InvariantCulture) + ", default " + ImportDefaultCount.ToString(CultureInfo.InvariantCulture) + ".";
+                count = parsed;
+            }
+            string directory = LogDirectory();
+            if (!Directory.Exists(directory))
+                return "No death logs at " + directory + ".";
+            List<ParsedLogDeath> found = CollectLogDeaths(count);
+            if (found.Count == 0)
+                return "No unnumbered deaths to import. The newest log lines already have an id, were already imported, or the log has no 'death player' entries.";
+            found.Reverse();
+            StringBuilder builder = new StringBuilder();
+            string adminName = caller == null || string.IsNullOrEmpty(caller.displayName) ? "console" : OneLine(caller.displayName, 32);
+            string adminId = caller == null ? "0" : ((ulong)caller.userID).ToString(CultureInfo.InvariantCulture);
+            int imported = 0;
+            for (int i = 0; i < found.Count; i++)
+            {
+                ParsedLogDeath source = found[i];
+                DeathRecord record = ImportParsed(source);
+                if (record == null) continue;
+                imported++;
+                int items = CountSaved(record.Items);
+                if (builder.Length > 0) builder.Append('\n');
+                builder.Append("#").Append(record.Id.ToString(CultureInfo.InvariantCulture));
+                builder.Append(" ").Append(source.Stamp);
+                builder.Append(" ").Append(OneLine(record.Name, 32));
+                builder.Append(" (").Append(record.UserId.ToString(CultureInfo.InvariantCulture)).Append(")");
+                builder.Append(" items ").Append(items.ToString(CultureInfo.InvariantCulture));
+                AppendBagLog("import #" + record.Id.ToString(CultureInfo.InvariantCulture)
+                    + " by " + adminName + " (" + adminId + ")"
+                    + " player " + OneLine(record.Name, 32) + " (" + record.UserId.ToString(CultureInfo.InvariantCulture) + ")"
+                    + " items " + items.ToString(CultureInfo.InvariantCulture)
+                    + " time " + source.Stamp);
+            }
+            PruneDeaths();
+            SaveDeaths();
+            return "Imported " + imported.ToString(CultureInfo.InvariantCulture)
+                + (imported == 1 ? " death" : " deaths")
+                + " from the log. The oldest of this batch has the lowest id.\n"
+                + builder.ToString();
+        }
+
+        private DeathRecord ImportParsed(ParsedLogDeath source)
+        {
+            if (source == null || source.UserId < SteamIdMin) return null;
+            if (AlreadyImported(source.Stamp, source.UserId)) return null;
+            DeathRecord record = new DeathRecord();
+            record.Id = TakeDeathId();
+            record.UtcTicks = LogStampToUtc(source.Stamp).Ticks;
+            record.UserId = source.UserId;
+            record.Name = string.IsNullOrEmpty(source.Name) ? source.UserId.ToString(CultureInfo.InvariantCulture) : source.Name;
+            record.X = source.X;
+            record.Y = source.Y;
+            record.Z = source.Z;
+            record.Grid = source.Grid;
+            record.Cause = source.Cause;
+            record.Killer = source.Killer;
+            record.Error = source.Error;
+            record.Source = ImportSource;
+            record.SourceTime = source.Stamp;
+            record.ImportedUtcTicks = DateTime.UtcNow.Ticks;
+            record.Items = source.Items ?? new List<SavedItem>();
+            AddDeath(record);
+            return record;
+        }
+
+        private bool AlreadyImported(string stamp, ulong userId)
+        {
+            if (string.IsNullOrEmpty(stamp) || _deaths == null || _deaths.Deaths == null) return false;
+            for (int i = 0; i < _deaths.Deaths.Count; i++)
+            {
+                DeathRecord record = _deaths.Deaths[i];
+                if (record == null || record.UserId != userId) continue;
+                if (!string.IsNullOrEmpty(record.SourceTime) && string.Equals(record.SourceTime, stamp, StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        }
+
+        private DateTime LogStampToUtc(string stamp)
+        {
+            DateTime local;
+            if (!DateTime.TryParseExact(stamp, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out local))
+                return DateTime.UtcNow;
+            try
+            {
+                return TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), LogZone());
+            }
+            catch
+            {
+                return DateTime.SpecifyKind(local, DateTimeKind.Utc);
+            }
+        }
+
+        private List<ParsedLogDeath> CollectLogDeaths(int count)
+        {
+            List<ParsedLogDeath> gathered = new List<ParsedLogDeath>();
+            List<string> files = ListLogFiles();
+            for (int f = 0; f < files.Count && gathered.Count < count; f++)
+            {
+                List<ParsedLogDeath> inFile = ParseLogFile(files[f]);
+                for (int i = inFile.Count - 1; i >= 0 && gathered.Count < count; i--)
+                {
+                    ParsedLogDeath death = inFile[i];
+                    if (death == null || death.UserId < SteamIdMin) continue;
+                    if (AlreadyImported(death.Stamp, death.UserId)) continue;
+                    gathered.Add(death);
+                }
+            }
+            return gathered;
+        }
+
+        private List<string> ListLogFiles()
+        {
+            List<string> files = new List<string>();
+            string directory = LogDirectory();
+            if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return files;
+            string[] found;
+            try { found = Directory.GetFiles(directory, "*.txt"); }
+            catch { return files; }
+            if (found == null) return files;
+            for (int i = 0; i < found.Length; i++)
+            {
+                string name = Path.GetFileName(found[i]);
+                if (name != null && name.Length == 14 && name.EndsWith(".txt", StringComparison.Ordinal))
+                    files.Add(found[i]);
+            }
+            files.Sort(CompareLogPaths);
+            return files;
+        }
+
+        private static int CompareLogPaths(string left, string right)
+        {
+            string leftName = left == null ? "" : Path.GetFileName(left);
+            string rightName = right == null ? "" : Path.GetFileName(right);
+            return string.Compare(rightName, leftName, StringComparison.Ordinal);
+        }
+
+        private List<ParsedLogDeath> ParseLogFile(string path)
+        {
+            List<ParsedLogDeath> deaths = new List<ParsedLogDeath>();
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return deaths;
+            List<string> lines = new List<string>();
+            try
+            {
+                lock (_logSync)
+                {
+                    using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    using (StreamReader reader = new StreamReader(stream, new UTF8Encoding(false)))
+                    {
+                        string line;
+                        while ((line = reader.ReadLine()) != null) lines.Add(line);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                PrintWarning("Could not read death log " + path + ". " + ex.Message);
+                return deaths;
+            }
+            ParsedLogDeath open = null;
+            bool skipping = false;
+            for (int i = 0; i < lines.Count; i++)
+            {
+                string stamp;
+                string body;
+                if (!TrySplitStamp(lines[i], out stamp, out body))
+                {
+                    if (open != null) deaths.Add(open);
+                    open = null;
+                    skipping = false;
+                    continue;
+                }
+                bool numbered;
+                if (IsDeathHeader(body, out numbered))
+                {
+                    if (open != null) deaths.Add(open);
+                    open = null;
+                    skipping = numbered;
+                    if (numbered) continue;
+                    open = ParseDeathHeader(stamp, body);
+                    if (open == null) skipping = true;
+                    continue;
+                }
+                if (skipping || open == null) continue;
+                string slot;
+                string payload;
+                if (TrySlotPayload(body, out slot, out payload))
+                {
+                    List<SavedItem> parsed = ParseLoggedItems(payload, slot);
+                    if (parsed.Count > 0)
+                    {
+                        if (open.Items == null) open.Items = new List<SavedItem>();
+                        for (int n = 0; n < parsed.Count; n++) open.Items.Add(parsed[n]);
+                    }
+                    continue;
+                }
+                if (body.StartsWith("death items error", StringComparison.Ordinal))
+                {
+                    open.Error = body.Substring("death items error".Length).Trim();
+                    continue;
+                }
+                if (body.StartsWith("death items ", StringComparison.Ordinal)) continue;
+                deaths.Add(open);
+                open = null;
+                skipping = false;
+            }
+            if (open != null) deaths.Add(open);
+            return deaths;
+        }
+
+        private class ParsedLogDeath
+        {
+            public string Stamp;
+            public string Name;
+            public ulong UserId;
+            public float X;
+            public float Y;
+            public float Z;
+            public string Grid;
+            public string Cause;
+            public string Killer;
+            public string Error;
+            public List<SavedItem> Items = new List<SavedItem>();
+        }
+
+        private void PlaceDeathItems(DeathRecord death, BasePlayer anchor, List<BaseEntity> boxes, long groupId, List<string> problems, ref int placed)
+        {
+            if (death == null || death.Items == null) return;
+            for (int i = 0; i < death.Items.Count; i++)
+            {
+                SavedItem saved = death.Items[i];
+                if (saved == null) continue;
+                PlaceSavedStack(death, saved, anchor, boxes, groupId, problems, ref placed);
+            }
+        }
+
+        private void PlaceSavedStack(DeathRecord death, SavedItem saved, BasePlayer anchor, List<BaseEntity> boxes, long groupId, List<string> problems, ref int placed)
+        {
+            int left = saved.Amount < 1 ? 1 : saved.Amount;
+            bool rich = HasRichData(saved);
+            int guard = 0;
+            while (left > 0 && guard < 40)
+            {
+                guard++;
+                int ask = left;
+                Item item = BuildSavedItem(saved, ask, problems);
+                if (item == null)
+                {
+                    if (problems != null) problems.Add(string.IsNullOrEmpty(saved.Shortname) ? "unknown" : saved.Shortname);
+                    return;
+                }
+                int got = item.amount < 1 ? 1 : item.amount;
+                if (!PutInRestoreBoxes(item, death, anchor, boxes, groupId))
+                {
+                    item.Remove();
+                    if (problems != null) problems.Add(string.IsNullOrEmpty(saved.Shortname) ? "unknown" : saved.Shortname);
+                    return;
+                }
+                placed += CountItemTree(item);
+                if (rich || got >= ask) return;
+                left -= got;
+            }
+        }
+
+        private static bool HasRichData(SavedItem saved)
+        {
+            if (saved == null) return false;
+            if (saved.HasCondition || saved.Blueprint || saved.HasAmmo || saved.HasFuel) return true;
+            if (saved.DataInt != 0 || saved.Flags != 0 || saved.BlueprintTarget != 0) return true;
+            if (!string.IsNullOrEmpty(saved.Name) || !string.IsNullOrEmpty(saved.Text)) return true;
+            return saved.Contents != null && saved.Contents.Count > 0;
+        }
+
+        private bool PutInRestoreBoxes(Item item, DeathRecord death, BasePlayer anchor, List<BaseEntity> boxes, long groupId)
+        {
+            if (item == null) return false;
+            BaseEntity open = FindBoxWithRoom(boxes);
+            if (open == null)
+            {
+                open = SpawnRestoreBox(death, anchor, boxes.Count, groupId);
+                if (open != null) boxes.Add(open);
+            }
+            ItemContainer inventory = InventoryOf(open);
+            if (open != null && inventory != null && item.MoveToContainer(inventory)) return true;
+            BaseEntity extra = SpawnRestoreBox(death, anchor, boxes.Count, groupId);
+            if (extra != null) boxes.Add(extra);
+            ItemContainer extraInventory = InventoryOf(extra);
+            return extra != null && extraInventory != null && item.MoveToContainer(extraInventory);
+        }
+
+        private static BaseEntity FindBoxWithRoom(List<BaseEntity> boxes)
+        {
+            if (boxes == null) return null;
+            for (int i = 0; i < boxes.Count; i++)
+            {
+                BaseEntity box = boxes[i];
+                if (box == null || box.IsDestroyed) continue;
+                ItemContainer inventory = InventoryOf(box);
+                if (inventory == null) continue;
+                int count = inventory.itemList == null ? 0 : inventory.itemList.Count;
+                if (count < inventory.capacity) return box;
+            }
+            return null;
+        }
+
+        private BaseEntity SpawnRestoreBox(DeathRecord death, BasePlayer anchor, int index, long groupId)
+        {
+            if (death == null || anchor == null) return null;
+            Vector3 position;
+            Quaternion rotation;
+            if (!TryRestoreSpot(anchor, index, out position, out rotation)) return null;
+            BaseEntity entity = GameManager.server.CreateEntity(RestorePrefab, position, rotation);
+            if (entity == null)
+            {
+                PrintWarning("Could not spawn a restore box from " + RestorePrefab + ".");
+                return null;
+            }
+            StorageContainer storage = entity as StorageContainer;
+            if (storage == null)
+            {
+                entity.Kill();
+                PrintWarning("Restore prefab is not a storage container: " + RestorePrefab);
+                return null;
+            }
+            storage.dropsLoot = false;
+            storage.isLockable = false;
+            storage.isMonitorable = false;
+            storage.needsBuildingPrivilegeToUse = false;
+            storage.requireAuthIfNotLocked = false;
+            storage.canBeDemolished = false;
+            storage.pickup.enabled = false;
+            entity.OwnerID = death.UserId;
+            entity.skinID = MarkerSkin;
+            entity.enableSaving = true;
+            StripGroundWatch(entity);
+            Decay decay = storage.GetComponent<Decay>();
+            if (decay != null) UnityEngine.Object.Destroy(decay);
+            entity.Spawn();
+            storage.dropsLoot = false;
+            storage.pickup.enabled = false;
+            storage.needsBuildingPrivilegeToUse = false;
+            if (storage.inventory != null)
+            {
+                storage.inventory.entityOwner = storage;
+                storage.inventory.SetFlag(ItemContainer.Flag.NoItemInput, true);
+            }
+            if (entity.net == null)
+            {
+                entity.Kill();
+                PrintWarning("Restore box spawned without a net id and was discarded.");
+                return null;
+            }
+            string ownerName = string.IsNullOrEmpty(death.Name) ? death.UserId.ToString(CultureInfo.InvariantCulture) : death.Name;
+            BoxRecord record = new BoxRecord();
+            record.NetId = entity.net.ID.Value;
+            record.OwnerId = death.UserId;
+            record.OwnerName = ownerName;
+            record.X = entity.transform.position.x;
+            record.Y = entity.transform.position.y;
+            record.Z = entity.transform.position.z;
+            record.CreatedUtcTicks = DateTime.UtcNow.Ticks;
+            record.GroupId = groupId;
+            record.DeathId = death.Id;
+            record.Restore = true;
+            _byNet[record.NetId] = record;
+            ProtectContainer(entity);
+            SaveData();
+            return entity;
+        }
+
+        private bool TryRestoreSpot(BasePlayer player, int index, out Vector3 position, out Quaternion rotation)
+        {
+            position = Vector3.zero;
+            rotation = Quaternion.identity;
+            if (player == null || player.transform == null) return false;
+            float yaw = player.transform.eulerAngles.y;
+            Vector3 forward = player.transform.forward;
+            if (player.eyes != null)
+            {
+                yaw = player.eyes.rotation.eulerAngles.y;
+                forward = player.eyes.BodyForward();
+            }
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 0.001f) forward = Vector3.forward;
+            forward.Normalize();
+            rotation = Quaternion.Euler(0f, yaw, 0f);
+            Vector3 right = new Vector3(forward.z, 0f, -forward.x);
+            int blockMask = LayerMask.GetMask("Construction", "World", "Default");
+            int groundMask = LayerMask.GetMask("Terrain", "World", "Construction", "Deployed");
+            float side = index * 0.95f;
+            float[] distances = new float[] { RestoreAheadMeters, 2.8f, 1.4f, 3.5f };
+            float[] angles = new float[] { 0f, 24f, -24f, 48f, -48f, 80f, -80f };
+            Vector3 eye = player.transform.position + new Vector3(0f, 1.4f, 0f);
+            if (player.eyes != null) eye = player.eyes.position;
+            for (int distanceIndex = 0; distanceIndex < distances.Length; distanceIndex++)
+            {
+                for (int angleIndex = 0; angleIndex < angles.Length; angleIndex++)
+                {
+                    Vector3 dir = Quaternion.Euler(0f, angles[angleIndex], 0f) * forward;
+                    Vector3 desired = player.transform.position + dir * distances[distanceIndex] + right * side;
+                    Vector3 grounded;
+                    if (!TryGroundPoint(desired, groundMask, out grounded)) continue;
+                    if (InsideSolid(grounded, blockMask)) continue;
+                    if (BlockedRay(eye, grounded + new Vector3(0f, 0.45f, 0f), blockMask)) continue;
+                    position = grounded;
+                    rotation = Quaternion.Euler(0f, yaw + angles[angleIndex], 0f);
+                    return true;
+                }
+            }
+            Vector3 fallback = player.transform.position + forward * RestoreAheadMeters + right * side;
+            Vector3 fallbackGround;
+            if (!TryGroundPoint(fallback, groundMask, out fallbackGround))
+            {
+                fallbackGround = fallback;
+                float terrain = fallback.y;
+                try { terrain = TerrainMeta.HeightMap.GetHeight(fallback); }
+                catch { terrain = fallback.y; }
+                if (fallbackGround.y < terrain) fallbackGround.y = terrain;
+                fallbackGround.y += 0.05f;
+            }
+            position = fallbackGround;
+            return true;
+        }
+
+        private static bool TryGroundPoint(Vector3 desired, int mask, out Vector3 grounded)
+        {
+            grounded = desired;
+            Vector3 origin = desired + Vector3.up * 2.5f;
+            RaycastHit hit;
+            if (mask != 0 && Physics.Raycast(origin, Vector3.down, out hit, 8f, mask, QueryTriggerInteraction.Ignore))
+            {
+                grounded = hit.point;
+                grounded.y += 0.05f;
+                return true;
+            }
+            try
+            {
+                float terrain = TerrainMeta.HeightMap.GetHeight(desired);
+                grounded = desired;
+                grounded.y = terrain + 0.05f;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool InsideSolid(Vector3 ground, int mask)
+        {
+            if (mask == 0) return false;
+            Vector3 bottom = ground + new Vector3(0f, 0.25f, 0f);
+            Vector3 top = ground + new Vector3(0f, 0.9f, 0f);
+            return Physics.CheckCapsule(bottom, top, 0.45f, mask, QueryTriggerInteraction.Ignore);
+        }
+
+        private static bool BlockedRay(Vector3 from, Vector3 to, int mask)
+        {
+            if (mask == 0) return false;
+            Vector3 delta = to - from;
+            float distance = delta.magnitude;
+            if (distance < 0.3f) return false;
+            RaycastHit hit;
+            return Physics.Raycast(from, delta / distance, out hit, distance - 0.2f, mask, QueryTriggerInteraction.Ignore);
+        }
+
+        private void DropEmptyRestores(List<BaseEntity> boxes)
+        {
+            if (boxes == null) return;
+            for (int i = 0; i < boxes.Count; i++)
+            {
+                BaseEntity box = boxes[i];
+                if (box == null || box.IsDestroyed) continue;
+                if (!EntityEmpty(box)) continue;
+                NoteRemoval(box, "restore box left empty");
+                box.Kill();
+            }
+        }
+
+        private static int CountLiveBoxes(List<BaseEntity> boxes)
+        {
+            if (boxes == null) return 0;
+            int count = 0;
+            for (int i = 0; i < boxes.Count; i++)
+            {
+                BaseEntity box = boxes[i];
+                if (box != null && !box.IsDestroyed && !EntityEmpty(box)) count++;
+            }
+            return count;
+        }
+
+        private static BaseEntity FirstLiveBox(List<BaseEntity> boxes)
+        {
+            if (boxes == null) return null;
+            for (int i = 0; i < boxes.Count; i++)
+            {
+                BaseEntity box = boxes[i];
+                if (box != null && !box.IsDestroyed) return box;
+            }
+            return null;
+        }
+
+        private static string DescribeRestoreNets(List<BaseEntity> boxes)
+        {
+            if (boxes == null || boxes.Count == 0) return "net none";
+            StringBuilder builder = new StringBuilder();
+            int shown = 0;
+            for (int i = 0; i < boxes.Count; i++)
+            {
+                BaseEntity box = boxes[i];
+                if (box == null || box.IsDestroyed || box.net == null) continue;
+                if (shown > 0) builder.Append(", ");
+                builder.Append("net ").Append(box.net.ID.Value.ToString(CultureInfo.InvariantCulture));
+                shown++;
+            }
+            if (shown == 0) return "net none";
+            return builder.ToString();
+        }
+
+        private Item BuildSavedItem(SavedItem saved, int amount, List<string> problems)
+        {
+            if (saved == null) return null;
+            ItemDefinition definition = null;
+            if (saved.Blueprint)
+                definition = ItemManager.FindItemDefinition("blueprintbase");
+            if (definition == null && !string.IsNullOrEmpty(saved.Shortname) && saved.Shortname != "item")
+                definition = ItemManager.FindItemDefinition(saved.Shortname);
+            if (definition == null && saved.ItemId != 0)
+                definition = ItemManager.FindItemDefinition(saved.ItemId);
+            if (definition == null) return null;
+            int give = amount < 1 ? 1 : amount;
+            ulong skin = saved.Blueprint ? 0UL : saved.Skin;
+            Item item = ItemManager.Create(definition, give, skin);
+            if (item == null) item = ItemManager.CreateByItemID(definition.itemid, give, skin);
+            if (item == null) return null;
+            if (!string.IsNullOrEmpty(saved.Name)) item.name = saved.Name;
+            if (!string.IsNullOrEmpty(saved.Text)) item.text = saved.Text;
+            if (saved.HasCondition)
+            {
+                item.maxCondition = saved.MaxCondition;
+                item.condition = saved.Condition;
+                if (item.maxCondition > 0f && item.condition > item.maxCondition) item.condition = item.maxCondition;
+            }
+            if (saved.Blueprint && saved.BlueprintTarget != 0)
+            {
+                try { item.blueprintTarget = saved.BlueprintTarget; }
+                catch { }
+            }
+            try
+            {
+                if (saved.DataInt != 0 || saved.BlueprintTarget != 0 || saved.BlueprintAmount != 0)
+                {
+                    if (item.instanceData == null) item.instanceData = new ProtoBuf.Item.InstanceData();
+                    item.instanceData.ShouldPool = false;
+                    item.instanceData.dataInt = saved.DataInt;
+                    if (saved.BlueprintTarget != 0) item.instanceData.blueprintTarget = saved.BlueprintTarget;
+                    if (saved.BlueprintAmount != 0) item.instanceData.blueprintAmount = saved.BlueprintAmount;
+                }
+            }
+            catch { }
+            if (saved.Flags != 0)
+            {
+                try { item.flags |= (Item.Flag)saved.Flags; }
+                catch { }
+            }
+            if (saved.Contents != null && saved.Contents.Count > 0)
+            {
+                EnsureItemContents(item, saved);
+                for (int i = 0; i < saved.Contents.Count; i++)
+                {
+                    SavedItem child = saved.Contents[i];
+                    if (child == null) continue;
+                    int childAmount = child.Amount < 1 ? 1 : child.Amount;
+                    Item childItem = BuildSavedItem(child, childAmount, problems);
+                    if (childItem == null)
+                    {
+                        if (problems != null) problems.Add(string.IsNullOrEmpty(child.Shortname) ? "unknown" : child.Shortname);
+                        continue;
+                    }
+                    bool moved = false;
+                    if (item.contents != null)
+                    {
+                        if (child.Position >= 0) moved = childItem.MoveToContainer(item.contents, child.Position);
+                        if (!moved) moved = childItem.MoveToContainer(item.contents);
+                    }
+                    if (!moved)
+                    {
+                        childItem.Remove();
+                        if (problems != null) problems.Add(string.IsNullOrEmpty(child.Shortname) ? "unknown" : child.Shortname);
+                    }
+                }
+            }
+            ApplyHeldAmmo(item, saved);
+            return item;
+        }
+
+        private static void EnsureItemContents(Item item, SavedItem saved)
+        {
+            if (item == null || saved == null) return;
+            int children = saved.Contents == null ? 0 : saved.Contents.Count;
+            int slots = saved.ContentsCapacity;
+            if (slots < children) slots = children;
+            if (slots < 1) slots = 1;
+            if (item.contents == null)
+            {
+                item.contents = new ItemContainer();
+                item.contents.ServerInitialize(item, slots);
+                item.contents.GiveUID();
+                return;
+            }
+            if (item.contents.capacity < slots) item.contents.capacity = slots;
+        }
+
+        private static void ApplyHeldAmmo(Item item, SavedItem saved)
+        {
+            if (item == null || saved == null) return;
+            BaseEntity held = null;
+            try { held = item.GetHeldEntity(); }
+            catch { held = null; }
+            if (held == null) return;
+            BaseProjectile weapon = held as BaseProjectile;
+            if (weapon != null && weapon.primaryMagazine != null && saved.HasAmmo)
+            {
+                try { weapon.DelayedModsChanged(); }
+                catch { }
+                ItemDefinition ammoDef = null;
+                if (!string.IsNullOrEmpty(saved.AmmoShortname))
+                    ammoDef = ItemManager.FindItemDefinition(saved.AmmoShortname);
+                if (ammoDef == null && saved.AmmoItemId != 0)
+                    ammoDef = ItemManager.FindItemDefinition(saved.AmmoItemId);
+                if (ammoDef != null) weapon.primaryMagazine.ammoType = ammoDef;
+                weapon.primaryMagazine.contents = saved.Ammo < 0 ? 0 : saved.Ammo;
+                weapon.SendNetworkUpdateImmediate();
+                return;
+            }
+            if (!saved.HasFuel) return;
+            int fuel = saved.Fuel < 0 ? 0 : saved.Fuel;
+            FlameThrower flame = held as FlameThrower;
+            if (flame != null)
+            {
+                flame.ammo = fuel;
+                flame.SendNetworkUpdateImmediate();
+                return;
+            }
+            Chainsaw saw = held as Chainsaw;
+            if (saw == null) return;
+            saw.ammo = fuel;
+            saw.SendNetworkUpdateImmediate();
+        }
+
+        private static int CountItemTree(Item item)
+        {
+            if (item == null) return 0;
+            int count = 1;
+            if (item.contents == null || item.contents.itemList == null) return count;
+            for (int i = 0; i < item.contents.itemList.Count; i++)
+                count += CountItemTree(item.contents.itemList[i]);
+            return count;
+        }
+
+        private static int CountSaved(List<SavedItem> items)
+        {
+            if (items == null) return 0;
+            int count = 0;
+            for (int i = 0; i < items.Count; i++)
+            {
+                SavedItem item = items[i];
+                if (item == null) continue;
+                count++;
+                count += CountSaved(item.Contents);
+            }
+            return count;
+        }
+
+        private static string PlayerTag(DeathRecord record)
+        {
+            string name = record == null || string.IsNullOrEmpty(record.Name) ? "unknown" : record.Name;
+            string id = record == null || record.UserId == 0UL ? "unknown" : record.UserId.ToString(CultureInfo.InvariantCulture);
+            return OneLine(name, 32) + " (" + id + ")";
+        }
+
+        private static string ProblemText(List<string> problems)
+        {
+            if (problems == null || problems.Count == 0) return "";
+            StringBuilder builder = new StringBuilder();
+            builder.Append(" Failed ").Append(problems.Count.ToString(CultureInfo.InvariantCulture)).Append(": ");
+            int shown = Math.Min(problems.Count, 8);
+            for (int i = 0; i < shown; i++)
+            {
+                if (i > 0) builder.Append(", ");
+                builder.Append(string.IsNullOrEmpty(problems[i]) ? "unknown" : problems[i]);
+            }
+            if (problems.Count > shown) builder.Append(", ...");
+            return builder.ToString();
+        }
+
+        private static bool TryDeathToken(string text, out long id)
+        {
+            id = 0L;
+            if (string.IsNullOrEmpty(text)) return false;
+            text = text.Trim();
+            if (text.Length > 1 && text[0] == '#') text = text.Substring(1);
+            return long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out id) && id > 0L;
+        }
+
+        private void AppendViewSlot(StringBuilder builder, List<SavedItem> items, string slot, ref int lines)
+        {
+            if (builder == null || lines <= 0) return;
+            builder.Append("\n").Append(slot).Append(": ");
+            lines--;
+            int shown = 0;
+            int count = items == null ? 0 : items.Count;
+            for (int i = 0; i < count; i++)
+            {
+                SavedItem item = items[i];
+                if (item == null || !string.Equals(item.Slot, slot, StringComparison.Ordinal)) continue;
+                if (lines <= 0)
+                {
+                    if (shown > 0) builder.Append(", ...");
+                    return;
+                }
+                if (shown > 0) builder.Append(", ");
+                AppendViewItem(builder, item, ref lines);
+                shown++;
+            }
+            if (shown == 0) builder.Append("none");
+        }
+
+        private void AppendViewItem(StringBuilder builder, SavedItem item, ref int lines)
+        {
+            if (builder == null || item == null || lines <= 0) return;
+            lines--;
+            string label = !string.IsNullOrEmpty(item.Name) ? item.Name : (!string.IsNullOrEmpty(item.Display) ? item.Display : item.Shortname);
+            builder.Append(OneLine(label, 48));
+            builder.Append(" (").Append(OneLine(item.Shortname, 48)).Append(") x ");
+            builder.Append(item.Amount.ToString(CultureInfo.InvariantCulture));
+            builder.Append(" skin ").Append(item.Skin.ToString(CultureInfo.InvariantCulture));
+            if (item.HasCondition)
+            {
+                builder.Append(" condition ");
+                builder.Append(item.Condition.ToString("0.##", CultureInfo.InvariantCulture));
+                builder.Append("/").Append(item.MaxCondition.ToString("0.##", CultureInfo.InvariantCulture));
+            }
+            if (item.HasAmmo)
+            {
+                builder.Append(" ammo ").Append(item.Ammo.ToString(CultureInfo.InvariantCulture));
+                if (!string.IsNullOrEmpty(item.AmmoShortname)) builder.Append(" ").Append(item.AmmoShortname);
+            }
+            if (item.HasFuel)
+            {
+                builder.Append(" fuel ").Append(item.Fuel.ToString(CultureInfo.InvariantCulture));
+                if (!string.IsNullOrEmpty(item.FuelShortname)) builder.Append(" ").Append(item.FuelShortname);
+            }
+            if (item.Contents == null || item.Contents.Count == 0) return;
+            builder.Append(" [");
+            for (int i = 0; i < item.Contents.Count; i++)
+            {
+                if (lines <= 0)
+                {
+                    builder.Append("...");
+                    break;
+                }
+                if (i > 0) builder.Append(", ");
+                AppendViewItem(builder, item.Contents[i], ref lines);
+            }
+            builder.Append("]");
+        }
+
+        private static bool TrySplitStamp(string line, out string stamp, out string body)
+        {
+            stamp = null;
+            body = null;
+            if (string.IsNullOrEmpty(line)) return false;
+            if (line.Length > 0 && line[line.Length - 1] == '\r') line = line.Substring(0, line.Length - 1);
+            if (line.Length < 21) return false;
+            if (line[4] != '-' || line[7] != '-' || line[10] != ' ' || line[13] != ':' || line[16] != ':') return false;
+            if (line[19] != ' ') return false;
+            for (int i = 0; i < 19; i++)
+            {
+                char c = line[i];
+                if (c == '-' || c == ':' || c == ' ') continue;
+                if (c < '0' || c > '9') return false;
+            }
+            stamp = line.Substring(0, 19);
+            body = line.Substring(20);
+            return true;
+        }
+
+        private static bool IsDeathHeader(string body, out bool numbered)
+        {
+            numbered = false;
+            if (string.IsNullOrEmpty(body)) return false;
+            if (body.StartsWith("death #", StringComparison.Ordinal))
+            {
+                numbered = true;
+                return body.IndexOf(" player ", StringComparison.Ordinal) > 0;
+            }
+            return body.StartsWith("death player ", StringComparison.Ordinal);
+        }
+
+        private static ParsedLogDeath ParseDeathHeader(string stamp, string body)
+        {
+            if (string.IsNullOrEmpty(body)) return null;
+            int posAt = body.IndexOf(" pos (", StringComparison.Ordinal);
+            if (posAt < 0) return null;
+            string left = body.Substring(0, posAt);
+            int open = left.LastIndexOf('(');
+            int close = left.LastIndexOf(')');
+            if (open < 0 || close < open) return null;
+            string idText = left.Substring(open + 1, close - open - 1).Trim();
+            ulong steamId;
+            if (!ulong.TryParse(idText, NumberStyles.Integer, CultureInfo.InvariantCulture, out steamId)) return null;
+            int playerWord = left.LastIndexOf("player ", close, StringComparison.Ordinal);
+            if (playerWord < 0 || playerWord + 7 > open) return null;
+            string name = left.Substring(playerWord + 7, open - (playerWord + 7)).Trim();
+            int endPos = body.IndexOf(')', posAt + 5);
+            if (endPos < 0) return null;
+            string inside = body.Substring(posAt + 6, endPos - (posAt + 6));
+            string[] parts = inside.Split(',');
+            if (parts.Length != 3) return null;
+            float x;
+            float y;
+            float z;
+            if (!float.TryParse(parts[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out x)) return null;
+            if (!float.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out y)) return null;
+            if (!float.TryParse(parts[2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out z)) return null;
+            int gridAt = body.IndexOf(" grid ", endPos, StringComparison.Ordinal);
+            if (gridAt < 0) return null;
+            int causeAt = body.IndexOf(" cause ", gridAt + 6, StringComparison.Ordinal);
+            string grid = causeAt < 0 ? body.Substring(gridAt + 6).Trim() : body.Substring(gridAt + 6, causeAt - (gridAt + 6)).Trim();
+            string cause = null;
+            string killer = null;
+            int killerAt = causeAt < 0 ? -1 : body.IndexOf(" killer ", causeAt + 7, StringComparison.Ordinal);
+            if (causeAt >= 0 && killerAt > causeAt)
+                cause = body.Substring(causeAt + 7, killerAt - (causeAt + 7)).Trim();
+            int lootAt = killerAt < 0 ? -1 : body.IndexOf(" loot ", killerAt + 8, StringComparison.Ordinal);
+            if (killerAt >= 0)
+            {
+                int killerEnd = lootAt > killerAt ? lootAt : body.Length;
+                killer = body.Substring(killerAt + 8, killerEnd - (killerAt + 8)).Trim();
+            }
+            ParsedLogDeath parsed = new ParsedLogDeath();
+            parsed.Stamp = stamp;
+            parsed.Name = name;
+            parsed.UserId = steamId;
+            parsed.X = x;
+            parsed.Y = y;
+            parsed.Z = z;
+            parsed.Grid = grid;
+            parsed.Cause = cause;
+            parsed.Killer = killer;
+            return parsed;
+        }
+
+        private static bool TrySlotPayload(string body, out string slot, out string payload)
+        {
+            slot = null;
+            payload = null;
+            const string prefix = "death items ";
+            if (string.IsNullOrEmpty(body) || !body.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            int colon = body.IndexOf(':', prefix.Length);
+            if (colon < 0) return false;
+            slot = body.Substring(prefix.Length, colon - prefix.Length).Trim();
+            if (slot != "main" && slot != "belt" && slot != "wear") return false;
+            payload = body.Substring(colon + 1).Trim();
+            return true;
+        }
+
+        private static List<SavedItem> ParseLoggedItems(string text, string slot)
+        {
+            List<SavedItem> items = new List<SavedItem>();
+            if (string.IsNullOrEmpty(text)) return items;
+            string trimmed = text.Trim();
+            if (trimmed.Length == 0 || trimmed == "none") return items;
+            int index = 0;
+            while (index < trimmed.Length)
+            {
+                SkipParseSpaces(trimmed, ref index);
+                if (index >= trimmed.Length) break;
+                SavedItem item;
+                if (!TryParseLoggedItem(trimmed, ref index, slot, 0, out item) || item == null) break;
+                items.Add(item);
+                SkipParseSpaces(trimmed, ref index);
+                if (index < trimmed.Length && trimmed[index] == ',')
+                {
+                    index++;
+                    continue;
+                }
+                break;
+            }
+            return items;
+        }
+
+        private static bool TryParseLoggedItem(string text, ref int index, string slot, int depth, out SavedItem item)
+        {
+            item = null;
+            if (text == null || depth > 8) return false;
+            SkipParseSpaces(text, ref index);
+            if (index >= text.Length || text[index] == ']' || text[index] == ',') return false;
+            int open = FindShortnameParen(text, index);
+            if (open < 0) return false;
+            string display = text.Substring(index, open - index).Trim();
+            int close = text.IndexOf(')', open + 1);
+            if (close < 0) return false;
+            string shortname = text.Substring(open + 1, close - open - 1).Trim();
+            index = close + 1;
+            SkipParseSpaces(text, ref index);
+            if (index >= text.Length || text[index] != 'x') return false;
+            index++;
+            SkipParseSpaces(text, ref index);
+            int amount;
+            if (!ReadParseInt(text, ref index, out amount)) return false;
+            SkipParseSpaces(text, ref index);
+            if (!ConsumeParseWord(text, ref index, "skin")) return false;
+            ulong skin;
+            if (!ReadParseUlong(text, ref index, out skin)) return false;
+            SkipParseSpaces(text, ref index);
+            bool hasCondition = false;
+            float condition = 0f;
+            float maxCondition = 0f;
+            if (ConsumeParseWord(text, ref index, "condition"))
+            {
+                if (!ReadParseFloat(text, ref index, out condition)) return false;
+                SkipParseSpaces(text, ref index);
+                if (index >= text.Length || text[index] != '/') return false;
+                index++;
+                if (!ReadParseFloat(text, ref index, out maxCondition)) return false;
+                hasCondition = true;
+                SkipParseSpaces(text, ref index);
+            }
+            List<SavedItem> contents = null;
+            if (index < text.Length && text[index] == '[')
+            {
+                index++;
+                contents = new List<SavedItem>();
+                while (index < text.Length)
+                {
+                    SkipParseSpaces(text, ref index);
+                    if (index < text.Length && text[index] == ']')
+                    {
+                        index++;
+                        break;
+                    }
+                    SavedItem child;
+                    if (!TryParseLoggedItem(text, ref index, slot, depth + 1, out child) || child == null) break;
+                    contents.Add(child);
+                    SkipParseSpaces(text, ref index);
+                    if (index < text.Length && text[index] == ',')
+                    {
+                        index++;
+                        continue;
+                    }
+                    if (index < text.Length && text[index] == ']')
+                    {
+                        index++;
+                        break;
+                    }
+                    break;
+                }
+            }
+            item = new SavedItem();
+            item.Slot = depth == 0 ? slot : null;
+            item.Position = -1;
+            item.Display = display;
+            item.Shortname = shortname;
+            item.Amount = amount;
+            item.Skin = skin;
+            item.HasCondition = hasCondition;
+            item.Condition = condition;
+            item.MaxCondition = maxCondition;
+            item.Contents = contents;
+            return true;
+        }
+
+        private static int FindShortnameParen(string text, int start)
+        {
+            for (int i = start; i < text.Length; i++)
+            {
+                if (text[i] != '(') continue;
+                if (i == 0 || text[i - 1] != ' ') continue;
+                int close = text.IndexOf(')', i + 1);
+                if (close < 0) return -1;
+                if (!IsShortnameToken(text, i + 1, close)) continue;
+                int after = close + 1;
+                while (after < text.Length && text[after] == ' ') after++;
+                if (after < text.Length && text[after] == 'x')
+                {
+                    int afterX = after + 1;
+                    if (afterX >= text.Length || text[afterX] == ' ') return i;
+                }
+            }
+            return -1;
+        }
+
+        private static bool IsShortnameToken(string text, int start, int end)
+        {
+            if (end <= start || end - start > 64) return false;
+            for (int i = start; i < end; i++)
+            {
+                char c = text[i];
+                bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+                if (!ok) return false;
+            }
+            return true;
+        }
+
+        private static void SkipParseSpaces(string text, ref int index)
+        {
+            while (index < text.Length && text[index] == ' ') index++;
+        }
+
+        private static bool ConsumeParseWord(string text, ref int index, string word)
+        {
+            SkipParseSpaces(text, ref index);
+            if (index + word.Length > text.Length) return false;
+            if (!string.Equals(text.Substring(index, word.Length), word, StringComparison.Ordinal)) return false;
+            int after = index + word.Length;
+            if (after < text.Length && text[after] != ' ' && text[after] != '/') return false;
+            index = after;
+            SkipParseSpaces(text, ref index);
+            return true;
+        }
+
+        private static bool ReadParseInt(string text, ref int index, out int value)
+        {
+            value = 0;
+            SkipParseSpaces(text, ref index);
+            int start = index;
+            if (index < text.Length && text[index] == '-') index++;
+            bool any = false;
+            while (index < text.Length && text[index] >= '0' && text[index] <= '9')
+            {
+                any = true;
+                index++;
+            }
+            if (!any) return false;
+            return int.TryParse(text.Substring(start, index - start), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+        }
+
+        private static bool ReadParseUlong(string text, ref int index, out ulong value)
+        {
+            value = 0UL;
+            SkipParseSpaces(text, ref index);
+            int start = index;
+            bool any = false;
+            while (index < text.Length && text[index] >= '0' && text[index] <= '9')
+            {
+                any = true;
+                index++;
+            }
+            if (!any) return false;
+            return ulong.TryParse(text.Substring(start, index - start), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+        }
+
+        private static bool ReadParseFloat(string text, ref int index, out float value)
+        {
+            value = 0f;
+            SkipParseSpaces(text, ref index);
+            int start = index;
+            if (index < text.Length && (text[index] == '-' || text[index] == '+')) index++;
+            bool dot = false;
+            bool any = false;
+            while (index < text.Length)
+            {
+                char c = text[index];
+                if (c >= '0' && c <= '9')
+                {
+                    any = true;
+                    index++;
+                    continue;
+                }
+                if (c == '.' && !dot)
+                {
+                    dot = true;
+                    index++;
+                    continue;
+                }
+                break;
+            }
+            if (!any) return false;
+            return float.TryParse(text.Substring(start, index - start), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+        }
+
+        #endregion
+
 
         #region Helpers
 
