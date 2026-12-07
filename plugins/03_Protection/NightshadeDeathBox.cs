@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("NightshadeDeathBox", "Nightshade", "1.1.0")]
+    [Info("NightshadeDeathBox", "Nightshade", "1.1.1")]
     [Description("Puts a player's death loot in owner-only containers during the PvP weekend.")]
     public class NightshadeDeathBox : RustPlugin
     {
@@ -76,7 +76,7 @@ namespace Oxide.Plugins
         private const string RaidbaseZonePrefix = "nightshade_raidbase";
         // Inclusive Steam64 floor. Carbon's IsSteamId is strictly above this value.
         private const ulong SteamIdMin = 76561197960265728UL;
-        private static readonly System.Version PluginVersion = new System.Version(1, 1, 0);
+        private static readonly System.Version PluginVersion = new System.Version(1, 1, 1);
 
         private PluginConfig _config;
         private Store _store;
@@ -290,6 +290,8 @@ namespace Oxide.Plugins
             [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string Source;
             [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string SourceTime;
             public long ImportedUtcTicks;
+            public bool FailuresTracked;
+            public List<SavedItem> FailedItems = new List<SavedItem>();
             public List<SavedItem> Items = new List<SavedItem>();
         }
 
@@ -3621,6 +3623,10 @@ namespace Oxide.Plugins
                     CollectSaved(inventory.containerMain, "main", snapshot.Saved, 0);
                     CollectSaved(inventory.containerBelt, "belt", snapshot.Saved, 0);
                     CollectSaved(inventory.containerWear, "wear", snapshot.Saved, 0);
+                    // Wear slot 7 is the backpack. Its items live on that item's contents,
+                    // which the wear walk already nests. This only adds a backpack that
+                    // GetAnyBackpack can see but containerWear.itemList does not.
+                    EnsureBackpackSnapshot(inventory, snapshot);
                 }
             }
             catch (Exception ex)
@@ -3630,9 +3636,36 @@ namespace Oxide.Plugins
             return snapshot;
         }
 
+        // The backpack is wear slot 7. containerWear already includes that item and,
+        // through item.contents, everything inside it. This catches a backpack
+        // GetAnyBackpack returns that is missing from containerWear.itemList.
+        private static void EnsureBackpackSnapshot(PlayerInventory inventory, DeathSnapshot snapshot)
+        {
+            if (inventory == null || snapshot == null) return;
+            Item backpack = null;
+            try { backpack = inventory.GetAnyBackpack(); }
+            catch { return; }
+            if (backpack == null) return;
+            ItemContainer wear = inventory.containerWear;
+            if (wear != null && wear.itemList != null)
+            {
+                for (int i = 0; i < wear.itemList.Count; i++)
+                {
+                    if (wear.itemList[i] == backpack) return;
+                }
+            }
+            if (snapshot.Saved == null) snapshot.Saved = new List<SavedItem>();
+            SavedItem saved = ReadSavedItem(backpack, "wear", 0);
+            if (saved != null) snapshot.Saved.Add(saved);
+            if (snapshot.Items == null) snapshot.Items = new List<LoggedItem>();
+            snapshot.Items.Add(ReadLoggedItem(backpack, "wear", 0));
+            if (backpack.contents != null)
+                CollectContainer(backpack.contents, "wear", snapshot.Items, 1);
+        }
+
         private static void CollectContainer(ItemContainer container, string slot, List<LoggedItem> items, int depth)
         {
-            if (container == null || container.itemList == null || items == null || depth > 3) return;
+            if (container == null || container.itemList == null || items == null || depth > 8) return;
             for (int i = 0; i < container.itemList.Count; i++)
             {
                 Item item = container.itemList[i];
@@ -4135,12 +4168,13 @@ namespace Oxide.Plugins
         private string RunRestore(BasePlayer caller, string[] args)
         {
             if (args == null || args.Length < 1)
-                return "Usage: nsdeathbox.restore <id> [here|player] [force]";
+                return "Usage: nsdeathbox.restore <id> [here|player] [force|missing]";
             long id;
             if (!TryDeathToken(args[0], out id))
-                return "Usage: nsdeathbox.restore <id> [here|player] [force]";
+                return "Usage: nsdeathbox.restore <id> [here|player] [force|missing]";
             string mode = "here";
             bool force = false;
+            bool missingOnly = false;
             for (int i = 1; i < args.Length; i++)
             {
                 string token = args[i] == null ? "" : args[i].Trim();
@@ -4148,6 +4182,11 @@ namespace Oxide.Plugins
                 if (token.Equals("force", StringComparison.OrdinalIgnoreCase))
                 {
                     force = true;
+                    continue;
+                }
+                if (token.Equals("missing", StringComparison.OrdinalIgnoreCase))
+                {
+                    missingOnly = true;
                     continue;
                 }
                 if (token.Equals("here", StringComparison.OrdinalIgnoreCase))
@@ -4160,16 +4199,16 @@ namespace Oxide.Plugins
                     mode = "player";
                     continue;
                 }
-                return "Usage: nsdeathbox.restore <id> [here|player] [force]";
+                return "Usage: nsdeathbox.restore <id> [here|player] [force|missing]";
             }
             DeathRecord record = FindDeath(id);
             if (record == null)
                 return "No restore record for death #" + id.ToString(CultureInfo.InvariantCulture) + ". Deaths from before 1.1.0 have none until nsdeathbox.importlog.";
-            if (record.Restored && !force)
+            if (record.Restored && !force && !missingOnly)
             {
                 string who = string.IsNullOrEmpty(record.RestoredByName) ? "someone" : OneLine(record.RestoredByName, 32);
                 string when = record.RestoredUtcTicks > 0L ? " at " + CreatedText(record.RestoredUtcTicks) : "";
-                return "Death #" + id.ToString(CultureInfo.InvariantCulture) + " was already restored by " + who + when + ". Add force to restore it again.";
+                return "Death #" + id.ToString(CultureInfo.InvariantCulture) + " was already restored by " + who + when + ". Add force to restore it again, or missing to restore only items that failed.";
             }
             BasePlayer anchor = caller;
             string where = "in front of you";
@@ -4183,44 +4222,61 @@ namespace Oxide.Plugins
             }
             if (anchor == null || anchor.transform == null)
                 return "here needs the admin running the command. From the server console use: nsdeathbox.restore " + id.ToString(CultureInfo.InvariantCulture) + " player";
-            if (CountSaved(record.Items) == 0)
-                return "Death #" + id.ToString(CultureInfo.InvariantCulture) + " for " + PlayerTag(record) + " has no items to restore.";
-            bool again = record.Restored;
-            List<BaseEntity> boxes = new List<BaseEntity>();
-            List<string> problems = new List<string>();
-            int placed = 0;
-            long groupId = NextGroup();
-            PlaceDeathItems(record, anchor, boxes, groupId, problems, ref placed);
-            DropEmptyRestores(boxes);
-            int liveBoxes = CountLiveBoxes(boxes);
-            if (placed <= 0 || liveBoxes <= 0)
+            string missingNote;
+            List<SavedItem> sourceItems = ItemsForRestore(record, missingOnly, out missingNote);
+            if (sourceItems == null || CountSaved(sourceItems) == 0)
             {
-                DropEmptyRestores(boxes);
-                return "Death #" + id.ToString(CultureInfo.InvariantCulture) + " could not be restored. No items were placed." + ProblemText(problems);
+                if (!string.IsNullOrEmpty(missingNote)) return missingNote;
+                return "Death #" + id.ToString(CultureInfo.InvariantCulture) + " for " + PlayerTag(record) + " has no items to restore.";
             }
-            MarkRestored(record, caller);
+            bool again = record.Restored;
+            RestoreBatch batch = new RestoreBatch();
+            batch.Death = record;
+            batch.Anchor = anchor;
+            batch.Owner = OnlineOwner(record);
+            batch.Boxes = new List<BaseEntity>();
+            batch.GroupId = NextGroup();
+            batch.Notes = new List<string>();
+            batch.Failed = new List<SavedItem>();
+            if (!string.IsNullOrEmpty(missingNote)) batch.Notes.Add(missingNote);
+            PlaceDeathItems(batch, sourceItems);
+            DropEmptyRestores(batch.Boxes);
+            int liveBoxes = CountLiveBoxes(batch.Boxes);
+            record.FailuresTracked = true;
+            record.FailedItems = batch.Failed;
+            if (batch.Placed <= 0)
+            {
+                SaveDeaths();
+                return "Death #" + id.ToString(CultureInfo.InvariantCulture) + " could not be restored. No items were placed." + NoteText(batch.Notes);
+            }
+            if (!missingOnly) MarkRestored(record, caller);
             SaveDeaths();
             string adminName = caller == null || string.IsNullOrEmpty(caller.displayName) ? "console" : OneLine(caller.displayName, 32);
             string adminId = caller == null ? "0" : ((ulong)caller.userID).ToString(CultureInfo.InvariantCulture);
             AppendBagLog("restore #" + record.Id.ToString(CultureInfo.InvariantCulture)
-                + " by " + adminName + " (" + adminId + ") items " + placed.ToString(CultureInfo.InvariantCulture));
-            BaseEntity first = FirstLiveBox(boxes);
+                + " by " + adminName + " (" + adminId + ") items " + batch.Placed.ToString(CultureInfo.InvariantCulture)
+                + (missingOnly ? " missing" : "")
+                + NoteText(batch.Notes));
+            BaseEntity first = FirstLiveBox(batch.Boxes);
             Vector3 spot = first != null && first.transform != null ? first.transform.position : anchor.transform.position;
             string imported = string.Equals(record.Source, ImportSource, StringComparison.Ordinal)
                 ? " Imported from log: no magazine ammo, fuel, or custom names."
                 : "";
-            string againText = again ? " Forced a second restore." : "";
+            string againText = again && !missingOnly ? " Forced a second restore." : "";
+            string whereItems = liveBoxes > 0
+                ? batch.Placed.ToString(CultureInfo.InvariantCulture) + " items in "
+                    + liveBoxes.ToString(CultureInfo.InvariantCulture) + (liveBoxes == 1 ? " large wood box" : " large wood boxes")
+                    + " " + where
+                : batch.Placed.ToString(CultureInfo.InvariantCulture) + " items placed " + where + ". No box was left.";
             return "Restored death #" + record.Id.ToString(CultureInfo.InvariantCulture)
                 + " for " + PlayerTag(record)
-                + ". " + placed.ToString(CultureInfo.InvariantCulture) + " items in "
-                + liveBoxes.ToString(CultureInfo.InvariantCulture) + (liveBoxes == 1 ? " large wood box" : " large wood boxes")
-                + " " + where
+                + ". " + whereItems
                 + " at " + FormatPos(spot) + " grid " + GridOf(spot)
                 + ". Owner " + record.UserId.ToString(CultureInfo.InvariantCulture)
-                + ". " + DescribeRestoreNets(boxes)
+                + ". " + DescribeRestoreNets(batch.Boxes)
                 + againText
                 + imported
-                + ProblemText(problems);
+                + NoteText(batch.Notes);
         }
 
         private void MarkRestored(DeathRecord record, BasePlayer caller)
@@ -4572,19 +4628,32 @@ namespace Oxide.Plugins
             public List<SavedItem> Items = new List<SavedItem>();
         }
 
-        private void PlaceDeathItems(DeathRecord death, BasePlayer anchor, List<BaseEntity> boxes, long groupId, List<string> problems, ref int placed)
+        private class RestoreBatch
         {
-            if (death == null || death.Items == null) return;
-            for (int i = 0; i < death.Items.Count; i++)
+            public DeathRecord Death;
+            public BasePlayer Anchor;
+            public BasePlayer Owner;
+            public List<BaseEntity> Boxes;
+            public long GroupId;
+            public List<string> Notes;
+            public List<SavedItem> Failed;
+            public int Placed;
+            public int DropSalt;
+        }
+
+        private void PlaceDeathItems(RestoreBatch batch, List<SavedItem> items)
+        {
+            if (batch == null || items == null) return;
+            for (int i = 0; i < items.Count; i++)
             {
-                SavedItem saved = death.Items[i];
-                if (saved == null) continue;
-                PlaceSavedStack(death, saved, anchor, boxes, groupId, problems, ref placed);
+                if (items[i] == null) continue;
+                PlaceSavedStack(batch, items[i]);
             }
         }
 
-        private void PlaceSavedStack(DeathRecord death, SavedItem saved, BasePlayer anchor, List<BaseEntity> boxes, long groupId, List<string> problems, ref int placed)
+        private void PlaceSavedStack(RestoreBatch batch, SavedItem saved)
         {
+            if (batch == null || saved == null) return;
             int left = saved.Amount < 1 ? 1 : saved.Amount;
             bool rich = HasRichData(saved);
             int guard = 0;
@@ -4592,23 +4661,271 @@ namespace Oxide.Plugins
             {
                 guard++;
                 int ask = left;
-                Item item = BuildSavedItem(saved, ask, problems);
+                List<Item> loose = new List<Item>();
+                Item item = BuildSavedItem(saved, ask, loose);
+                for (int n = 0; n < loose.Count; n++)
+                    SettleItem(batch, loose[n], ItemLabel(loose[n]));
                 if (item == null)
                 {
-                    if (problems != null) problems.Add(string.IsNullOrEmpty(saved.Shortname) ? "unknown" : saved.Shortname);
+                    batch.Notes.Add(ItemLabel(saved) + " could not be created");
+                    if (saved.Contents != null && saved.Contents.Count > 0)
+                    {
+                        for (int c = 0; c < saved.Contents.Count; c++)
+                            PlaceSavedStack(batch, saved.Contents[c]);
+                    }
+                    else if (batch.Failed != null)
+                        batch.Failed.Add(CloneSaved(saved));
                     return;
                 }
                 int got = item.amount < 1 ? 1 : item.amount;
-                if (!PutInRestoreBoxes(item, death, anchor, boxes, groupId))
+                int inside = CountItemTree(item) - 1;
+                string label = ItemLabel(saved);
+                if (inside > 0)
+                    label += " with " + inside.ToString(CultureInfo.InvariantCulture) + (inside == 1 ? " item inside" : " items inside");
+                if (!SettleItem(batch, item, label))
                 {
-                    item.Remove();
-                    if (problems != null) problems.Add(string.IsNullOrEmpty(saved.Shortname) ? "unknown" : saved.Shortname);
+                    if (batch.Failed != null) batch.Failed.Add(CloneSaved(saved));
                     return;
                 }
-                placed += CountItemTree(item);
                 if (rich || got >= ask) return;
                 left -= got;
             }
+        }
+
+        // Wood boxes reject backpacks. Give the item to the dead player when they
+        // are online, otherwise drop it beside the box. Contents stay on the item.
+        private bool SettleItem(RestoreBatch batch, Item item, string label)
+        {
+            if (batch == null || item == null) return false;
+            bool backpack = IsBackpackItem(item);
+            bool boxed = !backpack && PutInRestoreBoxes(item, batch.Death, batch.Anchor, batch.Boxes, batch.GroupId);
+            if (boxed)
+            {
+                batch.Placed += CountItemTree(item);
+                return true;
+            }
+            if (batch.Owner != null && TryGivePlayer(batch.Owner, item))
+            {
+                batch.Placed += CountItemTree(item);
+                if (batch.Notes != null) batch.Notes.Add(label + " given to player");
+                return true;
+            }
+            Vector3 spot = DropAnchor(batch);
+            batch.DropSalt++;
+            if (TryDropOwned(item, spot, batch.DropSalt, batch.Death, batch.Owner))
+            {
+                batch.Placed += CountItemTree(item);
+                if (batch.Notes != null) batch.Notes.Add(label + " dropped beside box");
+                return true;
+            }
+            item.Remove();
+            if (batch.Notes != null) batch.Notes.Add(label + " could not be placed");
+            return false;
+        }
+
+        private List<SavedItem> ItemsForRestore(DeathRecord record, bool missingOnly, out string note)
+        {
+            note = null;
+            if (record == null) return null;
+            if (!missingOnly) return record.Items;
+            string idText = record.Id.ToString(CultureInfo.InvariantCulture);
+            if (record.FailuresTracked)
+            {
+                if (record.FailedItems == null || record.FailedItems.Count == 0)
+                {
+                    note = "Death #" + idText + " has no failed items to restore.";
+                    return new List<SavedItem>();
+                }
+                return record.FailedItems;
+            }
+            List<SavedItem> backpacks = new List<SavedItem>();
+            if (record.Items != null)
+            {
+                for (int i = 0; i < record.Items.Count; i++)
+                {
+                    if (IsBackpackSaved(record.Items[i])) backpacks.Add(record.Items[i]);
+                }
+            }
+            if (backpacks.Count == 0)
+            {
+                note = "Death #" + idText + " was restored before failures were saved, and the record has no backpack to retry.";
+                return backpacks;
+            }
+            note = "1.1.0 did not save which items failed. Retrying backpack items still on death #" + idText + ", including anything nested inside them.";
+            return backpacks;
+        }
+
+        private BasePlayer OnlineOwner(DeathRecord death)
+        {
+            if (death == null) return null;
+            BasePlayer owner = FindPlayer(death.UserId);
+            if (owner == null || owner.IsDestroyed || !owner.IsConnected) return null;
+            return owner;
+        }
+
+        private bool TryGivePlayer(BasePlayer player, Item item)
+        {
+            if (player == null || item == null || player.inventory == null) return false;
+            if (IsBackpackItem(item))
+            {
+                ItemContainer wear = player.inventory.containerWear;
+                int slot = ItemContainer.BackpackSlotIndex;
+                if (slot < 0) slot = 7;
+                if (wear != null && wear.GetSlot(slot) == null && item.MoveToContainer(wear, slot))
+                    return true;
+            }
+            if (player.inventory.containerMain != null && item.MoveToContainer(player.inventory.containerMain))
+                return true;
+            if (player.inventory.containerBelt != null && item.MoveToContainer(player.inventory.containerBelt))
+                return true;
+            if (player.inventory.containerWear != null && !IsBackpackItem(item) && item.MoveToContainer(player.inventory.containerWear))
+                return true;
+            return false;
+        }
+
+        private Vector3 DropAnchor(RestoreBatch batch)
+        {
+            if (batch != null && batch.Boxes != null)
+            {
+                for (int i = 0; i < batch.Boxes.Count; i++)
+                {
+                    BaseEntity box = batch.Boxes[i];
+                    if (box != null && !box.IsDestroyed && box.transform != null)
+                        return box.transform.position;
+                }
+            }
+            if (batch != null && batch.Anchor != null)
+            {
+                Vector3 spot;
+                Quaternion rotation;
+                if (TryRestoreSpot(batch.Anchor, 0, out spot, out rotation)) return spot;
+                if (batch.Anchor.transform != null) return batch.Anchor.transform.position;
+            }
+            return Vector3.zero;
+        }
+
+        private static bool TryDropOwned(Item item, Vector3 boxPos, int salt, DeathRecord death, BasePlayer owner)
+        {
+            if (item == null) return false;
+            float side = 0.35f + (salt % 5) * 0.18f;
+            float depth = ((salt / 5) % 3) * 0.2f;
+            Vector3 pos = boxPos + new Vector3(side, 0.25f, depth);
+            try
+            {
+                if (owner != null) item.SetItemOwnership(owner, "death restore");
+                else if (death != null && !string.IsNullOrEmpty(death.Name))
+                    item.SetItemOwnership(death.Name, "death restore");
+            }
+            catch { }
+            BaseEntity dropped = null;
+            try { dropped = item.Drop(pos, new Vector3(0f, 0.6f, 0f), Quaternion.identity); }
+            catch { dropped = null; }
+            if (dropped == null) return false;
+            if (death != null) dropped.OwnerID = death.UserId;
+            return true;
+        }
+
+        private static bool IsBackpackItem(Item item)
+        {
+            if (item == null) return false;
+            return IsBackpackDefinition(item.info, item.info == null ? null : item.info.shortname);
+        }
+
+        private static bool IsBackpackSaved(SavedItem saved)
+        {
+            if (saved == null) return false;
+            ItemDefinition definition = null;
+            if (!string.IsNullOrEmpty(saved.Shortname) && saved.Shortname != "item")
+                definition = ItemManager.FindItemDefinition(saved.Shortname);
+            if (definition == null && saved.ItemId != 0)
+                definition = ItemManager.FindItemDefinition(saved.ItemId);
+            return IsBackpackDefinition(definition, saved.Shortname);
+        }
+
+        private static bool IsBackpackDefinition(ItemDefinition definition, string shortname)
+        {
+            if (!string.IsNullOrEmpty(shortname) && shortname.IndexOf("backpack", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            if (definition == null) return false;
+            try
+            {
+                if ((definition.flags & ItemDefinition.Flag.Backpack) != 0) return true;
+            }
+            catch { }
+            if (definition.itemMods == null) return false;
+            for (int i = 0; i < definition.itemMods.Length; i++)
+            {
+                if (definition.itemMods[i] is ItemModBackpack) return true;
+            }
+            return false;
+        }
+
+        private static string ItemLabel(SavedItem saved)
+        {
+            if (saved == null) return "unknown";
+            if (!string.IsNullOrEmpty(saved.Shortname) && saved.Shortname != "item") return saved.Shortname;
+            if (!string.IsNullOrEmpty(saved.Display)) return saved.Display;
+            return "unknown";
+        }
+
+        private static string ItemLabel(Item item)
+        {
+            if (item == null || item.info == null || string.IsNullOrEmpty(item.info.shortname)) return "unknown";
+            return item.info.shortname;
+        }
+
+        private static string NoteText(List<string> notes)
+        {
+            if (notes == null || notes.Count == 0) return "";
+            StringBuilder builder = new StringBuilder();
+            int shown = 0;
+            for (int i = 0; i < notes.Count && shown < 12; i++)
+            {
+                if (string.IsNullOrEmpty(notes[i])) continue;
+                if (shown > 0) builder.Append("; ");
+                else builder.Append(" ");
+                builder.Append(notes[i]);
+                shown++;
+            }
+            if (notes.Count > shown) builder.Append("; ...");
+            return builder.ToString();
+        }
+
+        private static SavedItem CloneSaved(SavedItem source)
+        {
+            if (source == null) return null;
+            SavedItem copy = new SavedItem();
+            copy.Slot = source.Slot;
+            copy.Position = source.Position;
+            copy.Shortname = source.Shortname;
+            copy.ItemId = source.ItemId;
+            copy.Amount = source.Amount;
+            copy.Skin = source.Skin;
+            copy.Name = source.Name;
+            copy.Text = source.Text;
+            copy.Display = source.Display;
+            copy.HasCondition = source.HasCondition;
+            copy.Condition = source.Condition;
+            copy.MaxCondition = source.MaxCondition;
+            copy.Blueprint = source.Blueprint;
+            copy.BlueprintTarget = source.BlueprintTarget;
+            copy.BlueprintAmount = source.BlueprintAmount;
+            copy.DataInt = source.DataInt;
+            copy.Flags = source.Flags;
+            copy.HasAmmo = source.HasAmmo;
+            copy.AmmoShortname = source.AmmoShortname;
+            copy.AmmoItemId = source.AmmoItemId;
+            copy.Ammo = source.Ammo;
+            copy.HasFuel = source.HasFuel;
+            copy.FuelShortname = source.FuelShortname;
+            copy.FuelItemId = source.FuelItemId;
+            copy.Fuel = source.Fuel;
+            copy.ContentsCapacity = source.ContentsCapacity;
+            if (source.Contents == null) return copy;
+            copy.Contents = new List<SavedItem>();
+            for (int i = 0; i < source.Contents.Count; i++)
+                copy.Contents.Add(CloneSaved(source.Contents[i]));
+            return copy;
         }
 
         private static bool HasRichData(SavedItem saved)
@@ -4630,7 +4947,14 @@ namespace Oxide.Plugins
                 if (open != null) boxes.Add(open);
             }
             ItemContainer inventory = InventoryOf(open);
-            if (open != null && inventory != null && item.MoveToContainer(inventory)) return true;
+            if (open != null && inventory != null)
+            {
+                int filled = inventory.itemList == null ? 0 : inventory.itemList.Count;
+                bool hadRoom = filled < inventory.capacity;
+                if (hadRoom && item.MoveToContainer(inventory)) return true;
+                // Room was left and the box still refused the item. Another box will too.
+                if (hadRoom) return false;
+            }
             BaseEntity extra = SpawnRestoreBox(death, anchor, boxes.Count, groupId);
             if (extra != null) boxes.Add(extra);
             ItemContainer extraInventory = InventoryOf(extra);
@@ -4866,7 +5190,7 @@ namespace Oxide.Plugins
             return builder.ToString();
         }
 
-        private Item BuildSavedItem(SavedItem saved, int amount, List<string> problems)
+        private Item BuildSavedItem(SavedItem saved, int amount, List<Item> loose)
         {
             if (saved == null) return null;
             ItemDefinition definition = null;
@@ -4920,10 +5244,20 @@ namespace Oxide.Plugins
                     SavedItem child = saved.Contents[i];
                     if (child == null) continue;
                     int childAmount = child.Amount < 1 ? 1 : child.Amount;
-                    Item childItem = BuildSavedItem(child, childAmount, problems);
+                    Item childItem = BuildSavedItem(child, childAmount, loose);
                     if (childItem == null)
                     {
-                        if (problems != null) problems.Add(string.IsNullOrEmpty(child.Shortname) ? "unknown" : child.Shortname);
+                        if (child.Contents != null && loose != null)
+                        {
+                            for (int g = 0; g < child.Contents.Count; g++)
+                            {
+                                SavedItem grand = child.Contents[g];
+                                if (grand == null) continue;
+                                int grandAmount = grand.Amount < 1 ? 1 : grand.Amount;
+                                Item grandItem = BuildSavedItem(grand, grandAmount, loose);
+                                if (grandItem != null) loose.Add(grandItem);
+                            }
+                        }
                         continue;
                     }
                     bool moved = false;
@@ -4932,11 +5266,8 @@ namespace Oxide.Plugins
                         if (child.Position >= 0) moved = childItem.MoveToContainer(item.contents, child.Position);
                         if (!moved) moved = childItem.MoveToContainer(item.contents);
                     }
-                    if (!moved)
-                    {
-                        childItem.Remove();
-                        if (problems != null) problems.Add(string.IsNullOrEmpty(child.Shortname) ? "unknown" : child.Shortname);
-                    }
+                    if (!moved && loose != null) loose.Add(childItem);
+                    else if (!moved) childItem.Remove();
                 }
             }
             ApplyHeldAmmo(item, saved);
@@ -5026,21 +5357,6 @@ namespace Oxide.Plugins
             string name = record == null || string.IsNullOrEmpty(record.Name) ? "unknown" : record.Name;
             string id = record == null || record.UserId == 0UL ? "unknown" : record.UserId.ToString(CultureInfo.InvariantCulture);
             return OneLine(name, 32) + " (" + id + ")";
-        }
-
-        private static string ProblemText(List<string> problems)
-        {
-            if (problems == null || problems.Count == 0) return "";
-            StringBuilder builder = new StringBuilder();
-            builder.Append(" Failed ").Append(problems.Count.ToString(CultureInfo.InvariantCulture)).Append(": ");
-            int shown = Math.Min(problems.Count, 8);
-            for (int i = 0; i < shown; i++)
-            {
-                if (i > 0) builder.Append(", ");
-                builder.Append(string.IsNullOrEmpty(problems[i]) ? "unknown" : problems[i]);
-            }
-            if (problems.Count > shown) builder.Append(", ...");
-            return builder.ToString();
         }
 
         private static bool TryDeathToken(string text, out long id)
