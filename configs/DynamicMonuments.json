@@ -3448,7 +3448,7 @@
         "Enable marker for this monument? [true/false]": true,
         "Allow automatic spawn? [true/false]": true,
         "Probability ": 100.0,
-        "Number of monuments that will spawn additionally (Does not depend on the previous two parameters)": 20,
+        "Number of monuments that will spawn additionally (Does not depend on the previous two parameters)": 1,
         "Biomes for automatic location spawn (Arid, Temperate, Tundra, Arctic)": [],
         "Radiation power": 0.0,
         "Crates": [
