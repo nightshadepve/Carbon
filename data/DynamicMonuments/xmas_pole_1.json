@@ -1,0 +1,38 @@
+{
+  "Offset": "(0, 0, 0)",
+  "Rotation": "(0, 0, 0)",
+  "Internal radius": 0.0,
+  "External radius": 0.0,
+  "Building Block": false,
+  "Maximum upward deviation in height": 0.0,
+  "Maximum downward deviation in height": 0.0,
+  "Building blocks": [],
+  "Regular Entities": [],
+  "Decor Entities": [
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+	  "Scale": "(5.096, 5.096, 5.096)",
+      "Position": "(0, 0, 0)",
+      "Rotation": "(0, 90, 0)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+	  "Scale": "(5.096, 5.096, 5.096)",
+      "Position": "(0, 0, 0)",
+      "Rotation": "(0, 270, 0)"
+    }
+  ],
+  "Painted Entities": [],
+  "Scaled Decor Entities": [],
+  "Scaled Entities": [],
+  "Wire Datas": [],
+  "Card Doors": [],
+  "Custom Doors": [],
+  "Check Positions": [],
+  "Landscape Check Positions": [],
+  "Fire Points": [],
+  "Elevators": [],
+  "Random Doors": []
+}

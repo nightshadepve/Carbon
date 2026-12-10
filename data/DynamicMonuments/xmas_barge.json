@@ -1,0 +1,1379 @@
+{
+  "Offset": "(0, -1.7, 0)",
+  "Rotation": "(0, 0, 0)",
+  "Internal radius": 25.0,
+  "External radius": 25.0,
+  "Building Block": true,
+  "Maximum upward deviation in height": 2,
+  "Maximum downward deviation in height": 20,
+  "Building blocks": [],
+  "Regular Entities": [
+    {
+      "Prefab": "assets/prefabs/building/wall.frame.netting/wall.frame.netting.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(21.198, 0.446, 4.937)",
+      "Rotation": "(0.00, 334.126, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/wall.frame.netting/wall.frame.netting.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(17.321, 0.446, 12.798)",
+      "Rotation": "(0.00, 334.126, 0.00)"
+    },
+	
+	{
+      "Prefab": "assets/prefabs/misc/xmas/advent_calendar/advendcalendar.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-11.82845, 3.449722, -12.31288)",
+      "Rotation": "(0.00, 337.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-13.69347, 3.344177, -15.36539)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-15.91052, 3.344177, -14.6378)",
+      "Rotation": "(0.00, 243.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-11.01103, 3.344177, -14.02692)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-16.74185, 3.344177, -13.01123)",
+      "Rotation": "(0.00, 243.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-8.379932, 3.344177, -12.71696)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-5.706, 3.344177, -11.38519)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-18.04278, 3.344177, -10.39742)",
+      "Rotation": "(0.00, 243.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-3.020751, 3.344177, -10.03839)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-0.3441284, 3.344177, -8.701573)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-4.613809, 4.276123, -8.593551)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-19.35084, 3.344177, -7.767016)",
+      "Rotation": "(0.00, 243.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(2.340344, 3.344177, -7.374097)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-2.036015, 4.276123, -7.331563)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(4.97573, 3.344177, -6.04059)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(0.4437592, 4.276123, -6.039918)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-20.66205, 3.344177, -5.139791)",
+      "Rotation": "(0.00, 243.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(2.964621, 4.276123, -4.805797)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(7.619406, 3.344177, -4.718639)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(5.44679, 4.276123, -3.590623)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(10.27282, 3.344177, -3.396487)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-20.03367, 3.344177, -2.967767)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-19.70646, 3.344177, -2.780755)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(7.924477, 4.276123, -2.377641)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(12.93657, 3.344177, -2.059806)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-17.04041, 3.344177, -1.446629)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(10.5417, 4.276123, -1.096349)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(15.60759, 3.344177, -0.7228072)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-14.40672, 3.344177, -0.1203672)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(13.1423, 4.276123, 0.1768071)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-9.42281, 4.276123, 0.1909567)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(18.27489, 3.344177, 0.6025957)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-11.79863, 3.344177, 1.177684)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(19.78532, 3.344177, 1.36948)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(15.67777, 4.276123, 1.418078)",
+      "Rotation": "(0.00, 153.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-6.846843, 4.276123, 1.452052)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-9.191807, 3.344177, 2.474482)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-4.302142, 4.276123, 2.697842)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-6.644816, 3.344177, 3.745303)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-1.765511, 4.276123, 3.93968)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-4.06334, 3.344177, 5.039171)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(0.6934936, 4.276123, 5.227711)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(20.67503, 3.37294, 5.945199)",
+      "Rotation": "(0.00, 63.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-1.527634, 3.344177, 6.305768)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(3.295156, 4.276123, 6.501385)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(0.97558, 3.344177, 7.547657)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(5.813223, 4.276123, 7.754876)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(19.37296, 3.37294, 8.604867)",
+      "Rotation": "(0.00, 63.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(3.515103, 3.344177, 8.819619)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(8.454966, 4.276123, 9.059405)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(6.020672, 3.344177, 10.07059)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(11.02302, 4.276123, 10.31663)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(18.03151, 3.37294, 11.24814)",
+      "Rotation": "(0.00, 63.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(8.614547, 3.344177, 11.36176)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(17.37522, 3.37294, 12.50621)",
+      "Rotation": "(0.00, 62.67, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(11.07217, 3.344177, 12.59922)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(13.48523, 3.344177, 13.77755)",
+      "Rotation": "(0.00, 333.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2.00, 2.00, 2.00)",
+      "Position": "(12.89681, 4.69812, 10.27819)",
+      "Rotation": "(0.00, 109.02, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-14.04213, 3.373993, -12.61978)",
+      "Rotation": "(0.00, 333.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-9.568855, 3.373993, -10.38471)",
+      "Rotation": "(0.00, 333.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-15.70746, 3.377289, -9.29329)",
+      "Rotation": "(0.00, 333.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-5.158353, 3.382751, -8.249835)",
+      "Rotation": "(0.00, 333.05, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-11.23419, 3.377289, -7.058208)",
+      "Rotation": "(0.00, 333.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-1.043809, 3.380081, -6.192268)",
+      "Rotation": "(0.00, 333.05, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-17.9396, 3.377289, -4.825925)",
+      "Rotation": "(0.00, 333.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(3.420573, 3.380081, -3.922649)",
+      "Rotation": "(0.00, 333.05, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-13.46633, 3.377289, -2.590844)",
+      "Rotation": "(0.00, 333.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(7.869892, 3.380081, -1.660684)",
+      "Rotation": "(0.00, 333.05, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-9.006073, 3.377289, -0.3121197)",
+      "Rotation": "(0.00, 333.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(12.32326, 3.380081, 0.6106714)",
+      "Rotation": "(0.00, 333.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-4.529933, 3.377289, 1.935269)",
+      "Rotation": "(0.00, 333.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(16.79434, 3.380081, 2.844658)",
+      "Rotation": "(0.00, 333.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-0.04561114, 3.377289, 4.175872)",
+      "Rotation": "(0.00, 333.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(15.1303, 3.383118, 6.175041)",
+      "Rotation": "(0.00, 333.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(4.433802, 3.377289, 6.414023)",
+      "Rotation": "(0.00, 333.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(8.896487, 3.377289, 8.645234)",
+      "Rotation": "(0.00, 333.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(12.89726, 3.383118, 10.64423)",
+      "Rotation": "(0.00, 333.45, 0.00)"
+    }
+  ],
+  "Decor Entities": [
+    {
+      "Prefab": "assets/prefabs/misc/divesite/divesite_b.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(3.140724, -0.000289917, 0.8434176)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/xmas/double_doorgarland/double_doorgarland.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-9.987587, 7.508331, -6.037954)",
+      "Rotation": "(0.00, 334.19, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/sled/skins/sled.deployed.xmas.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-14.45523, 3.523987, -13.81352)",
+      "Rotation": "(0.00, 261.28, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-10.35373, 6.18782, -10.3979)",
+      "Rotation": "(0.00, 206.04, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-8.597538, 6.18782, -9.677257)",
+      "Rotation": "(0.00, 118.51, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(-6.604259, 4.752029, -8.13407)",
+      "Rotation": "(0.00, 269.89, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(-4.573493, 4.752029, -7.050306)",
+      "Rotation": "(0.00, 269.89, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(-2.627343, 4.752029, -6.058479)",
+      "Rotation": "(0.00, 269.89, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(-6.385825, 4.752029, -5.889884)",
+      "Rotation": "(0.00, 269.89, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-1.948214, 4.69812, -5.349809)",
+      "Rotation": "(0.00, 110.47, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-0.4182346, 4.69812, -5.253543)",
+      "Rotation": "(0.00, 154.91, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(-4.320491, 4.752029, -4.855346)",
+      "Rotation": "(0.00, 269.89, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(-8.065197, 4.752029, -4.771093)",
+      "Rotation": "(0.00, 269.89, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(0.4203584, 4.69812, -4.032213)",
+      "Rotation": "(0.00, 110.47, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(-3.622029, 3.802948, -4.016392)",
+      "Rotation": "(288.78, 258.55, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-1.12007, 4.69812, -4.012545)",
+      "Rotation": "(0.00, 110.47, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(1.950339, 4.69812, -3.935947)",
+      "Rotation": "(0.00, 154.91, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(-6.034429, 4.752029, -3.687329)",
+      "Rotation": "(0.00, 269.89, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(3.603506, 4.69812, -3.641545)",
+      "Rotation": "(0.00, 215.44, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-1.886613, 4.69812, -2.932328)",
+      "Rotation": "(0.00, 110.47, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-0.3566406, 4.69812, -2.836059)",
+      "Rotation": "(0.00, 154.91, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(-4.088279, 4.752029, -2.695502)",
+      "Rotation": "(0.00, 269.89, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(1.248502, 4.69812, -2.694949)",
+      "Rotation": "(0.00, 110.47, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(-7.915257, 4.752029, -2.51189)",
+      "Rotation": "(0.00, 269.89, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(5.738458, 4.69812, -2.505744)",
+      "Rotation": "(0.00, 215.44, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(4.338603, 4.69812, -2.419946)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(2.766946, 4.69812, -2.356923)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(3.603506, 4.69812, -1.769263)",
+      "Rotation": "(0.00, 215.44, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(0.4819601, 4.69812, -1.614732)",
+      "Rotation": "(0.00, 110.47, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-1.058474, 4.69812, -1.595069)",
+      "Rotation": "(0.00, 110.47, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(2.011932, 4.69812, -1.518461)",
+      "Rotation": "(0.00, 154.91, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(-5.884469, 4.752029, -1.428126)",
+      "Rotation": "(0.00, 269.89, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(7.901307, 4.69812, -1.355101)",
+      "Rotation": "(0.00, 215.44, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(6.473554, 4.69812, -1.284143)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(4.901889, 4.69812, -1.221128)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(5.738458, 4.69812, -0.6334592)",
+      "Rotation": "(0.00, 215.44, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(4.338603, 4.69812, -0.5476609)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(2.766946, 4.69812, -0.4846373)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-1.824212, 4.69812, -0.4832468)",
+      "Rotation": "(0.00, 110.47, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(-7.362973, 4.752029, -0.4750071)",
+      "Rotation": "(0.00, 269.89, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(-3.938317, 4.752029, -0.4363011)",
+      "Rotation": "(0.00, 269.89, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-0.2942398, 4.69812, -0.3869848)",
+      "Rotation": "(0.00, 154.91, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(1.310097, 4.69812, -0.2774708)",
+      "Rotation": "(0.00, 110.47, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(8.636405, 4.69812, -0.1335012)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(10.23118, 4.69812, -0.1156065)",
+      "Rotation": "(0.00, 215.44, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(7.064741, 4.69812, -0.07048444)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(7.901307, 4.69812, 0.5171856)",
+      "Rotation": "(0.00, 215.44, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(6.473554, 4.69812, 0.5881437)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(-5.332185, 4.752029, 0.6087564)",
+      "Rotation": "(0.00, 269.89, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(4.901889, 4.69812, 0.6511577)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(-3.455973, 3.888992, 0.7247594)",
+      "Rotation": "(0.00, 337.46, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(0.5443618, 4.69812, 0.8343482)",
+      "Rotation": "(0.00, 110.47, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-0.9960773, 4.69812, 0.8540225)",
+      "Rotation": "(0.00, 110.47, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(3.603506, 4.69812, 0.8674188)",
+      "Rotation": "(0.00, 215.44, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(2.074334, 4.69812, 0.9306099)",
+      "Rotation": "(0.00, 154.91, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(10.96628, 4.69812, 1.105999)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(9.394608, 4.69812, 1.169016)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(12.10301, 4.69812, 1.413039)",
+      "Rotation": "(0.00, 109.02, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(13.63003, 4.69812, 1.548243)",
+      "Rotation": "(0.00, 153.45, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(-3.386035, 4.752029, 1.600579)",
+      "Rotation": "(0.00, 269.89, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(8.636405, 4.69812, 1.738787)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(10.23118, 4.69812, 1.756682)",
+      "Rotation": "(0.00, 215.44, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(7.064741, 4.69812, 1.801804)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(5.738458, 4.69812, 2.003222)",
+      "Rotation": "(0.00, 215.44, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(4.338603, 4.69812, 2.089019)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(2.766946, 4.69812, 2.152043)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-1.756991, 4.69812, 2.154957)",
+      "Rotation": "(0.00, 110.47, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(1.372495, 4.69812, 2.171618)",
+      "Rotation": "(0.00, 110.47, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-0.2270133, 4.69812, 2.251219)",
+      "Rotation": "(0.00, 154.91, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(12.89681, 4.69812, 2.770972)",
+      "Rotation": "(0.00, 109.02, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2.00, 2.00, 2.00)",
+      "Position": "(15.13474, 4.69812, 2.918041)",
+      "Rotation": "(0.00, 109.02, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(10.96628, 4.69812, 2.978289)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(9.394608, 4.69812, 3.041305)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2.00, 2.00, 2.00)",
+      "Position": "(16.66177, 4.69812, 3.053243)",
+      "Rotation": "(0.00, 153.45, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(7.901307, 4.69812, 3.153866)",
+      "Rotation": "(0.00, 215.44, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(6.473554, 4.69812, 3.224825)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(4.901889, 4.69812, 3.287838)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(0.611582, 4.69812, 3.472552)",
+      "Rotation": "(0.00, 110.47, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-0.9288585, 4.69812, 3.492233)",
+      "Rotation": "(0.00, 110.47, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(2.14156, 4.69812, 3.568814)",
+      "Rotation": "(0.00, 154.91, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(3.603506, 4.69812, 3.624382)",
+      "Rotation": "(0.00, 215.44, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(12.10301, 4.69812, 3.831313)",
+      "Rotation": "(0.00, 109.02, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(13.63003, 4.69812, 3.966515)",
+      "Rotation": "(0.00, 153.45, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(11.1122, 4.305176, 4.130853)",
+      "Rotation": "(0.00, 109.02, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2.00, 2.00, 2.00)",
+      "Position": "(15.92855, 4.69812, 4.27597)",
+      "Rotation": "(0.00, 109.02, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(8.636405, 4.69812, 4.375468)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(10.23118, 4.69812, 4.393363)",
+      "Rotation": "(0.00, 215.44, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(7.064741, 4.69812, 4.438485)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(5.738458, 4.69812, 4.760183)",
+      "Rotation": "(0.00, 215.44, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(1.439714, 4.69812, 4.809826)",
+      "Rotation": "(0.00, 110.47, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(4.338603, 4.69812, 4.84598)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(11.74597, 4.690918, 4.867535)",
+      "Rotation": "(0.00, 109.02, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(2.766946, 4.69812, 4.909005)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(12.89681, 4.69812, 5.189244)",
+      "Rotation": "(0.00, 109.02, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3.00, 3.00, 3.00)",
+      "Position": "(14.80092, 3.435287, 5.589801)",
+      "Rotation": "(0.00, 66.27, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(10.96628, 4.50209, 5.614969)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(9.394608, 4.69812, 5.677984)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(7.901307, 4.69812, 5.910826)",
+      "Rotation": "(0.00, 215.44, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(6.473554, 4.69812, 5.981785)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(4.901889, 4.69812, 6.044799)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(12.10301, 4.69812, 6.281192)",
+      "Rotation": "(0.00, 109.02, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(13.63003, 4.69812, 6.416395)",
+      "Rotation": "(0.00, 153.45, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(8.636405, 4.69812, 7.132431)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(10.23118, 4.69812, 7.150325)",
+      "Rotation": "(0.00, 215.44, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(7.064741, 4.69812, 7.195448)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(12.89681, 4.69812, 7.639125)",
+      "Rotation": "(0.00, 109.02, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(10.96628, 4.69812, 8.371932)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(9.394608, 4.69812, 8.434947)",
+      "Rotation": "(0.00, 171.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(12.10301, 4.69812, 8.920259)",
+      "Rotation": "(0.00, 109.02, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(13.63003, 4.69812, 9.055459)",
+      "Rotation": "(0.00, 153.45, 180.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/xmas/xmastree/xmas_tree.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-13.7523, 3.430145, -11.45679)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/xmastree/xmas_tree.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3, 3, 3)",
+      "Position": "(-6.190341, 3.417862, -5.9265)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/xmastree/xmas_tree.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3, 3, 3)",
+      "Position": "(5.00407, 3.417862, 3.555422)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+  ],
+  "Painted Entities": [],
+  "Scaled Decor Entities": [],
+  "Scaled Entities": [],
+  "Wire Datas": [],
+  "Card Doors": [],
+  "Custom Doors": [],
+  "Check Positions": [],
+  "Landscape Check Positions": [],
+  "Fire Points": [],
+  "Elevators": [],
+  "Random Doors": [],
+  "Dropped Items": [
+    {
+      "Prefab": "santahat",
+      "Skin": 0,
+      "Position": "(-10.965, 10.2, -6.771)",
+      "Rotation": "(0, 258.234, 0)",
+	  "Scale": "(25, 25, 25)"
+    },
+  ]
+}

@@ -1,0 +1,2003 @@
+{
+  "Offset": "(0, 0.16, 0)",
+  "Rotation": "(0, 0, 0)",
+  "Internal radius": 50.0,
+  "External radius": 50.0,
+  "Building Block": true,
+  "Maximum upward deviation in height": 0.0,
+  "Maximum downward deviation in height": 0.0,
+  "Building blocks": [
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-29.90328, 3.460205, 9.945605)",
+      "Rotation": "(0.00, 117.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-29.90328, 0.7487946, 9.945605)",
+      "Rotation": "(0.00, 117.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-28.5064, 3.460205, 12.60055)",
+      "Rotation": "(0.00, 117.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-28.5064, 0.7487946, 12.60055)",
+      "Rotation": "(0.00, 117.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-27.1095, 3.460205, 15.25548)",
+      "Rotation": "(0.00, 117.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-27.1095, 0.7487946, 15.25548)",
+      "Rotation": "(0.00, 117.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(7.633215, 0.913208, 36.89632)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(4.633215, 0.913208, 36.89632)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(1.633216, 0.913208, 36.89632)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-1.366784, 0.913208, 36.89632)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(7.633215, 0.913208, 39.89632)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(4.633215, 0.913208, 39.89632)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(1.633216, 0.913208, 39.89632)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-1.366784, 0.913208, 39.89632)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(7.633215, 0.913208, 42.89632)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(4.633215, 0.913208, 42.89632)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(1.633216, 0.913208, 42.89632)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-1.366784, 0.913208, 42.89632)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/ramp/ramp.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-25.99095, 0.07228088, 7.758626)",
+      "Rotation": "(0.00, 207.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/ramp/ramp.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-25.13508, 0.0750885, 9.385282)",
+      "Rotation": "(0.00, 207.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/ramp/ramp.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-24.03997, 0.07087708, 11.46665)",
+      "Rotation": "(0.00, 207.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/ramp/ramp.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-33.99571, 0.07228088, 11.76372)",
+      "Rotation": "(0.00, 27.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/ramp/ramp.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-23.01383, 0.07228088, 13.41692)",
+      "Rotation": "(0.00, 207.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/ramp/ramp.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-32.96956, 0.07087708, 13.714)",
+      "Rotation": "(0.00, 27.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/ramp/ramp.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-31.87445, 0.0750885, 15.79537)",
+      "Rotation": "(0.00, 27.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/ramp/ramp.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-31.01858, 0.07228088, 17.42202)",
+      "Rotation": "(0.00, 27.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-30.57398, 0.5476379, 8.670867)",
+      "Rotation": "(0.00, 117.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-29.09481, 0.5476379, 9.615906)",
+      "Rotation": "(0.00, 27.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-30.63559, 0.5476379, 10.41258)",
+      "Rotation": "(0.00, 207.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-27.7387, 0.5476379, 12.19332)",
+      "Rotation": "(0.00, 27.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-29.26217, 0.5476379, 13.0229)",
+      "Rotation": "(0.00, 207.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-26.36528, 0.5476379, 14.80363)",
+      "Rotation": "(0.00, 27.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-27.90606, 0.5476379, 15.60031)",
+      "Rotation": "(0.00, 207.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-26.43122, 0.5476379, 16.54457)",
+      "Rotation": "(0.00, 297.75, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/roof/roof.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(7.632491, 2.850861, 38.2796)",
+      "Rotation": "(314.41, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 17
+    },
+    {
+      "Prefab": "assets/prefabs/building core/roof/roof.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(4.632491, 2.850861, 38.2796)",
+      "Rotation": "(314.41, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 17
+    },
+    {
+      "Prefab": "assets/prefabs/building core/roof/roof.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(1.632491, 2.850861, 38.2796)",
+      "Rotation": "(314.41, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 17
+    },
+    {
+      "Prefab": "assets/prefabs/building core/roof/roof.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-1.367509, 2.850861, 38.2796)",
+      "Rotation": "(314.41, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 17
+    },
+    {
+      "Prefab": "assets/prefabs/building core/roof/roof.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(7.652959, 2.878784, 40.75085)",
+      "Rotation": "(314.41, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 17
+    },
+    {
+      "Prefab": "assets/prefabs/building core/roof/roof.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(4.652959, 2.878784, 40.75085)",
+      "Rotation": "(314.41, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 17
+    },
+    {
+      "Prefab": "assets/prefabs/building core/roof/roof.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(1.652959, 2.878784, 40.75085)",
+      "Rotation": "(314.41, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 17
+    },
+    {
+      "Prefab": "assets/prefabs/building core/roof/roof.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-1.347041, 2.878784, 40.75085)",
+      "Rotation": "(314.41, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 17
+    },
+    {
+      "Prefab": "assets/prefabs/building core/roof/roof.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(7.648643, 0.9173126, 43.14186)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 17
+    },
+    {
+      "Prefab": "assets/prefabs/building core/roof/roof.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(4.648643, 0.9173126, 43.14186)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 17
+    },
+    {
+      "Prefab": "assets/prefabs/building core/roof/roof.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(1.648643, 0.9173126, 43.14186)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 17
+    },
+    {
+      "Prefab": "assets/prefabs/building core/roof/roof.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-1.351357, 0.9173126, 43.14186)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 17
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.low/wall.low.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(7.647768, 0.003112793, 35.43876)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.low/wall.low.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(4.647768, 0.003112793, 35.43876)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.low/wall.low.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(1.647768, 0.003112793, 35.43876)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.low/wall.low.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-1.352232, 0.003112793, 35.43876)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.low/wall.low.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(9.160018, 0.001602173, 36.93208)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.low/wall.low.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-2.839983, 0.001602173, 36.93208)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.low/wall.low.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(9.160017, 0.001602173, 39.93208)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.low/wall.low.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-2.839983, 0.001602173, 39.93208)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.low/wall.low.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(9.160017, 0.001602173, 42.93208)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.low/wall.low.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-2.839983, 0.001602173, 42.93208)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.low/wall.low.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(7.647768, 0.003112793, 44.43876)",
+      "Rotation": "(0.00, 270.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.low/wall.low.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(4.647768, 0.003112793, 44.43876)",
+      "Rotation": "(0.00, 270.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.low/wall.low.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(1.647768, 0.003112793, 44.43876)",
+      "Rotation": "(0.00, 270.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.low/wall.low.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-1.352232, 0.003112793, 44.43876)",
+      "Rotation": "(0.00, 270.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(9.217129, 0.9806519, 36.93159)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-2.782871, 0.9806519, 36.93159)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(9.217129, 0.9806519, 39.93159)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-2.782871, 0.9806519, 39.93159)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor.triangle/floor.triangle.prefab",
+      "Skin": 2,
+      "Scale": "(1.522, 1, 1)",
+      "Position": "(-2.759783, 2.583542, 43.0979)",
+      "Rotation": "(44.10, 180.00, 270.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor.triangle/floor.triangle.prefab",
+      "Skin": 2,
+      "Scale": "(1.522, 1, 1)",
+      "Position": "(9.092083, 2.647354, 43.11351)",
+      "Rotation": "(44.98, 180.00, 90.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/foundation.steps/foundation.steps.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-29.97484, 0.1958008, 8.209044)",
+      "Rotation": "(0.00, 297.75, 63.81)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/foundation.steps/foundation.steps.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-31.32191, 0.1958008, 8.917818)",
+      "Rotation": "(0.00, 297.75, 63.81)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/foundation.steps/foundation.steps.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-25.71791, 0.1958008, 16.29975)",
+      "Rotation": "(0.00, 117.75, 63.81)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/foundation.steps/foundation.steps.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-27.06499, 0.1958008, 17.00852)",
+      "Rotation": "(0.00, 117.75, 63.81)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/foundation.steps/foundation.steps.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(12.15429, -0.4781799, 39.20852)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/foundation.steps/foundation.steps.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-5.845864, -0.4781799, 39.20852)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/foundation.steps/foundation.steps.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(12.15528, -0.4781799, 40.62463)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/foundation.steps/foundation.steps.prefab",
+      "Skin": 2,
+      "Scale": "",
+      "Position": "(-5.844862, -0.4781799, 40.62463)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 1,
+      "Color": 0,
+      "Conditional Model": 0
+    }
+  ],
+  "Regular Entities": [
+    {
+      "Prefab": "assets/prefabs/voiceaudio/boombox/boombox.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(3.126, 0.942, 36.894)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(1.205, 1.205, 1.205)",
+      "Position": "(7.701719, 2.457916, 41.45528)",
+      "Rotation": "(270.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(1.205, 1.205, 1.205)",
+      "Position": "(4.692027, 2.457916, 41.45528)",
+      "Rotation": "(270.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(1.205, 1.205, 1.205)",
+      "Position": "(1.701919, 2.457916, 41.45528)",
+      "Rotation": "(270.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/discofloor/discofloor.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(1.205, 1.205, 1.205)",
+      "Position": "(-1.287672, 2.457916, 41.45567)",
+      "Rotation": "(270.00, 0.00, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/marketplace/marketplace.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-28.49161, 0.2879944, 12.6232)",
+      "Rotation": "(0.00, 297.75, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/missions/portal/xmasportalentry.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-6.411, -0.493, -25.635)",
+      "Rotation": "(0.00, 180, 0.00)"
+    },
+  ],
+  "Decor Entities": [
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(4.576128, 3.924149, 34.95751)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-1.344231, 3.924149, 34.96706)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(7.561595, 3.924149, 34.97854)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(1.677781, 3.924149, 34.99027)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-2.877218, 3.924149, 36.7391)",
+      "Rotation": "(0.00, 270.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(9.297786, 3.924149, 37.0094)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-2.877218, 3.924149, 39.76005)",
+      "Rotation": "(0.00, 270.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(9.297786, 3.924149, 40.03035)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/voiceaudio/microphonestand/microphonestand.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(3.142735, 1.013199, 36.19411)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/sofa/sofa.pattern.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(7.231526, 0.2880096, 29.10623)",
+      "Rotation": "(0.00, 345.56, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/sofa/sofa.pattern.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-1.532084, 0.2880096, 29.10623)",
+      "Rotation": "(0.00, 19.61, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/sofa/sofa.pattern.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(4.586609, 0.2880096, 31.26045)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/sofa/sofa.pattern.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(1.471417, 0.2880096, 31.26045)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-1.029541, 0.2880096, -18.8315)",
+      "Rotation": "(0.00, 210.99, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/lollipop_bundle/giantlollipops.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-0.3897437, 0.2880096, -17.43083)",
+      "Rotation": "(0.00, 120.99, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-4.429831, 0.2880096, -4.416636)",
+      "Rotation": "(0.00, 217.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/lollipop_bundle/giantlollipops.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-3.625703, 0.2880096, -3.103401)",
+      "Rotation": "(0.00, 127.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(6.124481, 0.2880096, -1.229936)",
+      "Rotation": "(0.00, 145.11, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/lollipop_bundle/giantlollipops.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(5.107515, 0.2880096, -0.07365543)",
+      "Rotation": "(0.00, 55.11, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/lollipop_bundle/giantlollipops.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-0.6895387, 0.2880096, 4.774908)",
+      "Rotation": "(0.00, 302.94, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-0.002511352, 0.2880096, 6.153021)",
+      "Rotation": "(0.00, 32.94, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/drone/drone.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(3, 3, 3)",
+      "Position": "(-28.23479, 3.85965, 13.00809)",
+      "Rotation": "(0.05, 149.73, 0.03)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(24.06194, 0.2880096, 16.7652)",
+      "Rotation": "(0.00, 271.14, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/lollipop_bundle/giantlollipops.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(25.59523, 0.2880096, 16.90738)",
+      "Rotation": "(0.00, 181.14, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-24.57924, 0.2880096, 17.8992)",
+      "Rotation": "(0.00, 167.42, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/lollipop_bundle/giantlollipops.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-25.08125, 0.2880096, 19.35495)",
+      "Rotation": "(0.00, 77.42, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(9.34624, 0.2880096, 24.43866)",
+      "Rotation": "(0.00, 301.99, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-3.027799, 0.2880096, 24.43866)",
+      "Rotation": "(0.00, 31.99, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/chair/skins/cozy_beanbag_seat/beanbag.seat.fabric.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(6.079457, 0.2880096, 26.8052)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/chair/skins/cozy_beanbag_seat/beanbag.seat.fabric.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(0.1585386, 0.2880096, 26.8052)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/chair/skins/cozy_beanbag_seat/beanbag.seat.leather.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(4.612236, 0.2880096, 28.38374)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/chair/skins/cozy_beanbag_seat/beanbag.seat.leather.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(2.939795, 0.2880096, 28.38374)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/chair/skins/cozy_beanbag_seat/beanbag.seat.leather.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(1.37404, 0.2880096, 28.38374)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(12.31917, 0.2880096, 29.88522)",
+      "Rotation": "(0.00, 270.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-6.915171, 0.2880096, 29.88522)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/chair/skins/cozy_beanbag_seat/beanbag.seat.leather.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(7.157088, 0.2880096, 31.89231)",
+      "Rotation": "(0.00, 341.84, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/chair/skins/cozy_beanbag_seat/beanbag.seat.leather.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-1.034553, 0.2880096, 31.89231)",
+      "Rotation": "(0.00, 24.89, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/chair/skins/cozy_beanbag_seat/beanbag.seat.fabric.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(8.643464, 0.2880096, 33.00103)",
+      "Rotation": "(0.00, 326.58, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/chair/skins/cozy_beanbag_seat/beanbag.seat.fabric.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-2.285054, 0.2880096, 33.00103)",
+      "Rotation": "(0.00, 25.30, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(9.209725, 0.2225952, 35.44289)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-2.781735, 0.2225952, 35.44289)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/playerioents/lights/cozypack/orientablespotlight/tripod/electric.spotlight.tripod.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(8.659693, 0.9921265, 35.6762)",
+      "Rotation": "(0.00, 211.32, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/playerioents/lights/cozypack/orientablespotlight/tripod/electric.spotlight.tripod.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-2.515688, 0.9921265, 35.6762)",
+      "Rotation": "(0.00, 153.51, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(3.115, 1.013199, 36.90355)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-0.0684142, 0.8878326, 38.29404)",
+      "Rotation": "(0.00, 225.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(5.977289, 0.8878326, 38.47031)",
+      "Rotation": "(0.00, 135.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(3.115, 1.013199, 39.77678)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/fridge/fridge.deployed.prefab",
+      "Skin": 3488494108,
+      "Scale": "",
+      "Position": "(8.627445, 1.013199, 40.89041)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/fridge/fridge.deployed.prefab",
+      "Skin": 3488494108,
+      "Scale": "",
+      "Position": "(-2.192428, 1.013199, 40.89041)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/charity_plushie_01/charityplushie_01_deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(0.1984448, 0.6345825, 26.83858)",
+      "Rotation": "(0.00, 14.12, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/deployable/charity_plushie_01/charityplushie_01_deployed.prefab",
+      "Skin": 0,
+       "Scale": "(2, 2, 2)",
+      "Position": "(4.631263, 0.6358185, 28.41337)",
+      "Rotation": "(0.00, 14.12, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/deployable/charity_plushie_01/charityplushie_01_deployed.prefab",
+      "Skin": 0,
+       "Scale": "(2, 2, 2)",
+      "Position": "(-1.880738, 0.7586975, 29.23683)",
+      "Rotation": "(0.00, 28.94, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/charity_plushie_01/charityplushie_01_deployed.prefab",
+      "Skin": 0,
+       "Scale": "(2, 2, 2)",
+      "Position": "(4.180031, 0.7378235, 31.27764)",
+      "Rotation": "(0.00, 13.97, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/deployable/charity_plushie_01/charityplushie_01_deployed.prefab",
+      "Skin": 0,
+       "Scale": "(2, 2, 2)",
+      "Position": "(1.81723, 0.7957916, 31.37127)",
+      "Rotation": "(0.00, 8.94, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/deployable/charity_plushie_01/charityplushie_01_deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(7.194007, 0.6307983, 31.96104)",
+      "Rotation": "(0.00, 344.67, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/charity_plushie_02/charityplushie_02_deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(1.372181, 0.6288452, 28.36537)",
+      "Rotation": "(0.00, 7.83, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/hazmatplushy/hazmatplushy_deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2.5, 2.5, 2.5)",
+      "Position": "(2.941431, 0.6288452, 28.4483)",
+      "Rotation": "(0.00, 7.83, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/hazmatplushy/hazmatplushy_deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2.5, 2.5, 2.5)",
+      "Position": "(6.881155, 0.6826935, 29.04807)",
+      "Rotation": "(0.00, 348.88, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/hazmatplushy/hazmatplushy_deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2.5, 2.5, 2.5)",
+      "Position": "(4.947913, 0.7378235, 31.28161)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/deployable/hazmatplushy/hazmatplushy_deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2.5, 2.5, 2.5)",
+      "Position": "(-2.2589, 0.622757, 33.11033)",
+      "Rotation": "(0.00, 24.99, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/charity_plushie_02/charityplushie_02_deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-0.9569864, 0.6298828, 31.93041)",
+      "Rotation": "(0.00, 34.18, 0.00)"
+    },
+    
+    
+    {
+      "Prefab": "assets/prefabs/deployable/minifridge/minifridge.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(6.163487, 0.2880096, 31.50039)",
+      "Rotation": "(0.00, 346.97, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/minifridge/minifridge.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-0.05752749, 0.2880096, 31.50039)",
+      "Rotation": "(0.00, 15.03, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/youtooz_figurines/heavyscientist_youtooz.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(6.150058, 1.312927, 31.50303)",
+      "Rotation": "(0.00, 340.49, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/youtooz_figurines/hazmat_youtooz.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-0.05034032, 1.312378, 31.54005)",
+      "Rotation": "(0.00, 18.30, 0.00)"
+    },
+    {
+      "Prefab": "assets/bundled/prefabs/static/piano.deployed.static.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(6.617746, 1.013199, 37.7207)",
+      "Rotation": "(0.00, 140.77, 0.00)"
+    },
+    {
+      "Prefab": "assets/bundled/prefabs/static/drumkit.deployed.static.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-0.1020701, 1.013199, 38.18855)",
+      "Rotation": "(0.00, 222.41, 0.00)"
+    },
+    {
+      "Prefab": "assets/bundled/prefabs/static/xylophone.deployed.static.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(3.157945, 1.013199, 39.01458)",
+      "Rotation": "(0.00, 179.43, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/chinesenewyear/chineselantern/chineselantern.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(7.596814, 3.890488, 35.83723)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/chinesenewyear/chineselantern/chineselantern.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-1.922338, 3.890488, 35.83723)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(7.942561, 1.021271, -38.79709)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(5.785707, 1.021271, -38.72673)",
+      "Rotation": "(0.00, 4.36, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(2.971625, 1.021271, -38.51219)",
+      "Rotation": "(0.00, 4.36, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(0.7495925, 1.021271, -38.24245)",
+      "Rotation": "(0.00, 9.61, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-7.573597, 1.021271, -38.22059)",
+      "Rotation": "(0.00, 103.76, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(10.93419, 1.021271, -38.16762)",
+      "Rotation": "(0.00, 337.77, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-2.40947, 1.021271, -37.77662)",
+      "Rotation": "(0.00, 3.12, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-5.529393, 1.021271, -37.29308)",
+      "Rotation": "(0.00, 13.76, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-11.79988, 1.021271, -37.18592)",
+      "Rotation": "(0.00, 103.76, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(15.90695, 1.021271, -36.82153)",
+      "Rotation": "(0.00, 56.32, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(13.83431, 1.021271, -36.64528)",
+      "Rotation": "(0.00, 326.32, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-12.88684, 1.021271, -35.49185)",
+      "Rotation": "(0.00, 13.76, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-15.82726, 1.021271, -34.46914)",
+      "Rotation": "(0.00, 25.74, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(20.696, 1.021271, -33.62979)",
+      "Rotation": "(0.00, 56.32, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-18.6644, 1.021271, -32.85051)",
+      "Rotation": "(0.00, 33.85, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(21.41172, 1.021271, -31.59517)",
+      "Rotation": "(0.00, 326.32, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-21.1516, 1.021271, -30.73289)",
+      "Rotation": "(0.00, 45.66, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(24.04087, 1.021271, -29.5713)",
+      "Rotation": "(0.00, 317.69, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-23.38008, 1.021271, -28.45286)",
+      "Rotation": "(0.00, 45.66, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(26.39259, 1.021271, -27.43091)",
+      "Rotation": "(0.00, 317.69, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-25.60225, 1.021271, -26.17927)",
+      "Rotation": "(0.00, 45.66, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-27.80624, 1.021271, -25.82592)",
+      "Rotation": "(0.00, 135.66, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(28.69057, 1.021271, -25.088)",
+      "Rotation": "(0.00, 310.92, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(30.70149, 1.021271, -22.48806)",
+      "Rotation": "(0.00, 302.55, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-31.21474, 1.021271, -22.33856)",
+      "Rotation": "(0.00, 135.66, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-31.25053, 1.021271, -20.4003)",
+      "Rotation": "(0.00, 45.66, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(32.29784, 1.021271, -19.64138)",
+      "Rotation": "(0.00, 294.94, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-33.37354, 1.021271, -17.8783)",
+      "Rotation": "(0.00, 52.89, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(33.5488, 1.021271, -16.49936)",
+      "Rotation": "(0.00, 287.42, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-35.05223, 1.021271, -15.15135)",
+      "Rotation": "(0.00, 63.69, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(34.45569, 1.021271, -13.34959)",
+      "Rotation": "(0.00, 282.33, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-36.473, 1.021271, -12.2785)",
+      "Rotation": "(0.00, 63.69, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(35.14044, 1.021271, -10.21663)",
+      "Rotation": "(0.00, 282.33, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-37.52018, 1.021271, -9.210714)",
+      "Rotation": "(0.00, 81.25, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(36.87548, 1.021271, -8.857502)",
+      "Rotation": "(0.00, 12.33, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-38.03234, 1.021271, -5.88269)",
+      "Rotation": "(0.00, 81.25, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(38.11126, 1.021271, -3.203435)",
+      "Rotation": "(0.00, 12.33, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-38.52982, 1.021271, -2.650164)",
+      "Rotation": "(0.00, 81.25, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(37.09599, 1.021271, -1.269476)",
+      "Rotation": "(0.00, 282.33, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-38.59185, 1.021271, 0.5787918)",
+      "Rotation": "(0.00, 95.81, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(37.45108, 1.021271, 2.058593)",
+      "Rotation": "(0.00, 269.23, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-39.79907, 1.021271, 2.296186)",
+      "Rotation": "(0.00, 185.81, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(37.2846, 1.021271, 5.354805)",
+      "Rotation": "(0.00, 262.49, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-39.30716, 1.021271, 7.130738)",
+      "Rotation": "(0.00, 185.81, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-37.79479, 1.021271, 8.412319)",
+      "Rotation": "(0.00, 95.81, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(36.66734, 1.021271, 8.623381)",
+      "Rotation": "(0.00, 252.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-37.18058, 1.021271, 11.64912)",
+      "Rotation": "(0.00, 105.48, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(35.67769, 1.021271, 11.75184)",
+      "Rotation": "(0.00, 252.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-36.10471, 1.021271, 14.71159)",
+      "Rotation": "(0.00, 111.33, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(34.53228, 1.021271, 14.76668)",
+      "Rotation": "(0.00, 242.52, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-34.57016, 1.021271, 17.63822)",
+      "Rotation": "(0.00, 121.78, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(33.00797, 1.021271, 17.69781)",
+      "Rotation": "(0.00, 242.52, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(33.36226, 1.021271, 19.71821)",
+      "Rotation": "(0.00, 332.52, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-32.85584, 1.021271, 20.40565)",
+      "Rotation": "(0.00, 121.78, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-31.18674, 1.021271, 23.10007)",
+      "Rotation": "(0.00, 121.78, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(30.62808, 1.021271, 24.97584)",
+      "Rotation": "(0.00, 332.52, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-29.28544, 1.021271, 25.7466)",
+      "Rotation": "(0.00, 128.26, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(28.81371, 1.021271, 25.76304)",
+      "Rotation": "(0.00, 242.52, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(27.11694, 1.021271, 28.26541)",
+      "Rotation": "(0.00, 228.72, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-27.22213, 1.021271, 28.36339)",
+      "Rotation": "(0.00, 128.26, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(24.93102, 1.021271, 30.75497)",
+      "Rotation": "(0.00, 228.72, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-25.07025, 1.021271, 30.84134)",
+      "Rotation": "(0.00, 133.55, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-22.60094, 1.021271, 33.03426)",
+      "Rotation": "(0.00, 141.06, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(22.80317, 1.021271, 33.17838)",
+      "Rotation": "(0.00, 228.72, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-20.03688, 1.021271, 35.10646)",
+      "Rotation": "(0.00, 141.06, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(20.6535, 1.021271, 35.62666)",
+      "Rotation": "(0.00, 228.72, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-19.52233, 1.021271, 37.25654)",
+      "Rotation": "(0.00, 231.06, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(18.80156, 1.021271, 38.24895)",
+      "Rotation": "(0.00, 240.93, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-13.58708, 1.021271, 40.31903)",
+      "Rotation": "(0.00, 141.06, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-15.58617, 1.021271, 40.43766)",
+      "Rotation": "(0.00, 231.06, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(17.22172, 1.021271, 41.09071)",
+      "Rotation": "(0.00, 240.93, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-11.05023, 1.021271, 42.54771)",
+      "Rotation": "(0.00, 135.36, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(15.63402, 1.021271, 43.9466)",
+      "Rotation": "(0.00, 240.93, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-8.520038, 1.021271, 44.55385)",
+      "Rotation": "(0.00, 146.64, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(13.32837, 1.021271, 46.05814)",
+      "Rotation": "(0.00, 206.06, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-5.618924, 1.021271, 46.12257)",
+      "Rotation": "(0.00, 154.54, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(10.15228, 1.021271, 47.11164)",
+      "Rotation": "(0.00, 190.41, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-2.59251, 1.021271, 47.27674)",
+      "Rotation": "(0.00, 165.53, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(6.878535, 1.021271, 47.45398)",
+      "Rotation": "(0.00, 181.30, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(3.706877, 1.021271, 47.52596)",
+      "Rotation": "(0.00, 181.30, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/icewalls/icewall.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(0.4234971, 1.021271, 47.60046)",
+      "Rotation": "(0.00, 181.30, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/xmas/sled/skins/sled.deployed.xmas.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-6.120547, -2.315628, -14.33218)",
+      "Rotation": "(354.50, 239.07, 56.16)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(7.64362, 0.2219391, -35.2204)",
+      "Rotation": "(0.00, 167.82, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-18.38436, 0.2219391, -30.89185)",
+      "Rotation": "(0.00, 211.07, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(30.75576, 0.2219391, -18.69944)",
+      "Rotation": "(0.00, 121.07, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-34.90532, 0.2219391, -7.779711)",
+      "Rotation": "(0.00, 257.82, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(35.08431, 0.2219391, 7.328532)",
+      "Rotation": "(0.00, 77.82, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-30.57677, 0.2219391, 18.24827)",
+      "Rotation": "(0.00, 301.07, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(18.56334, 0.2219391, 30.44068)",
+      "Rotation": "(0.00, 31.07, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/giant_candy_cane/giantcandycane.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(2, 2, 2)",
+      "Position": "(-7.464633, 0.2219391, 34.76923)",
+      "Rotation": "(0.00, 347.82, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/xmas/xmastree/xmas_tree.deployed.prefab",
+      "Skin": 0,
+      "Scale": "(6, 6, 6)",
+      "Position": "(-0.0005064011, -0.0006103516, 0.0003929138)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/xmas/xmastree/xmas_tree.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(10.95286, 0.2880096, 35.35052)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/xmastree/xmas_tree.deployed.prefab",
+      "Skin": 0,
+      "Scale": "",
+      "Position": "(-4.590264, 0.2880096, 35.35052)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+  ],
+  "Painted Entities": [],
+  "Scaled Decor Entities": [],
+  "Scaled Entities": [],
+  "Wire Datas": [
+    {
+      "Start Position": "(18.615, 5.264, 30.492)",
+      "End Position": "(0.267, 14.999, -0.152)",
+	  "Xmas": true
+    },
+    {
+      "Start Position": "(-7.481, 5.264, 34.834)",
+      "End Position": "(0.267, 14.999, -0.152)",
+	  "Xmas": true
+    },
+    {
+      "Start Position": "(-30.657, 5.264, 18.308)",
+      "End Position": "(0.267, 14.999, -0.152)",
+	  "Xmas": true
+    },
+    {
+      "Start Position": "(-34.996, 5.264, -7.845)",
+      "End Position": "(0.267, 14.999, -0.152)",
+	  "Xmas": true
+    },
+    {
+      "Start Position": "(-18.435, 5.264, -30.984)",
+      "End Position": "(0.267, 14.999, -0.152)",
+	  "Xmas": true
+    },
+    {
+      "Start Position": "(7.644, 5.264, -35.336)",
+      "End Position": "(0.267, 14.999, -0.152)",
+	  "Xmas": true
+    },
+    {
+      "Start Position": "(30.842, 5.264, -18.778)",
+      "End Position": "(0.267, 14.999, -0.152)",
+	  "Xmas": true
+    },
+    {
+      "Start Position": "(35.182, 5.264, 7.257)",
+      "End Position": "(0.267, 14.999, -0.152)",
+	  "Xmas": true
+    },
+  ],
+  "Card Doors": [],
+  "Custom Doors": [],
+  "Check Positions": [],
+  "Landscape Check Positions": [],
+  "Fire Points": [],
+  "Override offsets": {
+     "assets/bundled/prefabs/autospawn/monument/ice_lakes/ice_lake_3.prefab": {
+       "Position": "(0, 0.16, 30)",
+       "Rotation": ""
+      }
+  }
+}

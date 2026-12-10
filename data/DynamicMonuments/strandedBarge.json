@@ -1,0 +1,129 @@
+{
+  "Offset": "(0, 0.66, 0)",
+  "Rotation": "(0, 0, 0)",
+  "Internal radius": 45,
+  "External radius": 22.5,
+  "Building Block": true,
+  "Maximum upward deviation in height" : 1.5,
+  "Maximum downward deviation in height" : 20,
+  "Building blocks": [],
+  "Regular Entities": [
+    {
+      "Prefab": "assets/content/structures/harbor/cranes/harbor_container_block.prefab",
+      "Skin": 0,
+      "Position": "(12.12037, -1.146057, -13.05589)",
+      "Rotation": "(0.00, 177.41, 0.00)"
+    },
+    {
+      "Prefab": "assets/bundled/prefabs/modding/admin/admin_rock_formation_a.prefab",
+      "Skin": 0,
+      "Position": "(-13.01794, -13.26715, -13.93748)",
+      "Rotation": "(352.47, 103.48, 30.82)"
+    },
+    {
+      "Prefab": "assets/bundled/prefabs/modding/admin/admin_rock_formation_a.prefab",
+      "Skin": 0,
+      "Position": "(17.06372, -2.885162, 2.214317)",
+      "Rotation": "(338.86, 91.70, 184.53)"
+    },
+    {
+      "Prefab": "assets/content/structures/harbor/cranes/harbor_container_block.prefab",
+      "Skin": 0,
+      "Position": "(-14.70544, -2.099838, 13.92141)",
+      "Rotation": "(0.00, 4.79, 0.00)"
+    },
+	{
+      "Prefab": "assets/content/props/shipping_containers/door.hinged.shipping_container.prefab",
+      "Skin": 0,
+      "Position": "(3.905056, 1.528839, -3.634104)",
+      "Rotation": "(352.26, 159.77, 358.29)"
+    },
+    {
+      "Prefab": "assets/content/props/shipping_containers/door.hinged.shipping_container.prefab",
+      "Skin": 0,
+      "Position": "(0.8210266, 0.3169556, 4.733697)",
+      "Rotation": "(7.74, 339.77, 1.71)"
+    },    
+  ],
+  "Decor Entities": [
+    {
+      "Prefab": "assets/content/props/shipping_containers/harbor_dynamic_container.prefab",
+      "Skin": 0,
+      "Position": "(2.363041, 0.9228973, 0.5497966)",
+      "Rotation": "(1.69, 249.54, 352.26)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/divesite/divesite_b.prefab",
+      "Skin": 0,
+      "Position": "(3.538456, -2.389648, 0.2231365)",
+      "Rotation": "(3.72, 29.45, 7.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_600_corner_a.prefab",
+      "Skin": 0,
+      "Position": "(-7.005123, 0.485733, -1.449349)",
+      "Rotation": "(353.60, 183.56, 355.32)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_600_corner_a.prefab",
+      "Skin": 0,
+      "Position": "(-1.942134, 0.6079254, 0.759727)",
+      "Rotation": "(3.60, 264.16, 352.94)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_600_corner_a.prefab",
+      "Skin": 0,
+      "Position": "(15.05542, 1.675751, 2.650444)",
+      "Rotation": "(6.89, 357.02, 3.92)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_600_corridor_double_a.prefab",
+      "Skin": 0,
+      "Position": "(14.16614, 2.115341, -1.88871)",
+      "Rotation": "(4.62, 272.76, 353.55)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_600_corridor_double_a.prefab",
+      "Skin": 0,
+      "Position": "(13.81421, 1.7724, 0.8149333)",
+      "Rotation": "(6.52, 292.52, 355.49)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_600_corridor_double_b.prefab",
+      "Skin": 0,
+      "Position": "(9.653813, 1.365204, 1.619895)",
+      "Rotation": "(4.86, 19.61, 6.26)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/junkpile_water/junkpile_water_b.prefab",
+      "Skin": 0,
+      "Position": "(-9.695064, -0.6660461, -13.08408)",
+      "Rotation": "(0.00, 289.77, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/junkpile_water/junkpile_water_b.prefab",
+      "Skin": 0,
+      "Position": "(-4.01379, -0.6660461, 17.96932)",
+      "Rotation": "(0.00, 38.10, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/junkpile_water/junkpile_water_a.prefab",
+      "Skin": 0,
+      "Position": "(-25.96423, -0.6660461, -14.72483)",
+      "Rotation": "(0.00, 36.66, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/junkpile_water/junkpile_water_a.prefab",
+      "Skin": 0,
+      "Position": "(13.60181, -0.6660461, 13.0454)",
+      "Rotation": "(0.00, 326.17, 0.00)"
+    }
+  ],
+  "Painted Entities": [],
+  "Scaled Decor Entities": [],
+  "Wire Datas": [],
+  "Card Doors": [],
+  "Custom Doors": [],
+  "Check Positions": [],
+  "Fire Points": []
+}

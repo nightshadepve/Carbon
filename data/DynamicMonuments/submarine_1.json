@@ -1,0 +1,160 @@
+{
+  "Offset": "(0, 0.23, 0)",
+  "Rotation": "(0, 0, 0)",
+  "Internal radius": 15,
+  "External radius": 30,
+  "Building Block": true,
+  "Building blocks": [],
+  "Maximum upward deviation in height" : 1.5,
+  "Maximum downward deviation in height" : 20,
+  "Regular Entities": [
+    {
+      "Prefab": "assets/scenes/prefabs/trainyard/subents/coaling_tower_ore_storage.entity.prefab",
+      "Skin": 0,
+      "Position": "(-0.07936851, 0.1225128, 8.330012)",
+      "Rotation": "(331.13, 336.37, 193.15)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/summer_dlc/beach_chair/beachparasol.deployed.prefab",
+      "Skin": 0,
+      "Position": "(2.030674, -2.172302, -7.687197)",
+      "Rotation": "(0.00, 149.07, 0.00)"
+    },
+    {
+      "Prefab": "assets/scenes/prefabs/trainyard/subents/coaling_tower_fuel_storage.entity.prefab",
+      "Skin": 0,
+      "Position": "(7.588074, 0.1050873, 6.733377)",
+      "Rotation": "(90.00, 78.44, 0.00)"
+    },
+    {
+      "Prefab": "assets/scenes/prefabs/trainyard/subents/coaling_tower_fuel_storage.entity.prefab",
+      "Skin": 0,
+      "Position": "(12.71726, -0.6945038, 7.803653)",
+      "Rotation": "(270.00, 78.44, 0.00)"
+    },
+    {
+      "Prefab": "assets/scenes/prefabs/trainyard/subents/coaling_tower_fuel_storage.entity.prefab",
+      "Skin": 0,
+      "Position": "(-1.948986, -0.6945038, 10.08451)",
+      "Rotation": "(270.00, 144.23, 0.00)"
+    },
+    {
+      "Prefab": "assets/scenes/prefabs/trainyard/subents/coaling_tower_fuel_storage.entity.prefab",
+      "Skin": 0,
+      "Position": "(-5.028375, 0.1050873, 14.32398)",
+      "Rotation": "(90.00, 144.23, 0.00)"
+    },
+	{
+      "Prefab": "assets/bundled/prefabs/autospawn/resource/v3_bushes_temp/bush_spicebush_a.prefab",
+      "Skin": 0,
+      "Position": "(-12.347, -0.121, -3.629)",
+      "Rotation": "(0.00, 149.072, 0.00)"
+    },
+	{
+      "Prefab": "assets/bundled/prefabs/autospawn/resource/v3_bushes_temp/bush_spicebush_a.prefab",
+      "Skin": 0,
+      "Position": "(-4.770, 0.752, 3.722)",
+      "Rotation": "(0, 201.655, 0)"
+    },
+	{
+      "Prefab": "assets/bundled/prefabs/autospawn/resource/v3_bushes_temp/bush_spicebush_a.prefab",
+      "Skin": 0,
+      "Position": "(0.489, -1.164, -2.011)",
+      "Rotation": "(0.00, 149.072, 0.00)"
+    },
+	{
+      "Prefab": "assets/bundled/prefabs/autospawn/resource/v3_bushes_temp/bush_spicebush_a.prefab",
+      "Skin": 0,
+      "Position": "(0.489, -1.164, -2.011)",
+      "Rotation": "(0.00, 149.072, 0.00)"
+    },
+	{
+      "Prefab": "assets/bundled/prefabs/autospawn/resource/v3_bushes_temp/bush_spicebush_a.prefab",
+      "Skin": 0,
+      "Position": "(3.978, 3.177, -0.706)",
+      "Rotation": "(0.00, 149.072, 0.00)"
+    },
+	{
+      "Prefab": "assets/bundled/prefabs/autospawn/resource/v3_bushes_temp/bush_spicebush_a.prefab",
+      "Skin": 0,
+      "Position": "(6.888, 0.488, -6.310)",
+      "Rotation": "(0.00, 149.072, 0.00)"
+    },
+  ],
+  "Decor Entities": [
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_600_corridor_double_b.prefab",
+      "Skin": 0,
+      "Position": "(-10.51203, -0.008773804, -3.142559)",
+      "Rotation": "(0.00, 61.12, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/junkpile_water/junkpile_water_b.prefab",
+      "Skin": 0,
+      "Position": "(-8.141, 0, 5.863)",
+      "Rotation": "(0.00, 158.184, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/junkpile_water/junkpile_water_c.prefab",
+      "Skin": 0,
+      "Position": "(-9.314, 0, -2.141)",
+      "Rotation": "(0.00, 102.278, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/junkpile_water/junkpile_water_c.prefab",
+      "Skin": 0,
+      "Position": "(3.634, 0, 3.699)",
+      "Rotation": "(0.00, 348.248, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/junkpile_water/junkpile_water_c.prefab",
+      "Skin": 0,
+      "Position": "(-3.468, 0, -3.060)",
+      "Rotation": "(0.00, 172.692, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/junkpile_water/junkpile_water_b.prefab",
+      "Skin": 0,
+      "Position": "(12.452, 0, -0.170)",
+      "Rotation": "(0.00, 81.649, 0.00)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/junkpile_water/junkpile_water_a.prefab",
+      "Skin": 0,
+      "Position": "(7.166, 0, -8.180)",
+      "Rotation": "(0.00, 15.785, 0.00)"
+    }
+  ],
+  "Painted Entities": [],
+  "Scaled Decor Entities": [
+    {
+      "Prefab": "assets/content/vehicles/submarine/submarineduo.entity.prefab",
+      "Skin": 0,
+	  "Scale": 3,
+	  "Sphere Offset": "(0, -5, 0)",
+      "Position": "(6.181, -1.213, -2.558)",
+      "Rotation": "(352.614, 118.050, 358.767)"
+    },
+	{
+      "Prefab": "assets/content/vehicles/submarine/submarineduo.entity.prefab",
+      "Skin": 0,
+      "Scale": 3,
+	  "Sphere Offset": "(0, -5, 0)",
+      "Position": "(-0.001, -2.033, 0.739)",
+      "Rotation": "(352.614, 118.050, 358.767)"
+    },
+	{
+      "Prefab": "assets/prefabs/ammo/torpedo/torpedostraight.prefab",
+      "Skin": 0,
+	  "Scale": 3,
+	  "Sphere Offset": "(0, -5, 0)",
+      "Position": "(-1.025, 1.200, 0.374)",
+      "Rotation": "(28.680, 68.131, 4.376)"
+    }
+  ],
+  "Wire Datas": [],
+  "Card Doors": [],
+  "Custom Doors": [],
+  "Check Positions": [],
+  "Fire Points": []
+}

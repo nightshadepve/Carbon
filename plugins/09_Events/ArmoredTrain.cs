@@ -22,7 +22,7 @@ using Random = UnityEngine.Random;
 
 namespace Oxide.Plugins
 {
-    [Info("ArmoredTrain", "Adem", "2.1.0")]
+    [Info("ArmoredTrain", "Adem", "2.1.1")]
     public class ArmoredTrain : RustPlugin
     {
         #region Variables
@@ -78,6 +78,9 @@ namespace Oxide.Plugins
         
         private Coroutine _autoEventCoroutine;
         private Coroutine _delayedEventStartCoroutine;
+        
+        private readonly Dictionary<string, byte[]> _signImages = new Dictionary<string, byte[]>();
+        private readonly HashSet<NetworkableId> _paintedEntityIds = new HashSet<NetworkableId>();
         #endregion Variablesa
 
         #region ExternalAPI
@@ -191,6 +194,7 @@ namespace Oxide.Plugins
             if (_autoEventCoroutine != null)
                 ServerMgr.Instance.StopCoroutine(_autoEventCoroutine);
             
+            SignPainter.ClearSignImages();
             _ins = null;
         }
 
@@ -2814,11 +2818,22 @@ namespace Oxide.Plugins
                     _wagonCustomizer.DestroyCustomizer();
 
                 KillTrain();
+                SignPainter.ClearSignImages();
                 Destroy(this);
             }
 
             private void KillTrain()
             {
+                if (_driver.IsExists())
+                {
+                    BaseMountable mountable = _driver.GetMounted();
+                    if (mountable.IsExists())
+                        mountable.DismountPlayer(_driver, true);
+
+                    if (_driver.IsExists())
+                        _driver.Kill();
+                }
+                
                 foreach (WagonData wagonData in _wagonDatas)
                     if (wagonData.TrainCar.IsExists())
                         wagonData.TrainCar.DismountAllPlayers();
@@ -2830,11 +2845,6 @@ namespace Oxide.Plugins
                         AutoTurret.interferenceUpdateList.Remove(autoTurret);
                         autoTurret.Kill();
                     }
-                }
-
-                if (_driver.IsExists())
-                {
-                    _driver.Kill();
                 }
 
                 foreach (NpcData npcData in _npcDatas)
@@ -2973,6 +2983,11 @@ namespace Oxide.Plugins
             private CustomFirework _customFirework;
             private bool _isLightEnable;
 
+            public static bool IsCustomizationCanApplied()
+            {
+                return _customizeProfile != null && _customizeProfile.WagonPresets != null && _customizeProfile.WagonPresets.Count > 0;
+            }
+
             public static void LoadCurrentCustomizationProfile()
             {
                 _customizeProfile = null;
@@ -2982,14 +2997,20 @@ namespace Oxide.Plugins
                     return;
 
                 _customizeProfile = LoadProfile(profileName);
-
+                
                 if (!IsCustomizationCanApplied())
+                {
                     NotifyManager.PrintError(null, "DataFileNotFound_Exeption", profileName);
-            }
-
-            public static bool IsCustomizationCanApplied()
-            {
-                return _customizeProfile != null && _customizeProfile.WagonPresets != null && _customizeProfile.WagonPresets.Count > 0;
+                    return;
+                }
+                
+                foreach (WagonCustomizationData customizationData in _customizeProfile.WagonPresets)
+                {
+                    if (customizationData == null || customizationData.SignConfigs == null || customizationData.SignConfigs.Count == 0)
+                        continue;
+                    
+                    SignPainter.LoadImages(customizationData.SignConfigs);
+                }
             }
 
             private static CustomizeProfile LoadProfile(string profileName)
@@ -3124,7 +3145,7 @@ namespace Oxide.Plugins
             {
                 if (decorEntityConfig is PaintedSignConfig paintedSignConfig)
                     if (_ins._config.CustomizationConfig.IsNeonSignsEnable)
-                        SignPainter.UpdateNeonSign(neonSign, paintedSignConfig.ImageName);
+                        SignPainter.UpdateSign(neonSign, paintedSignConfig.ImageName);
 
                 _neonSigns.Add(neonSign);
             }
@@ -3668,167 +3689,6 @@ namespace Oxide.Plugins
                                 }
                             }
                         };
-                }
-            }
-
-            private static class SignPainter
-            {
-                private static readonly string ImagePath = $"{_ins.Name}/Images/";
-
-                public static void UpdateNeonSign(NeonSign neonSign, string imageName)
-                {
-                    if (imageName != "")
-                        ServerMgr.Instance.StartCoroutine(LoadImage(neonSign, imageName));
-
-                    neonSign.UpdateFromInput(100, 0);
-                }
-
-                private static IEnumerator LoadImage(NeonSign neonSign, string imageName)
-                {
-                    string url = "file://" + Interface.Oxide.DataDirectory + Path.DirectorySeparatorChar + ImagePath + imageName + ".png";
-                    using UnityWebRequest unityWebRequest = UnityWebRequestTexture.GetTexture(url);
-                    yield return unityWebRequest.SendWebRequest();
-                    
-                    if (unityWebRequest.result == UnityWebRequest.Result.Success)
-                    {
-                        neonSign.EnsureInitialized();
-                        Texture2D tex = DownloadHandlerTexture.GetContent(unityWebRequest);
-                        byte[] bt = tex.EncodeToPNG();
-                        Array.Resize(ref neonSign.textureIDs, 1);
-                        uint textureIndex = 0;
-                        uint textureId = FileStorage.server.StoreByCrc(neonSign.net.ID, FileStorage.Type.png, bt);
-
-                        neonSign.textureIDs[textureIndex] = textureId;
-                        neonSign.SendNetworkUpdate();
-                    }
-                }
-            }
-
-            public static class PatternFireworkSignSaver
-            {
-                private static readonly HashSet<string> Symbol2 = new HashSet<string>
-                {
-                    "(0.01, 0.85, 0.00)",
-                    "(0.00, 1.00, 0.00)",
-                    "(0.13, 1.00, 0.00)",
-                    "(0.28, 1.00, 0.00)",
-                    "(0.43, 1.00, 0.00)",
-                    "(0.43, 0.85, 0.00)",
-                    "(0.43, 0.71, 0.00)",
-                    "(0.33, 0.59, 0.00)",
-                    "(0.22, 0.50, 0.00)",
-                    "(0.11, 0.41, 0.00)",
-                    "(0.04, 0.29, 0.00)",
-                    "(0.04, 0.15, 0.00)",
-                    "(0.04, 0.02, 0.00)",
-                    "(0.19, 0.02, 0.00)",
-                    "(0.33, 0.03, 0.00)",
-                    "(0.48, 0.04, 0.00)",
-                };
-
-                private static readonly HashSet<string> Symbol0 = new HashSet<string>
-                {
-                    "(0.01, 0.85, 0.00)",
-                    "(0.00, 1.00, 0.00)",
-                    "(0.13, 1.00, 0.00)",
-                    "(0.28, 1.00, 0.00)",
-                    "(0.43, 1.00, 0.00)",
-                    "(0.43, 0.85, 0.00)",
-                    "(0.44, 0.71, 0.00)",
-                    "(0.01, 0.71, 0.00)",
-                    "(0.02, 0.56, 0.00)",
-                    "(0.03, 0.42, 0.00)",
-                    "(0.04, 0.29, 0.00)",
-                    "(0.04, 0.15, 0.00)",
-                    "(0.04, 0.02, 0.00)",
-                    "(0.19, 0.02, 0.00)",
-                    "(0.33, 0.03, 0.00)",
-                    "(0.46, 0.03, 0.00)",
-                    "(0.44, 0.56, 0.00)",
-                    "(0.45, 0.41, 0.00)",
-                    "(0.46, 0.26, 0.00)",
-                    "(0.46, 0.16, 0.00)",
-                };
-
-                private static readonly HashSet<string> Symbol4 = new HashSet<string>()
-                {
-                    "(0.01, 0.85, 0.00)",
-                    "(0.00, 1.00, 0.00)",
-                    "(0.32, 0.56, 0.00)",
-                    "(0.17, 0.56, 0.00)",
-                    "(0.43, 1.00, 0.00)",
-                    "(0.43, 0.85, 0.00)",
-                    "(0.44, 0.71, 0.00)",
-                    "(0.01, 0.71, 0.00)",
-                    "(0.02, 0.56, 0.00)",
-                    "(0.46, 0.03, 0.00)",
-                    "(0.44, 0.56, 0.00)",
-                    "(0.45, 0.41, 0.00)",
-                    "(0.46, 0.26, 0.00)",
-                    "(0.46, 0.16, 0.00)",
-                };
-
-                public static void UpdatePatternFirework(PatternFirework patternFirework)
-                {
-                    patternFirework.Design?.Dispose();
-                    patternFirework.MaxStars = 1000;
-                    patternFirework.Design = new Design();
-                    patternFirework.Design.stars = new List<Star>();
-
-                    Print2024(patternFirework);
-                    patternFirework.SendNetworkUpdateImmediate();
-                }
-
-                private static void Print2024(PatternFirework patternFirework)
-                {
-                    float x0 = -2;
-
-                    PrintSymbol(Symbol2, patternFirework, ref x0);
-                    PrintSymbol(Symbol0, patternFirework, ref x0);
-                    PrintSymbol(Symbol2, patternFirework, ref x0);
-                    PrintSymbol(Symbol4, patternFirework, ref x0);
-                }
-
-                private static void PrintSymbol(HashSet<string> symbol, PatternFirework patternFirework, ref float x0)
-                {
-                    float newX0 = float.MinValue;
-
-                    foreach (string coord in symbol)
-                    {
-                        Vector3 position = coord.ToVector3();
-
-                        if (position.x + x0 > newX0)
-                            newX0 = position.x + x0;
-
-                        patternFirework.Design.stars.Add
-                        (
-                            new Star
-                            {
-                                color = new Color(1, 0, 0),
-                                position = new Vector2(position.x + x0, position.y)
-                            }
-                        );
-                    }
-
-                    x0 = newX0 + 0.25f;
-                }
-
-                public static void ShowStarsCoordinatesOfRegularPaint(PatternFirework patternFirework)
-                {
-                    foreach (Star start in patternFirework.Design.stars)
-                    {
-                        Vector3 starPosition = new Vector3(start.position.x, start.position.y, 0) + new Vector3(1, 0, 0);
-                        _ins.Puts(starPosition.ToString());
-                    }
-                }
-
-                public static void ShowStarsCoordinatesOfCustomPaint(PatternFirework patternFirework)
-                {
-                    foreach (Star start in patternFirework.Design.stars)
-                    {
-                        Vector3 starPosition = new Vector3(start.position.x, start.position.y, 0) + new Vector3(2, 0, 0);
-                        _ins.Puts(starPosition.ToString());
-                    }
                 }
             }
         }
@@ -5506,6 +5366,75 @@ namespace Oxide.Plugins
                 BasePlayer player = BasePlayer.FindByID(userID);
                 if (player != null)
                     NotifyManager.SendMessageToPlayer(player, "SendEconomy", _ins._config.Prefix, amount);
+            }
+        }
+        
+        private static class SignPainter
+        {
+            public static void LoadImages(HashSet<string> imageNames)
+            {
+                foreach (string imageName in imageNames)
+                {
+                    if (_ins._signImages.ContainsKey(imageName))
+                        continue;
+
+                    ServerMgr.Instance.StartCoroutine(LoadImage(imageName));
+                }
+            }
+            
+            public static void LoadImages(HashSet<PaintedSignConfig> paintedEntityDatas)
+            {
+                foreach (PaintedSignConfig paintedEntityData in paintedEntityDatas)
+                {
+                    if (paintedEntityData == null || paintedEntityData.ImageName == null)
+                        continue;
+                    
+                    if (_ins._signImages.ContainsKey(paintedEntityData.ImageName))
+                        continue;
+                
+                    ServerMgr.Instance.StartCoroutine(LoadImage(paintedEntityData.ImageName));
+                }
+            }
+            
+            private static IEnumerator LoadImage(string imageName)
+            {
+                string imagePath = $"{_ins.Name}/Images/";
+                string url = "file://" + Interface.Oxide.DataDirectory + Path.DirectorySeparatorChar + imagePath + imageName + ".png";
+                using UnityWebRequest unityWebRequest = UnityWebRequestTexture.GetTexture(url);
+                yield return unityWebRequest.SendWebRequest();
+                if (unityWebRequest.result != UnityWebRequest.Result.Success) 
+                    yield break;
+                
+                Texture2D texture = DownloadHandlerTexture.GetContent(unityWebRequest);
+                byte[] imagePng = texture.EncodeToPNG();
+                _ins._signImages.TryAdd(imageName, imagePng);
+                UnityEngine.Object.DestroyImmediate(texture);
+            }
+
+            public static void UpdateSign(Signage signage, string imageName)
+            {
+                if (signage == null || signage.net == null)
+                    return;
+                
+                if (string.IsNullOrEmpty(imageName) || !_ins._signImages.TryGetValue(imageName, out byte[] png))
+                    return;
+                
+                uint textureId = FileStorage.server.Store(signage.net.ID, 0, FileStorage.Type.png, png);
+                _ins._paintedEntityIds.Add(signage.net.ID);
+                signage.EnsureInitialized();
+                signage.textureIDs[0] = textureId;
+                signage.SendNetworkUpdate();
+                
+                if (signage is NeonSign)
+                    signage.UpdateFromInput(100, 0);
+            }
+            
+            public static void ClearSignImages()
+            {
+                foreach (NetworkableId entityId in _ins._paintedEntityIds)
+                    FileStorage.server.RemoveAll(entityId);
+
+                _ins._paintedEntityIds.Clear();
             }
         }
         #endregion Classes
@@ -7379,7 +7308,7 @@ namespace Oxide.Plugins
             {
                 return new PluginConfig()
                 {
-                    VersionConfig = new VersionNumber(2, 1, 0),
+                    VersionConfig = new VersionNumber(2, 1, 1),
                     Prefix = "[ArmoredTrain]",
                     MainConfig = new MainConfig
                     {
@@ -7421,8 +7350,8 @@ namespace Oxide.Plugins
                     },
                     CustomizationConfig = new CustomizationConfig
                     {
-                        IsHalloween = true,
-                        IsChristmas = false,
+                        IsHalloween = false,
+                        IsChristmas = true,
                         IsElectricFurnacesEnable = false,
                         IsBoilersEnable = true,
                         IsFireEnable = true,

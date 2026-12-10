@@ -1,0 +1,1871 @@
+{
+  "Offset": "(-0.15, 2.9, -20.235)",
+  "Rotation": "(0, 0, 0)",
+  "Internal radius": 65.0,
+  "External radius": 65.0,
+  "Building Block": true,
+  "Building blocks": [
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(17.89633, -2.953873, -5.212088)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(14.85984, 0.04612732, -5.212086)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(14.89633, -2.953873, -5.212086)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(11.89634, -2.953873, -5.212086)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(8.896336, 0.04612732, -5.212084)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(8.896336, -2.953873, -5.212084)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(0.2474131, 0.01243591, -5.212083)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(0.2474131, -2.954529, -5.212083)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-11.10366, -2.951385, -5.212082)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-14.01161, 0.0486145, -5.212082)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-14.10366, -2.951385, -5.212082)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-8.10366, 0.0486145, -5.212081)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-8.10366, -2.951385, -5.212081)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-17.10366, -2.951385, -5.21208)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(1.649573, 0.01046753, -3.712084)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(1.649573, -2.95845, -3.712084)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-1.156334, 0.0124054, -3.712084)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-1.156334, -2.956528, -3.712084)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(17.90347, -0.05444336, -3.709799)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(14.90348, -0.05444336, -3.709798)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(11.90348, -0.05444336, -3.709797)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(8.903477, -0.05444336, -3.709796)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(0.2466199, 2.904465, -3.709795)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(0.2466199, -0.05509949, -3.709795)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(-8.11428, -0.05195618, -3.709793)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(-14.11428, -0.05195618, -3.709793)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(-11.11428, -0.05195618, -3.709793)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(-17.11428, -0.05195618, -3.709792)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(14.8588, 2.945541, -3.707906)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(8.895298, 2.945541, -3.707904)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(-8.107993, 2.948029, -3.707901)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(-14.01595, 2.948029, -3.707901)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(16.29202, 0.04309082, -3.705098)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(10.29514, 0.04309082, -3.705097)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(13.4979, 0.04309082, -3.705097)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(7.497352, 0.04309082, -3.705096)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-9.503379, 0.04559326, -3.705094)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-6.70925, 0.04559326, -3.705094)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-12.70613, 0.04559326, -3.705093)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-15.50392, 0.04559326, -3.705092)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(7.504737, -2.988312, -3.659)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(-6.711447, -2.985809, -3.658997)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(17.89633, -2.953873, -2.212087)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(14.85984, 0.04612732, -2.212087)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(14.89633, -2.953873, -2.212087)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(11.89633, -2.953873, -2.212086)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(8.896336, 0.04612732, -2.212086)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(8.896336, -2.953873, -2.212086)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(0.2474136, 0.01243591, -2.212084)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(0.2474136, -2.954529, -2.212084)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-8.10366, 0.0486145, -2.212082)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-8.10366, -2.951385, -2.212082)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-11.10366, -2.951385, -2.212082)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-14.01161, 0.0486145, -2.212082)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-14.10366, -2.951385, -2.212082)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-17.10366, -2.951385, -2.212081)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(7.487586, -2.955261, -0.7500651)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-6.700459, -2.955261, -0.7500623)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor.frame/floor.frame.prefab",
+      "Skin": 10223,
+      "Position": "(14.86765, -0.05311584, -0.7441154)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor.frame/floor.frame.prefab",
+      "Skin": 10223,
+      "Position": "(11.90164, -0.05232239, -0.7441149)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor.frame/floor.frame.prefab",
+      "Skin": 10223,
+      "Position": "(8.933749, -0.05198669, -0.7441143)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor.frame/floor.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-8.154441, -0.05311584, -0.7441113)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor.frame/floor.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-11.1205, -0.05232239, -0.7441108)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor.frame/floor.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-14.0884, -0.05198669, -0.7441102)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(1.649574, -2.95845, -0.7204314)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-1.156333, -2.956528, -0.7204309)",
+      "Rotation": "(0.00, 0.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(0.2466204, -0.05581665, -0.7198512)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(17.78164, -0.0556488, -0.6896268)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(-17.03688, -0.05387878, -0.6844783)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(0.2480855, -2.964203, 0.7758757)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(14.89633, -2.953873, 0.7879122)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(11.89633, -2.953873, 0.7879128)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(8.896338, -2.953873, 0.7879133)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(0.2474142, -2.954529, 0.7879149)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-8.103657, -2.951385, 0.7879164)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-11.10366, -2.951385, 0.7879169)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-14.10366, -2.951385, 0.7879174)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(7.485022, -2.957275, 2.270473)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-6.703022, -2.957275, 2.270475)",
+      "Rotation": "(0.00, 180.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(17.8975, -0.05444336, 2.2902)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(11.89749, -0.05444336, 2.290201)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(14.89749, -0.05444336, 2.290201)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(8.897498, -0.05444336, 2.290202)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(-8.114277, -0.05195618, 2.290204)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(-11.11428, -0.05195618, 2.290205)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(-14.11428, -0.05195618, 2.290206)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/floor/floor.prefab",
+      "Skin": 10225,
+      "Position": "(-17.11427, -0.05195618, 2.290207)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(14.92313, -2.964203, 3.781075)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(8.928626, -2.964203, 3.781077)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(-8.162434, -2.964203, 3.78108)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(-14.15694, -2.964203, 3.781081)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.doorway/wall.doorway.prefab",
+      "Skin": 10225,
+      "Position": "(11.89634, -2.956802, 3.785669)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.doorway/wall.doorway.prefab",
+      "Skin": 10225,
+      "Position": "(-11.10366, -2.956711, 3.787077)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(14.89633, -2.953873, 3.787911)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(11.89634, -2.953873, 3.787912)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(8.896338, -2.953873, 3.787913)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-8.103657, -2.951385, 3.787915)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-11.10366, -2.951385, 3.787916)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-14.10366, -2.951385, 3.787917)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(7.777443, 7.989655, 9.080684)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(4.777445, 7.989655, 9.080684)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(1.777445, 7.989655, 9.080684)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-1.222555, 7.989655, 9.080687)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-4.222553, 7.989655, 9.080687)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-7.222552, 7.989655, 9.080687)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(7.768044, 7.986267, 9.082561)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(4.768045, 7.986267, 9.082561)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(1.768045, 7.986267, 9.082561)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(-1.231954, 7.986267, 9.082563)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(-4.231952, 7.986267, 9.082563)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(-7.21065, 7.986267, 9.082563)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(7.768044, 7.986267, 9.266521)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(4.768045, 7.986267, 9.266521)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(1.768045, 7.986267, 9.266521)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(-1.231954, 7.986267, 9.266523)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(-4.231952, 7.986267, 9.266523)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall/wall.prefab",
+      "Skin": 10225,
+      "Position": "(-7.212237, 7.986267, 9.266523)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(7.778419, 7.989822, 9.270579)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(4.778421, 7.989822, 9.270579)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(1.778421, 7.989822, 9.270579)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-1.221578, 7.989822, 9.270582)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-4.221576, 7.989822, 9.270582)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-7.221576, 7.989822, 9.270582)",
+      "Rotation": "(0.00, 90.00, 0.00)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(1.775919, 7.989822, 11.04524)",
+      "Rotation": "(0.00, 90.00, 323.33)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-1.22408, 7.989822, 11.04524)",
+      "Rotation": "(0.00, 90.00, 323.33)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(7.775917, 7.989822, 11.04524)",
+      "Rotation": "(0.00, 90.00, 323.33)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(4.775919, 7.989822, 11.04524)",
+      "Rotation": "(0.00, 90.00, 323.33)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-4.224079, 7.989822, 11.04524)",
+      "Rotation": "(0.00, 90.00, 323.33)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    },
+    {
+      "Prefab": "assets/prefabs/building core/wall.frame/wall.frame.prefab",
+      "Skin": 10223,
+      "Position": "(-7.224078, 7.989822, 11.04524)",
+      "Rotation": "(0.00, 90.00, 323.33)",
+      "Grade [0 - 4]": 2,
+      "Color": 0
+    }
+  ],
+  "Regular Entities": [
+    {
+      "Prefab": "assets/prefabs/deployable/signs/sign.post.town.roof.prefab",
+      "Skin": 0,
+      "Position": "(9.145237, -2.972366, -11.50931)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/ladder.wall.wood/ladder.wooden.wall.prefab",
+      "Skin": 0,
+      "Position": "(0.2838522, -1.462753, 1.180966)",
+      "Rotation": "(349.48, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/ladder.wall.wood/ladder.wooden.wall.prefab",
+      "Skin": 0,
+      "Position": "(8.935645, -1.462753, 4.148126)",
+      "Rotation": "(349.48, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/ladder.wall.wood/ladder.wooden.wall.prefab",
+      "Skin": 0,
+      "Position": "(-8.112934, -1.462753, 4.14813)",
+      "Rotation": "(349.48, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/bundled/prefabs/static/hobobarrel_static_alwayson.prefab",
+      "Skin": 0,
+      "Position": "(1.390623, -2.942017, 4.249946)",
+      "Rotation": "(0.00, 131.59, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/neon_sign/sign.neon.xl.prefab",
+      "Skin": 0,
+      "Position": "(-7.199237, 8.226944, 8.98)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/neon_sign/sign.neon.xl.prefab",
+      "Skin": 0,
+      "Position": "(-4.19643, 8.226944, 8.98)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/neon_sign/sign.neon.xl.prefab",
+      "Skin": 0,
+      "Position": "(-1.219137, 8.226944, 8.98)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/neon_sign/sign.neon.xl.prefab",
+      "Skin": 0,
+      "Position": "(1.807352, 8.226944, 8.98)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/neon_sign/sign.neon.xl.prefab",
+      "Skin": 0,
+      "Position": "(4.777872, 8.226944, 8.98)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/xmas/neon_sign/sign.neon.xl.prefab",
+      "Skin": 0,
+      "Position": "(7.804237, 8.226944, 8.98)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/io/electric/switches/fusebox/fusebox.prefab",
+      "Skin": 0,
+      "Position": "(1.805, 6.483, 8.93)",
+      "Rotation": "(0.00, 180, 0.00)"
+    }
+  ],
+  "Decor Entities": [
+    {
+      "Prefab": "assets/prefabs/misc/desertbasedwelling/desert_dwelling_single_r.prefab",
+      "Skin": 0,
+      "Position": "(-13.09963, -3.001053, -15.1797)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/desertbasedwelling/desert_dwelling_single_k.prefab",
+      "Skin": 0,
+      "Position": "(13.17289, -7.443558, -8.561066)",
+      "Rotation": "(0.00, 270.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(0.3744261, -2.923309, -11.38993)",
+      "Rotation": "(0.00, 270.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 939333522,
+      "Position": "(0.3274901, -1.695435, -11.30044)",
+      "Rotation": "(0.00, 90.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(0.3744265, -2.923309, -9.096203)",
+      "Rotation": "(0.00, 270.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 939333522,
+      "Position": "(0.1305301, -2.93132, -9.023922)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 939333522,
+      "Position": "(0.5234743, -2.93132, -9.023922)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(17.59732, -0.1461487, -5.189459)",
+      "Rotation": "(90.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(14.61716, -0.1461487, -5.189457)",
+      "Rotation": "(90.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(11.62107, -0.1461487, -5.189457)",
+      "Rotation": "(90.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(8.882298, -0.1461487, -5.189456)",
+      "Rotation": "(90.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(-11.22652, -0.1436462, -5.189453)",
+      "Rotation": "(90.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(-14.22261, -0.1436462, -5.189453)",
+      "Rotation": "(90.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(-8.24636, -0.1436462, -5.189453)",
+      "Rotation": "(90.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(-16.96139, -0.1436462, -5.189452)",
+      "Rotation": "(90.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 939333522,
+      "Position": "(1.073035, -2.845383, -6.489823)",
+      "Rotation": "(0.00, 114.65, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 939333522,
+      "Position": "(-0.4710318, -2.974457, -6.489823)",
+      "Rotation": "(0.00, 243.45, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(11.99985, -3.027786, -5.99384)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(17.71103, -3.027786, -5.993839)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(14.87796, -3.027786, -5.993839)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(9.037022, -3.027786, -5.993838)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(-10.99349, -3.025299, -5.993835)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(-8.160422, -3.025299, -5.993835)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(-13.8716, -3.025299, -5.993834)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.metal.prefab",
+      "Skin": 0,
+      "Position": "(-16.83443, -3.025299, -5.993834)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/wall.external.high.stone/wall.external.high.stone.prefab",
+      "Skin": 0,
+      "Position": "(10.64457, -1.024551, -4.583851)",
+      "Rotation": "(348.13, 180.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/wall.external.high.stone/wall.external.high.stone.prefab",
+      "Skin": 0,
+      "Position": "(16.7012, -1.024551, -4.583851)",
+      "Rotation": "(348.13, 180.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/wall.external.high.stone/wall.external.high.stone.prefab",
+      "Skin": 0,
+      "Position": "(-9.987632, -1.022049, -4.583847)",
+      "Rotation": "(348.13, 180.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/wall.external.high.stone/wall.external.high.stone.prefab",
+      "Skin": 0,
+      "Position": "(-15.82064, -1.022049, -4.583845)",
+      "Rotation": "(348.13, 180.00, 180.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/wall.frame.fence/wall.frame.fence.prefab",
+      "Skin": 0,
+      "Position": "(0.2474131, -2.937927, -5.212083)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 939333522,
+      "Position": "(14.83792, 3.021179, -5.040135)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 3332515562,
+      "Position": "(8.909275, 3.021179, -5.040133)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 939333522,
+      "Position": "(-14.05117, 3.021179, -5.040131)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 3332515562,
+      "Position": "(-8.143821, 3.021179, -5.04013)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 3332515562,
+      "Position": "(0.2405924, 0.01475525, -4.998551)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.sandbags.prefab",
+      "Skin": 3299267706,
+      "Position": "(17.73654, 0.03311157, -4.902716)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.sandbags.prefab",
+      "Skin": 3299267706,
+      "Position": "(15.07712, 0.03311157, -4.902714)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.sandbags.prefab",
+      "Skin": 3299267706,
+      "Position": "(11.45572, 0.03311157, -4.902714)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.sandbags.prefab",
+      "Skin": 3299267706,
+      "Position": "(9.02042, 0.03311157, -4.902712)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.sandbags.prefab",
+      "Skin": 3299267706,
+      "Position": "(-14.38857, 0.03561401, -4.90271)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.sandbags.prefab",
+      "Skin": 3299267706,
+      "Position": "(-10.76717, 0.03561401, -4.90271)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.sandbags.prefab",
+      "Skin": 3299267706,
+      "Position": "(-8.222739, 0.03561401, -4.902709)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.sandbags.prefab",
+      "Skin": 3299267706,
+      "Position": "(-16.96682, 0.03561401, -4.902709)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.sandbags.prefab",
+      "Skin": 3299267706,
+      "Position": "(0.2408824, 2.948059, -4.901017)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.sandbags.prefab",
+      "Skin": 3299267706,
+      "Position": "(13.24063, 0.03010559, -4.900212)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.sandbags.prefab",
+      "Skin": 3299267706,
+      "Position": "(-12.60366, 0.03259277, -4.900208)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_600_corner_a.prefab",
+      "Skin": 0,
+      "Position": "(-0.6916121, -2.923309, -2.990313)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_300_corner_d.prefab",
+      "Skin": 0,
+      "Position": "(10.38901, 0.03765869, -2.923741)",
+      "Rotation": "(0.00, 289.85, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/tunneldwelling/tunnel_dwelling_e.prefab",
+      "Skin": 0,
+      "Position": "(11.27188, -2.923309, -1.570912)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_300_corner_deep_d.prefab",
+      "Skin": 0,
+      "Position": "(-8.778953, 0.04389954, -1.977235)",
+      "Rotation": "(0.00, 215.79, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/wall.frame.fence/wall.frame.fence.prefab",
+      "Skin": 0,
+      "Position": "(1.645911, -2.926056, -3.695177)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/wall.frame.fence/wall.frame.fence.prefab",
+      "Skin": 0,
+      "Position": "(-1.164146, -2.926056, -3.695177)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 939333522,
+      "Position": "(7.665626, 0.01541138, -3.659641)",
+      "Rotation": "(0.00, 270.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 939333522,
+      "Position": "(1.495765, 0.01475525, -3.659639)",
+      "Rotation": "(0.00, 270.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 939333522,
+      "Position": "(-1.000328, 0.01475525, -3.659639)",
+      "Rotation": "(0.00, 270.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 939333522,
+      "Position": "(-6.868247, 0.01791382, -3.659638)",
+      "Rotation": "(0.00, 270.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_300_corner_deep_e.prefab",
+      "Skin": 0,
+      "Position": "(-18.3392, 0.04371643, -4.239226)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/tunneldwelling/tunnel_dwelling_d.prefab",
+      "Skin": 0,
+      "Position": "(-13.11385, -2.928818, -1.555573)",
+      "Rotation": "(0.00, 270.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_300_corner_b.prefab",
+      "Skin": 0,
+      "Position": "(15.44431, 0.04554749, -3.289769)",
+      "Rotation": "(0.00, 136.73, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 939333522,
+      "Position": "(8.853611, 3.021179, -2.387196)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 3332515562,
+      "Position": "(0.2106094, 3.021179, -2.387193)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 939333522,
+      "Position": "(-8.143821, 3.021179, -2.387192)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/tunneldwelling/tunnel_dwelling_g.prefab",
+      "Skin": 0,
+      "Position": "(-9.112507, -2.925308, 1.269881)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_300_corner_g.prefab",
+      "Skin": 0,
+      "Position": "(-0.8753275, 0.04353333, -1.756487)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/floor.grill/floor.grill.prefab",
+      "Skin": 0,
+      "Position": "(14.86789, -0.05311584, -0.7441154)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/floor.grill/floor.grill.prefab",
+      "Skin": 0,
+      "Position": "(11.90323, -0.05311584, -0.7441149)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/floor.grill/floor.grill.prefab",
+      "Skin": 0,
+      "Position": "(8.93027, -0.05311584, -0.7441143)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/floor.grill/floor.grill.prefab",
+      "Skin": 0,
+      "Position": "(-8.154441, -0.05311584, -0.7441113)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/floor.grill/floor.grill.prefab",
+      "Skin": 0,
+      "Position": "(-11.1191, -0.05311584, -0.7441108)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/floor.grill/floor.grill.prefab",
+      "Skin": 0,
+      "Position": "(-14.09206, -0.05311584, -0.7441102)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/wall.frame.fence/wall.frame.fence.prefab",
+      "Skin": 0,
+      "Position": "(7.500952, -2.956467, -0.7409861)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/wall.frame.fence/wall.frame.fence.prefab",
+      "Skin": 0,
+      "Position": "(-6.687092, -2.956467, -0.7409834)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_300_corner_deep_k.prefab",
+      "Skin": 0,
+      "Position": "(-9.210532, 0.01745605, -1.640412)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_300_corner_a.prefab",
+      "Skin": 0,
+      "Position": "(11.03507, 0.008529663, -1.53687)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_300_corner_deep_i.prefab",
+      "Skin": 0,
+      "Position": "(-0.8274149, -2.923309, -1.642107)",
+      "Rotation": "(0.00, 79.26, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_300_corner_deep_k.prefab",
+      "Skin": 0,
+      "Position": "(-7.135518, 0.01745605, 2.503904)",
+      "Rotation": "(0.00, 270.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_300_corner_deep_d.prefab",
+      "Skin": 0,
+      "Position": "(-9.045001, 0.04389954, 1.014113)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.sandbags.prefab",
+      "Skin": 3299267706,
+      "Position": "(12.78287, -0.02313232, 1.119974)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.sandbags.prefab",
+      "Skin": 3299267706,
+      "Position": "(10.69406, -0.02464294, 1.119975)",
+      "Rotation": "(0.00, 0.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/tunneldwelling/tunnel_dwelling_a.prefab",
+      "Skin": 0,
+      "Position": "(1.021951, -2.929016, 4.422099)",
+      "Rotation": "(0.00, 41.59, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.sandbags.prefab",
+      "Skin": 3299267706,
+      "Position": "(2.034889, -2.989334, 2.148846)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.sandbags.prefab",
+      "Skin": 3299267706,
+      "Position": "(-1.545249, -2.989334, 2.148846)",
+      "Rotation": "(0.00, 90.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/wall.frame.fence/wall.frame.fence.prefab",
+      "Skin": 0,
+      "Position": "(7.498389, -2.958481, 2.279552)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/building/wall.frame.fence/wall.frame.fence.prefab",
+      "Skin": 0,
+      "Position": "(-6.689656, -2.958481, 2.279554)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_300_corner_deep_j.prefab",
+      "Skin": 0,
+      "Position": "(-13.10048, -2.92572, 1.741698)",
+      "Rotation": "(0.00, 326.20, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_300_corner_d.prefab",
+      "Skin": 0,
+      "Position": "(-11.46169, 0.04804993, 1.046889)",
+      "Rotation": "(0.00, 22.67, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 939333522,
+      "Position": "(7.640358, -2.96669, 5.253411)",
+      "Rotation": "(0.00, 270.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/barricades/barricade.concrete.prefab",
+      "Skin": 939333522,
+      "Position": "(-6.844073, -2.96669, 5.253414)",
+      "Rotation": "(0.00, 270.00, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/misc/underwaterlabsdwelling/underwaterlab_dwelling_300_corner_c.prefab",
+      "Skin": 0,
+      "Position": "(-7.246295, -2.809296, 7.508358)",
+      "Rotation": "(0.00, 332.09, 0.00)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/signs/sign.large.wood.prefab",
+      "Skin": 0,
+      "Position": "(14.096, 0.757, 1.713)",
+      "Rotation": "(300.175, 0, 270)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/signs/sign.large.wood.prefab",
+      "Skin": 0,
+      "Position": "(14.096, 2.255, -0.863)",
+      "Rotation": "(300.175, 0, 270)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/signs/sign.large.wood.prefab",
+      "Skin": 0,
+      "Position": "(-14.837, 0.757, 1.713)",
+      "Rotation": "(300.175, 0, 270)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/signs/sign.large.wood.prefab",
+      "Skin": 0,
+      "Position": "(-14.837, 2.255, -0.863)",
+      "Rotation": "(300.175, 0, 270)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/signs/sign.large.wood.prefab",
+      "Skin": 0,
+      "Position": "(11.884, 2.997, -2.998)",
+      "Rotation": "(270, 0, 0)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/signs/sign.large.wood.prefab",
+      "Skin": 0,
+      "Position": "(6.091, 2.997, -2.998)",
+      "Rotation": "(270, 0, 0)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/signs/sign.large.wood.prefab",
+      "Skin": 0,
+      "Position": "(3.160, 2.997, -2.998)",
+      "Rotation": "(270, 0, 0)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/signs/sign.large.wood.prefab",
+      "Skin": 0,
+      "Position": "(-2.436, 2.997, -2.998)",
+      "Rotation": "(270, 0, 0)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/signs/sign.large.wood.prefab",
+      "Skin": 0,
+      "Position": "(-5.367, 2.99, -2.998)",
+      "Rotation": "(270, 0, 0)"
+    },
+    {
+      "Prefab": "assets/prefabs/deployable/signs/sign.large.wood.prefab",
+      "Skin": 0,
+      "Position": "(-11.074, 2.99, -2.998)",
+      "Rotation": "(270, 0, 0)"
+    }
+  ],
+  "Painted Entities": [
+    {
+      "Prefab": "assets/prefabs/deployable/signs/sign.pole.banner.large.prefab",
+	  "Image Name": "depotGates",
+      "Skin": 0,
+      "Position": "(0.1876621, -2.84903, 8.223597)",
+      "Rotation": "(0.00, 180.00, 0.00)"
+    }
+  ],
+  "Scaled Decor Entities": [],
+  "Wire Datas": [],
+  "Card Doors": [
+    {
+      "Fuse Location": null,
+      "Card Reader Location": {
+        "Position": "(-12.15657, -3.07579, 3.883238)",
+        "Rotation": "(0.00, 0.00, 0.00)"
+      },
+      "Card Reader Type": 1,
+      "Doors": [
+        {
+          "Prefab": "assets/bundled/prefabs/static/door.hinged.security.green.prefab",
+          "Skin": 0,
+          "Position": "(-11.10366, -2.956711, 3.787077)",
+          "Rotation": "(0.00, 270.00, 0.00)"
+        }
+      ],
+      "Buttons": [
+        {
+          "Position": "(-12.6, -1.5, 3.681089)",
+          "Rotation": "(0.00, 180.00, 0.00)"
+        }
+      ]
+    },
+    {
+      "Fuse Location": {
+        "Position": "(-9.822, -2.85, 3.686)",
+        "Rotation": "(0.00, 180.00, 0.00)"
+      },
+      "Card Reader Location": {
+        "Position": "(10.82493, -2.965927, 3.887719)",
+        "Rotation": "(0.00, 0.00, 0.00)"
+      },
+      "Card Reader Type": 2,
+      "Doors": [
+        {
+          "Prefab": "assets/bundled/prefabs/static/door.hinged.security.blue.prefab",
+          "Skin": 0,
+          "Position": "(11.89634, -2.956802, 3.785669)",
+          "Rotation": "(0.00, 270.00, 0.00)"
+        }
+      ],
+      "Buttons": [
+        {
+          "Position": "(10.428931, -1.5, 3.681086)",
+          "Rotation": "(0.00, 180.00, 0.00)"
+        }
+      ]
+    }
+  ],
+  "Custom Doors": [
+    {
+      "Buttons": [
+        {
+          "Prefab": "assets/prefabs/io/electric/switches/fusebox/fusebox.prefab",
+          "Skin": 0,
+          "Position": "(8.9, 0.6, -0.556)",
+          "Rotation": "(0, 180, 0)"
+        },
+        {
+          "Prefab": "assets/prefabs/deployable/playerioents/button/button.prefab",
+          "Skin": 0,
+          "Position": "(0.2, 2, 16.7)",
+          "Rotation": "(0, 0, 0)"
+        }
+      ],
+      "Child Entities": [
+        {
+          "Prefab": "assets/content/structures/interactive_garage_door/sliding_blast_door.prefab",
+          "Skin": 0,
+          "Position": "(6.561, 0, 0.01)",
+          "Rotation": "(0, 0, 0)"
+        },
+        {
+          "Prefab": "assets/content/structures/interactive_garage_door/sliding_blast_door.prefab",
+          "Skin": 0,
+          "Position": "(6.561, 3.847, 0.01)",
+          "Rotation": "(0, 0, 0)"
+        },
+        {
+          "Prefab": "assets/content/structures/interactive_garage_door/sliding_blast_door.prefab",
+          "Skin": 0,
+          "Position": "(2.642, 0, 0)",
+          "Rotation": "(0, 0, 0)"
+        },
+        {
+          "Prefab": "assets/content/structures/interactive_garage_door/sliding_blast_door.prefab",
+          "Skin": 0,
+          "Position": "(2.642, 3.847, 0)",
+          "Rotation": "(0, 0, 0)"
+        },
+        {
+          "Prefab": "assets/content/structures/interactive_garage_door/sliding_blast_door.prefab",
+          "Skin": 0,
+          "Position": "(-6.561, 0, 0.01)",
+          "Rotation": "(0, 0, 0)"
+        },
+        {
+          "Prefab": "assets/content/structures/interactive_garage_door/sliding_blast_door.prefab",
+          "Skin": 0,
+          "Position": "(-6.561, 3.847, 0.01)",
+          "Rotation": "(0, 0, 0)"
+        },
+        {
+          "Prefab": "assets/content/structures/interactive_garage_door/sliding_blast_door.prefab",
+          "Skin": 0,
+          "Position": "(-2.642, 0, 0)",
+          "Rotation": "(0, 0, 0)"
+        },
+        {
+          "Prefab": "assets/content/structures/interactive_garage_door/sliding_blast_door.prefab",
+          "Skin": 0,
+          "Position": "(-2.642, 3.847, 0)",
+          "Rotation": "(0, 0, 0)"
+        }
+      ],
+      "Start Location": {
+        "Position": "(0, -3, 9.247)",
+        "Rotation": "(0, 0, 0)"
+      },
+      "End Position": "(0, 6.1, 0)",
+      "Train Passage Controller": {
+        "Size": "(17.428, 0.626, 0.678)",
+        "Position": "(0, 0.261, 0)",
+        "Rotation": "(0, 0, 0)"
+      }
+    }
+  ],
+  "Check Positions": [],
+  "Fire Points": [],
+  "NPC Obstacles": {
+	"DoorCloser Position": "(0, -4, 0)",
+	"Obstacle Locations" : [
+	  {
+		"Position": "(-12.502, -2, -0.720)",
+		"Rotation": "(0, 0, 0)",
+		"Size": "(11.954, 4, 9.216)"
+	  },
+	  {
+		"Position": "(13.308, -2, -0.720)",
+		"Rotation": "(0, 0, 0)",
+		"Size": "(11.954, 4, 9.216)"
+	  },
+	  {
+		"Position": "(-13.473, -2, -15.970)",
+		"Rotation": "(0, 0, 0)",
+		"Size": "(11.341, 4, 12.006)"
+	  },
+	]
+  }
+}

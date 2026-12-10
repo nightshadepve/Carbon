@@ -1,0 +1,71 @@
+{
+  "Offset": "(0, 0, 0)",
+  "Rotation": "(0, 0, 0)",
+  "Internal radius": 0.0,
+  "External radius": 0.0,
+  "Building Block": false,
+  "Maximum upward deviation in height": 0.0,
+  "Maximum downward deviation in height": 0.0,
+  "Building blocks": [],
+  "Regular Entities": [],
+  "Decor Entities": [
+    {
+      "Prefab": "assets/prefabs/misc/xmas/snowman/snowman.deployed.prefab",
+      "Skin": 0,
+      "Position": "(0.023, 11.799, 0.067)",
+      "Rotation": "(0, 0, 0)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/xmas/double_doorgarland/double_doorgarland.deployed.prefab",
+      "Skin": 0,
+      "Position": "(-0.061, 9.113, 0.028)",
+      "Rotation": "(0, 270, 0)",
+	  "Scale": "(1.113, 1.113, 1.113)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/xmas/christmas_lights/xmas.lightstring.deployed.prefab",
+      "Skin": 0,
+      "Position": "(0.000, 11.705, 0.180)",
+      "Rotation": "(0, 0, 0)",
+    },
+	{
+      "Prefab": "assets/prefabs/misc/xmas/snowball/snowball.entity.prefab",
+      "Skin": 0,
+      "Position": "(-1.553, 11.956, 0.108)",
+      "Rotation": "(0, 0, 0)",
+	  "Scale": "(3, 3, 3)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/xmas/snowball/snowball.entity.prefab",
+      "Skin": 0,
+      "Position": "(-1.553, 10.989, 0.108)",
+      "Rotation": "(0, 0, 0)",
+	  "Scale": "(3, 3, 3)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/xmas/snowball/snowball.entity.prefab",
+      "Skin": 0,
+      "Position": "(2.021, 11.956, 0.108)",
+      "Rotation": "(0, 0, 0)",
+	  "Scale": "(3, 3, 3)"
+    },
+	{
+      "Prefab": "assets/prefabs/misc/xmas/snowball/snowball.entity.prefab",
+      "Skin": 0,
+      "Position": "(2.021, 10.989, 0.108)",
+      "Rotation": "(0, 0, 0)",
+	  "Scale": "(3, 3, 3)"
+    },
+  ],
+  "Painted Entities": [],
+  "Scaled Decor Entities": [],
+  "Scaled Entities": [],
+  "Wire Datas": [],
+  "Card Doors": [],
+  "Custom Doors": [],
+  "Check Positions": [],
+  "Landscape Check Positions": [],
+  "Fire Points": [],
+  "Elevators": [],
+  "Random Doors": []
+}

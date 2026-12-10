@@ -45,15 +45,15 @@
     "Player turrets will attack dismounted NPCs [true/false]": true
   },
   "Customization Settings": {
-    "Use Halloween customization [true/false]": true,
-    "Use Christmas customization [true/false]": false,
+    "Use Halloween customization [true/false]": false,
+    "Use Christmas customization [true/false]": true,
     "Turn on the electric furnaces (high impact on performance) [true/false]": true,
-    "Turn on the boilers (medium impact on performance) [true/false]": false,
+    "Turn on the boilers (medium impact on performance) [true/false]": true,
     "Turn on the fire (medium impact on performance) [true/false]": true,
     "Turn on the lighting entities only at night [true/false]": false,
     "Turn on the Neon Signs [true/false]": true,
     "Setting up the Gift cannon": {
-      "Enable throwing gifts out of the cannon [true/false]": false,
+      "Enable throwing gifts out of the cannon [true/false]": true,
       "Minimum time between throwing gifts [sec]": 1,
       "Maximum time between throwing gifts [sec]": 60,
       "List of gifts": [
@@ -93,7 +93,7 @@
       "Turn on the fireworks [true/false]": true,
       "The time between fireworks salvos [s]": 60,
       "The number of shots in a salvo": 5,
-      "Activate fireworks only at night [true/false]": true
+      "Activate fireworks only at night [true/false]": false
     }
   },
   "Train presets": [
