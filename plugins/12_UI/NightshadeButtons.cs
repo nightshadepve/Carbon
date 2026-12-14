@@ -9,8 +9,8 @@
 // holds the public buttons. It recenters when one is hidden.
 // Admin and Event Manager are 60px squares in line with the belt, just to the
 // right of the 6th slot (x 184, then 248), bottom y 18. They are sent once and
-// parented to Hud.Menu. The client only draws that layer while the inventory
-// is open, so Tab needs no server hook.
+// parented to Inventory. That is the client's inventory panel. Hud.Menu is not
+// hidden when the inventory closes, so it cannot do this.
 
 using System;
 using System.Collections.Generic;
@@ -53,8 +53,7 @@ namespace Oxide.Plugins
         public const float DefaultTileGap = BeltSlotGap;
         public const float DefaultTileX = HotbarRight + BeltSlotGap;
         public const float DefaultTileY = HotbarBottom;
-        public const string DefaultTileLayer = "Hud.Menu";
-        public const string LegacyTileLayer = "Overlay";
+        public const string DefaultTileLayer = "Inventory";
         public const string LegacyAdminImage = "btn_admin.png";
         public const string LegacyEventsImage = "btn_events.png";
         public const string TileAdminImage = "tile_admin.png";
@@ -120,6 +119,13 @@ namespace Oxide.Plugins
             if (a == null) a = "";
             if (b == null) b = "";
             return string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        // 1.0.2 stock was Overlay. 1.0.3 stock was Hud.Menu, which stays visible
+        // with the inventory closed. Both move to Inventory.
+        public static bool IsStockTileLayer(string layer)
+        {
+            return SameText(layer, "Overlay") || SameText(layer, "Hud.Menu");
         }
 
         public static void Slot(int index, float width, float gap, float height, out float x0, out float y0, out float x1, out float y1)
@@ -241,9 +247,11 @@ namespace Oxide.Plugins
             if (Math.Abs(c6 - c4) > 0.01f || Math.Abs(c4 - c2) > 0.01f) return "hidden buttons do not collapse to the same center";
             if (!SlotsFit()) return "button slots overlap";
             if (!TilesLineUp()) return "inventory tiles are not in line with the belt";
-            if (!string.Equals(DefaultTileLayer, "Hud.Menu", StringComparison.Ordinal)) return "tile layer is not Hud.Menu";
-            if (!IsOlder(null, "1.0.3") || !IsOlder("1.0.2", "1.0.3") || !IsOlder("1.0.0", "1.0.3")) return "older configs are not detected";
-            if (IsOlder("1.0.3", "1.0.3") || IsOlder("1.1.0", "1.0.3")) return "current config is treated as older";
+            if (!string.Equals(DefaultTileLayer, "Inventory", StringComparison.Ordinal)) return "tile layer is not Inventory";
+            if (!IsStockTileLayer("Overlay") || !IsStockTileLayer("Hud.Menu")) return "old tile layers are not recognized";
+            if (IsStockTileLayer("Inventory")) return "Inventory looks like an old tile layer";
+            if (!IsOlder(null, "1.0.4") || !IsOlder("1.0.3", "1.0.4") || !IsOlder("1.0.2", "1.0.4")) return "older configs are not detected";
+            if (IsOlder("1.0.4", "1.0.4") || IsOlder("1.1.0", "1.0.4")) return "current config is treated as older";
             if (!Gate(false, false, false, false, true)) return "public button hidden";
             if (!Gate(true, true, false, false, true) || Gate(true, false, false, false, true)) return "permission gate";
             if (!Gate(false, false, true, true, true) || Gate(false, false, true, false, true)) return "group gate";
@@ -337,13 +345,13 @@ namespace Oxide.Plugins
 #if !NIGHTSHADE_BUTTONS_TESTS
 namespace Oxide.Plugins
 {
-    [Info("NightshadeButtons", "Nightshade", "1.0.3")]
+    [Info("NightshadeButtons", "Nightshade", "1.0.4")]
     [Description("Quick command buttons under the hotbar. Art is loaded from the data folder, not from a URL.")]
     public class NightshadeButtons : RustPlugin
     {
         private const string Root = "NightshadeButtons";
         private const string Tiles = "NightshadeButtons.Tiles";
-        private const string ConfigVersion = "1.0.3";
+        private const string ConfigVersion = "1.0.4";
         private const int ImageMaxBytes = 3145728;
         private const string HitColor = "0 0 0 0.02";
 
@@ -463,7 +471,7 @@ namespace Oxide.Plugins
                         config.Y = NightshadeButtonsRules.DefaultY;
                 }
                 MigrateLegacyTiles();
-                if (NightshadeButtonsRules.SameText(config.TileLayer, NightshadeButtonsRules.LegacyTileLayer))
+                if (NightshadeButtonsRules.IsStockTileLayer(config.TileLayer))
                     config.TileLayer = NightshadeButtonsRules.DefaultTileLayer;
                 config.Version = ConfigVersion;
                 changed = true;
@@ -1208,7 +1216,7 @@ namespace Oxide.Plugins
             return ui;
         }
 
-        // Hud.Menu is sent once. The client draws that layer only while the inventory is open.
+        // Parent is the client's Inventory panel. It is sent once, with no loot hook.
         private void SyncTiles(BasePlayer player)
         {
             if (!alive || player == null || !player.IsConnected) return;
