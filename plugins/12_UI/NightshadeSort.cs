@@ -4,6 +4,10 @@
 // (plugins/12_UI/SortButton.cs): anchor 0.5 0, default X 476.5, orange order
 // button 17px wide, green Sort button 79px wide, height 23. Y for a resizable
 // panel is 113.5 + 62 * row count. Named panels keep that plugin's fixed Y.
+// Fridge is a ContainerIOEntity, not a StorageContainer, so a storage-type
+// check skips it. Its grid is the resizable loot panel. Current capacity is
+// 48 slots on the fridge (8 rows) and 18 on the mini fridge (3 rows). Older
+// builds used 30 slots (5 rows). The header Y follows the open slot count.
 // Sort Button's source is not modified. Overlapping containers are turned off
 // in configs/SortButton.json.
 
@@ -73,6 +77,10 @@ namespace Carbon.Plugins
             public bool IsPlayerMain;
             public bool IsPlayerBelt;
             public bool IsPlayerWear;
+            public bool IsFridge;
+            public bool VendingOwner;
+            public bool IsVendingCustomer;
+            public bool PanelDisabled;
             public bool AllowCorpse;
             public bool AllowDropped;
             public bool AllowWorldLoot;
@@ -239,13 +247,17 @@ namespace Carbon.Plugins
         {
             if (query.InBlacklist) return false;
             if (query.HasAllowList && !query.InAllowList) return false;
+            if (query.PanelDisabled) return false;
             if (query.Capacity < 1) return false;
-            if (query.IsVending || query.IsShop || query.IsOven || query.IsRecycler || query.IsComposter || query.IsMixing)
+            if (query.IsShop || query.IsOven || query.IsRecycler || query.IsComposter || query.IsMixing)
                 return false;
+            // Customer shop is the front of the machine. Storage is the back.
+            if (query.IsVending)
+                return query.VendingOwner && !query.IsVendingCustomer;
             if (query.IsCorpse) return query.AllowCorpse;
             if (query.IsDropped) return query.AllowDropped;
             if (query.IsLootCrate) return query.AllowWorldLoot;
-            return query.IsStorage;
+            return query.IsStorage || query.IsFridge;
         }
 
         public static bool CanAct(ContainerQuery query)
@@ -269,9 +281,15 @@ namespace Carbon.Plugins
 
         public static int RowCount(int capacity, int maxRows)
         {
+            return RowCount(capacity, maxRows, 6);
+        }
+
+        public static int RowCount(int capacity, int maxRows, int columns)
+        {
             if (maxRows < 1) maxRows = 1;
+            if (columns < 1) columns = 6;
             if (capacity < 1) capacity = 1;
-            int rows = 1 + (capacity - 1) / 6;
+            int rows = 1 + (capacity - 1) / columns;
             if (rows < 1) rows = 1;
             if (rows > maxRows) rows = maxRows;
             return rows;
@@ -279,14 +297,67 @@ namespace Carbon.Plugins
 
         public static bool TryHeaderY(string panel, int capacity, float baseY, float rowHeight, int maxRows, IDictionary<string, float> panelY, out float y)
         {
+            return TryHeaderY(panel, capacity, baseY, rowHeight, maxRows, panelY, null, 6, out y);
+        }
+
+        // A panel in rowPanels is sized from its slot count. That wins over a
+        // fixed Y so one fridge offset is not shared by the 48 and 18 slot grids.
+        public static bool TryHeaderY(string panel, int capacity, float baseY, float rowHeight, int maxRows, IDictionary<string, float> panelY, IList<string> rowPanels, int columns, out float y)
+        {
+            if (PrefabListed(panel, panel, rowPanels))
+            {
+                y = baseY + rowHeight * RowCount(capacity, maxRows, columns);
+                return true;
+            }
             float mapped;
             if (panelY != null && !string.IsNullOrEmpty(panel) && panelY.TryGetValue(panel, out mapped))
             {
                 y = mapped;
                 return true;
             }
-            y = baseY + rowHeight * RowCount(capacity, maxRows);
+            y = baseY + rowHeight * RowCount(capacity, maxRows, columns);
             return true;
+        }
+
+        // ContainerIOEntity defaults lootPanelName to "generic", and there is
+        // no lootpanel.fridge in the current client. A fridge grid is the
+        // resizable panel, sized from its real slot count.
+        public static string LayoutPanel(string panel, bool rowPrefab)
+        {
+            if (!rowPrefab) return panel ?? "";
+            if (string.IsNullOrEmpty(panel)
+                || string.Equals(panel, "generic", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(panel, "fridge", StringComparison.OrdinalIgnoreCase))
+                return "generic_resizable";
+            return panel;
+        }
+
+        public static bool IsOlder(string haveText, string needText)
+        {
+            System.Version have;
+            System.Version need;
+            if (!TryVersion(haveText, out have)) return true;
+            if (!TryVersion(needText, out need)) return false;
+            return have < need;
+        }
+
+        public static bool TryVersion(string text, out System.Version version)
+        {
+            version = null;
+            if (string.IsNullOrEmpty(text)) return false;
+            text = text.Trim();
+            if (text.Length == 0) return false;
+            int dots = 0;
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (text[i] == '.') dots++;
+            }
+            while (dots < 2)
+            {
+                text += ".0";
+                dots++;
+            }
+            return System.Version.TryParse(text, out version);
         }
 
         public static float HeaderHeight(string panel, float fallback, IDictionary<string, float> heights)
@@ -634,6 +705,86 @@ namespace Carbon.Plugins
                 return false;
             }
 
+            var rows = new List<string>();
+            rows.Add("generic_resizable");
+            rows.Add("animal-storage");
+            rows.Add("fridge");
+            yMap["hitchtrough"] = 175.5f;
+            yMap["mailboxcontents"] = 237.5f;
+            yMap["notCustomerPanel"] = 423.5f;
+            // 48-slot fridge and large wood box share the 8-row header.
+            if (!TryHeaderY(LayoutPanel("generic", true), 48, BaseY, RowHeight, 8, yMap, rows, 6, out y) || Math.Abs(y - 609.5f) > 0.01f)
+            {
+                error = "fridge 48";
+                return false;
+            }
+            // Older fridge builds stored 30 slots, which is 5 rows.
+            if (!TryHeaderY(LayoutPanel("fridge", true), 30, BaseY, RowHeight, 8, yMap, rows, 6, out y) || Math.Abs(y - 423.5f) > 0.01f)
+            {
+                error = "fridge 30";
+                return false;
+            }
+            // Mini fridge is 18 slots, 3 rows. Same grid as the small wood box.
+            if (!TryHeaderY(LayoutPanel("generic_resizable", true), 18, BaseY, RowHeight, 8, yMap, rows, 6, out y) || Math.Abs(y - 299.5f) > 0.01f)
+            {
+                error = "mini fridge 18";
+                return false;
+            }
+            if (LayoutPanel("generic", false) != "generic" || LayoutPanel("toolcupboard", true) != "toolcupboard")
+            {
+                error = "layout panel";
+                return false;
+            }
+            if (!TryHeaderY("hitchtrough", 6, BaseY, RowHeight, 8, yMap, rows, 6, out y) || Math.Abs(y - 175.5f) > 0.01f)
+            {
+                error = "hitch trough";
+                return false;
+            }
+            if (!TryHeaderY("mailboxcontents", 12, BaseY, RowHeight, 8, yMap, rows, 6, out y) || Math.Abs(y - 237.5f) > 0.01f)
+            {
+                error = "mailbox";
+                return false;
+            }
+            if (!TryHeaderY("notCustomerPanel", 24, BaseY, RowHeight, 8, yMap, rows, 6, out y) || Math.Abs(y - 423.5f) > 0.01f)
+            {
+                error = "vending owner panel";
+                return false;
+            }
+            if (!TryHeaderY("locker", 42, BaseY, RowHeight, 8, yMap, rows, 6, out y) || Math.Abs(y - 547.5f) > 0.01f)
+            {
+                error = "locker rows";
+                return false;
+            }
+
+            ContainerQuery fridge = ReadyBox();
+            fridge.IsStorage = false;
+            fridge.IsFridge = true;
+            fridge.Capacity = 48;
+            if (!CanAct(fridge) || !ShowSortButtons(fridge))
+            {
+                error = "fridge entity";
+                return false;
+            }
+            fridge.PanelDisabled = true;
+            if (CanAct(fridge)) { error = "fridge panel off"; return false; }
+            fridge = ReadyBox();
+            fridge.IsVending = true;
+            fridge.VendingOwner = true;
+            if (!CanAct(fridge) || !ShowSortButtons(fridge)) { error = "vending owner"; return false; }
+            fridge.IsVendingCustomer = true;
+            if (CanAct(fridge)) { error = "vending customer"; return false; }
+            System.Version parsed;
+            if (!TryVersion("1.0.2", out parsed) || parsed.Major != 1 || parsed.Minor != 0 || parsed.Build != 2)
+            {
+                error = "version parse";
+                return false;
+            }
+            if (!IsOlder("1.0.1", "1.0.2") || IsOlder("1.0.2", "1.0.2") || IsOlder("1.0.2", "1.0.1"))
+            {
+                error = "version order";
+                return false;
+            }
+
             error = "";
             return true;
         }
@@ -701,7 +852,7 @@ namespace Carbon.Plugins
     }
 
 #if !NIGHTSHADE_SORT_TESTS
-    [Info("NightshadeSort", "Nightshade", "1.0.1")]
+    [Info("NightshadeSort", "Nightshade", "1.0.2")]
     [Description("Sort menu and Transfer All for storage containers.")]
     public class NightshadeSort : CarbonPlugin
     {
@@ -716,6 +867,7 @@ namespace Carbon.Plugins
         private const string FontRegular = "robotocondensed-regular.ttf";
         private const string FontBold = "robotocondensed-bold.ttf";
         private const int CupboardSlots = 24;
+        private const string ConfigVersion = "1.0.2";
 
         private PluginConfig _config;
         private PrefStore _store;
@@ -736,6 +888,15 @@ namespace Carbon.Plugins
             public List<string> EnabledPrefabs = new List<string>();
             [JsonProperty("Blacklist prefabs", ObjectCreationHandling = ObjectCreationHandling.Replace)]
             public List<string> Blacklist = new List<string>();
+            [JsonProperty("Config version")] public string Version = ConfigVersion;
+            // Fridge is not a StorageContainer on current Rust. Skins use the same class.
+            [JsonProperty("Also these prefabs (storage that is not a StorageContainer)", ObjectCreationHandling = ObjectCreationHandling.Replace)]
+            public List<string> ExtraPrefabs = DefaultExtraPrefabs();
+            // Wins over a fixed Y. generic_resizable covers wood boxes, coffin, barrels, and fridges.
+            [JsonProperty("Loot panels sized from slot count", ObjectCreationHandling = ObjectCreationHandling.Replace)]
+            public List<string> RowPanels = DefaultRowPanels();
+            [JsonProperty("Disabled loot panels", ObjectCreationHandling = ObjectCreationHandling.Replace)]
+            public List<string> DisabledPanels = DefaultDisabledPanels();
 
             [JsonProperty("UI parent layer")] public string Parent = "Overlay";
             [JsonProperty("Button anchor")] public string ButtonAnchor = "0.5 0";
@@ -1102,8 +1263,17 @@ namespace Carbon.Plugins
             if (container == null) return false;
 
             StorageContainer storage = entity as StorageContainer;
+            VendingMachine vending = entity as VendingMachine;
             query.IsStorage = storage != null;
-            query.IsVending = entity is VendingMachine;
+            // Fridge extends ContainerIOEntity, not StorageContainer. Older builds
+            // still have Fridge as a StorageContainer; both paths are covered.
+            query.IsFridge = entity is Fridge || (storage == null && entity is ContainerIOEntity && vending == null && ListedPrefab(entity, _config.ExtraPrefabs));
+            query.IsVending = vending != null;
+            if (vending != null)
+            {
+                query.VendingOwner = vending.CanPlayerAdmin(player);
+                query.IsVendingCustomer = !query.VendingOwner;
+            }
             query.IsShop = entity is ShopFront;
             query.IsOven = entity is BaseOven;
             query.IsRecycler = entity is Recycler;
@@ -1124,7 +1294,12 @@ namespace Carbon.Plugins
             query.InputBlocked = container.PlayerItemInputBlocked();
             query.StillLooting = player.inventory.loot.entitySource == entity;
             query.InRange = Within(player, entity);
-            query.Lootable = storage == null || (storage.isLootable && storage.CanBeLooted(player));
+            if (storage != null)
+                query.Lootable = storage.isLootable && storage.CanBeLooted(player);
+            else
+                query.Lootable = entity.CanBeLooted(player);
+            string openPanel = OpenPanel(player, entity);
+            query.PanelDisabled = NightshadeSortRules.PrefabListed(openPanel, openPanel, _config.DisabledPanels);
             query.IsPlayerMain = container == player.inventory.containerMain;
             query.IsPlayerBelt = container == player.inventory.containerBelt;
             query.IsPlayerWear = container == player.inventory.containerWear;
@@ -1196,11 +1371,12 @@ namespace Carbon.Plugins
         {
             present = false;
             powered = false;
+            if (entity == null || entity.children == null) return;
             StorageContainer storage = entity as StorageContainer;
-            if (storage == null || !storage.allowSorting || storage.children == null) return;
-            for (int i = 0; i < storage.children.Count; i++)
+            if (storage != null && !storage.allowSorting) return;
+            for (int i = 0; i < entity.children.Count; i++)
             {
-                IndustrialStorageAdaptor adaptor = storage.children[i] as IndustrialStorageAdaptor;
+                IndustrialStorageAdaptor adaptor = entity.children[i] as IndustrialStorageAdaptor;
                 if (adaptor == null) continue;
                 present = true;
                 if (adaptor.IsPowered()) powered = true;
@@ -1513,7 +1689,7 @@ namespace Carbon.Plugins
                     float x;
                     float y;
                     float height;
-                    HeaderPlacement(entity, container, out x, out y, out height);
+                    HeaderPlacement(player, entity, out x, out y, out height);
                     DrawHeader(player, x, y, height);
                     Draft draft;
                     if (_draft.TryGetValue(player.userID, out draft) && draft != null && draft.MenuOpen)
@@ -1528,10 +1704,10 @@ namespace Carbon.Plugins
             }
         }
 
-        private void HeaderPlacement(BaseEntity entity, ItemContainer container, out float x, out float y, out float height)
+        private void HeaderPlacement(BasePlayer player, BaseEntity entity, ItemContainer container, out float x, out float y, out float height)
         {
-            string panel = PanelName(entity);
-            NightshadeSortRules.TryHeaderY(panel, container.capacity, _config.BaseY, _config.RowHeight, _config.MaxRows, _config.PanelY, out y);
+            string panel = OpenPanel(player, entity);
+            NightshadeSortRules.TryHeaderY(panel, container.capacity, _config.BaseY, _config.RowHeight, _config.MaxRows, _config.PanelY, _config.RowPanels, 6, out y);
             height = NightshadeSortRules.HeaderHeight(panel, _config.ButtonHeight, _config.PanelHeight);
             bool present;
             bool powered;
@@ -1827,8 +2003,56 @@ namespace Carbon.Plugins
             return string.IsNullOrEmpty(_config.Parent) ? "Overlay" : _config.Parent;
         }
 
-        private static string PanelName(BaseEntity entity)
+        private string OpenPanel(BasePlayer player, BaseEntity entity)
         {
+            return NightshadeSortRules.LayoutPanel(RawPanel(player, entity), ForceRowLayout(entity));
+        }
+
+        // Fridge (and any extra non-StorageContainer prefab) uses the resizable
+        // grid. A wood box that really is the fixed "generic" panel is left alone.
+        private bool ForceRowLayout(BaseEntity entity)
+        {
+            if (entity == null) return false;
+            if (entity is Fridge) return true;
+            if (entity is StorageContainer) return false;
+            if (entity is VendingMachine) return false;
+            return entity is ContainerIOEntity && ListedPrefab(entity, _config.ExtraPrefabs);
+        }
+
+        private static bool ListedPrefab(BaseEntity entity, IList<string> list)
+        {
+            if (entity == null) return false;
+            return NightshadeSortRules.PrefabListed(Text(entity.PrefabName), Text(entity.ShortPrefabName), list);
+        }
+
+        private static string RawPanel(BasePlayer player, BaseEntity entity)
+        {
+            VendingMachine vending = entity as VendingMachine;
+            if (vending != null && player != null && vending.CanPlayerAdmin(player))
+            {
+                // Current engine opens the back with this panel name. Older
+                // builds use StorageContainer.panelName, usually vendingmachine.storage.
+                StorageContainer stored = vending as StorageContainer;
+                if (stored == null) return "notCustomerPanel";
+                string named = Text(stored.panelName);
+                string customer = Text(vending.customerPanel);
+                if (named.Length > 0 && !string.Equals(named, customer, StringComparison.OrdinalIgnoreCase))
+                    return named;
+                return "vendingmachine.storage";
+            }
+            if (vending != null)
+            {
+                string customer = Text(vending.customerPanel);
+                if (customer.Length > 0) return customer;
+            }
+            // Drop box and mail box show ownerPanel to the person who can take
+            // the contents, and a different panel to everyone else.
+            Mailbox mailbox = entity as Mailbox;
+            if (mailbox != null && player != null && mailbox.PlayerIsOwner(player))
+            {
+                string owner = Text(mailbox.ownerPanel);
+                if (owner.Length > 0) return owner;
+            }
             StorageContainer storage = entity as StorageContainer;
             if (storage != null)
             {
@@ -1958,7 +2182,11 @@ namespace Carbon.Plugins
             map["furnace"] = 277f;
             map["generic"] = 485.5f;
             map["genericsmall"] = 175.5f;
+            map["hitchtrough"] = 175.5f;
             map["largefurnace"] = 395f;
+            map["mailboxcontents"] = 237.5f;
+            // Back of a vending machine on the current engine. Same header as vendingmachine.storage.
+            map["notCustomerPanel"] = 423.5f;
             map["toolcupboard"] = 595f;
             map["vendingmachine.storage"] = 423.5f;
             return map;
@@ -1970,10 +2198,44 @@ namespace Carbon.Plugins
             map["animal-storage"] = 21f;
             map["dropboxcontents"] = 21f;
             map["furnace"] = 21f;
+            map["hitchtrough"] = 23f;
             map["largefurnace"] = 21f;
+            map["mailboxcontents"] = 21f;
+            map["notCustomerPanel"] = 21f;
             map["toolcupboard"] = 21.5f;
             map["vendingmachine.storage"] = 21f;
             return map;
+        }
+
+        private static List<string> DefaultExtraPrefabs()
+        {
+            var list = new List<string>();
+            list.Add("fridge.deployed");
+            list.Add("minifridge.deployed");
+            list.Add("gamesroom.minifridge.deployed");
+            return list;
+        }
+
+        private static List<string> DefaultRowPanels()
+        {
+            var list = new List<string>();
+            list.Add("generic_resizable");
+            list.Add("animal-storage");
+            list.Add("fridge");
+            list.Add("locker");
+            return list;
+        }
+
+        private static List<string> DefaultDisabledPanels()
+        {
+            var list = new List<string>();
+            list.Add("vendingmachine.customer");
+            list.Add("dropboxentry");
+            list.Add("mailboxentry");
+            list.Add("furnace");
+            list.Add("largefurnace");
+            list.Add("compost");
+            return list;
         }
 
         protected override void LoadDefaultConfig()
@@ -2013,6 +2275,26 @@ namespace Carbon.Plugins
             if (_config.Blacklist == null)
             {
                 _config.Blacklist = new List<string>();
+                changed = true;
+            }
+            if (_config.ExtraPrefabs == null)
+            {
+                _config.ExtraPrefabs = DefaultExtraPrefabs();
+                changed = true;
+            }
+            if (_config.RowPanels == null)
+            {
+                _config.RowPanels = DefaultRowPanels();
+                changed = true;
+            }
+            if (_config.DisabledPanels == null)
+            {
+                _config.DisabledPanels = DefaultDisabledPanels();
+                changed = true;
+            }
+            if (string.IsNullOrEmpty(_config.Version) || NightshadeSortRules.IsOlder(_config.Version, ConfigVersion))
+            {
+                _config.Version = ConfigVersion;
                 changed = true;
             }
             if (_config.PanelY == null)

@@ -8,6 +8,26 @@
   "Show backpack transfer when a backpack is equipped": true,
   "Only these prefabs (empty allows every safe storage container)": [],
   "Blacklist prefabs": [],
+  "Config version": "1.0.2",
+  "Also these prefabs (storage that is not a StorageContainer)": [
+    "fridge.deployed",
+    "minifridge.deployed",
+    "gamesroom.minifridge.deployed"
+  ],
+  "Loot panels sized from slot count": [
+    "generic_resizable",
+    "animal-storage",
+    "fridge",
+    "locker"
+  ],
+  "Disabled loot panels": [
+    "vendingmachine.customer",
+    "dropboxentry",
+    "mailboxentry",
+    "furnace",
+    "largefurnace",
+    "compost"
+  ],
   "UI parent layer": "Overlay",
   "Button anchor": "0.5 0",
   "Button offset X": 476.5,
@@ -23,7 +43,10 @@
     "furnace": 277.0,
     "generic": 485.5,
     "genericsmall": 175.5,
+    "hitchtrough": 175.5,
     "largefurnace": 395.0,
+    "mailboxcontents": 237.5,
+    "notCustomerPanel": 423.5,
     "toolcupboard": 595.0,
     "vendingmachine.storage": 423.5
   },
@@ -31,7 +54,10 @@
     "animal-storage": 21.0,
     "dropboxcontents": 21.0,
     "furnace": 21.0,
+    "hitchtrough": 23.0,
     "largefurnace": 21.0,
+    "mailboxcontents": 21.0,
+    "notCustomerPanel": 21.0,
     "toolcupboard": 21.5,
     "vendingmachine.storage": 21.0
   },
