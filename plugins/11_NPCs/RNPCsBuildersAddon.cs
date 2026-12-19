@@ -24,7 +24,7 @@ using PluginTask = Oxide.Plugins.NPCsControllerEx.PluginTask;
 
 namespace Oxide.Plugins
 {
-    [Info("RNPCs Builders Addon", "walkinrey & Max39ru", "1.0.0")]
+    [Info("RNPCs Builders Addon", "walkinrey & Max39ru", "1.0.6")]
     public partial class RNPCsBuildersAddon : CovalencePlugin
     {
         #region Fields And Properties
@@ -63,11 +63,16 @@ namespace Oxide.Plugins
 
         private struct BuilderStates
         {
+            public BuilderDefendState Defend;
             public BuilderBuildState Build;
             public BuilderRepairState Repair;
             public BuilderStoreState Store;
             public BuilderCollectState Collect;
             public BuilderRelocateState Relocate;
+
+            public FSM.BaseStatePlayerNpc[] InOrder() => Build == null
+                ? new FSM.BaseStatePlayerNpc[] { Store }
+                : new FSM.BaseStatePlayerNpc[] { Defend, Build, Repair, Store, Collect, Relocate };
         }
 
         #endregion
@@ -101,6 +106,12 @@ namespace Oxide.Plugins
                 "bed_deployed", "generator.small", "switch", "splitter", "electrical.branch.deployed", "electrical.combiner.deployed",
                 "hbhfsensor.deployed", "andswitch.entity"
             };
+
+            [JsonProperty(RU ? "Через сколько часов после вайпа строители начинают ставить базы (0 - сразу)" : "Hours after wipe before builders start building bases (0 - right away)", Order = 20)]
+            public float HoursAfterWipe = 0f;
+
+            [JsonProperty(RU ? "Поддержка TruePVE: игроки могут рейдить базы строителей" : "TruePVE support: players can raid builder bases", Order = 30)]
+            public bool TruePVESupport = true;
         }
 
         public class SetupBuildBot
@@ -183,7 +194,7 @@ namespace Oxide.Plugins
                     },
                     Storage = new SetupStorage
                     {
-                        prefabContainers = new List<string> { "box.wooden.large", "small.stash" },
+                        prefabContainers = new List<string> { "box.wooden.large", "stash.small" },
                         CollectDropsInBase = true,
                         CollectDropsMargin = 5f
                     },
@@ -239,12 +250,6 @@ namespace Oxide.Plugins
 
             [JsonProperty(RU ? "Список файлов чертежей CopyPaste (без .json) в data/RNPCsBuildersAddon/Buildings/" : "CopyPaste blueprint file names (no .json in name) in data/RNPCsBuildersAddon/Buildings/", Order = 30)]
             public List<string> buildingsFiles = new List<string>();
-
-            public string PickRandomBuilding()
-            {
-                if (buildingsFiles == null || buildingsFiles.Count == 0) return null;
-                return buildingsFiles[UnityEngine.Random.Range(0, buildingsFiles.Count)];
-            }
         }
 
         public class SetupRepair
@@ -322,7 +327,7 @@ namespace Oxide.Plugins
         public class SetupStorage
         {
             [JsonProperty(RU ? "Префабы контейнеров куда бот складирует добытое" : "Container prefabs to store loot in", Order = 10, ObjectCreationHandling = ObjectCreationHandling.Replace)]
-            public List<string> prefabContainers = new List<string> { "box.wooden.large", "small.stash" };
+            public List<string> prefabContainers = new List<string> { "box.wooden.large", "stash.small" };
 
             [JsonProperty(RU ? "Собирать выпавшее в зоне базы (мешки и предметы)?" : "Collect dropped loot in the base area (bags and items)?", Order = 20)]
             public bool CollectDropsInBase = true;
@@ -336,19 +341,41 @@ namespace Oxide.Plugins
             [JsonProperty(RU ? "Удалять из инвентаря лут, который некуда сложить (иначе она остаётся в инвентаре бота)?" : "Delete loot that nowhere to put from the inventory (otherwise it stays in the bot's inventory)?", Order = 50)]
             public bool DiscardWhenNoRoom = true;
 
-            public bool CanUseContainer(StorageContainer container)
+            [JsonProperty(RU ? "Переплавлять руду в печах базы (руда и дерево - из инвентаря и ящиков, готовое - в ящики)?" : "Smelt ore in base furnaces (ore and wood from the inventory and boxes, output goes to the boxes)?", Order = 60)]
+            public bool SmeltInFurnaces = true;
+
+            public bool CanUseContainer(BaseEntity container)
             {
                 if (container == null || prefabContainers == null || prefabContainers.Count == 0) return false;
                 string shortName = container.ShortPrefabName;
                 string prefab = container.PrefabName;
+                string itemName = DeployItemName(prefab);
                 for (int i = 0; i < prefabContainers.Count; i++)
                 {
                     string p = prefabContainers[i];
                     if (string.IsNullOrEmpty(p)) continue;
-                    if (p == shortName || p == prefab) return true;
+                    if (p == shortName || p == prefab || p == itemName) return true;
                 }
                 return false;
             }
+        }
+
+        private static Dictionary<string, string> _deployItemNames;
+
+        private static string DeployItemName(string prefab)
+        {
+            if (_deployItemNames == null)
+            {
+                _deployItemNames = new Dictionary<string, string>();
+                foreach (ItemDefinition def in ItemManager.itemList)
+                {
+                    ItemModDeployable mod = def.GetComponent<ItemModDeployable>();
+                    if (mod == null || mod.entityPrefab == null || !mod.entityPrefab.isValid) continue;
+                    string path = mod.entityPrefab.resourcePath;
+                    if (!_deployItemNames.ContainsKey(path)) _deployItemNames[path] = def.shortname;
+                }
+            }
+            return _deployItemNames.TryGetValue(prefab, out string name) ? name : null;
         }
 
         protected override void LoadDefaultConfig() => _config = Configuration.GetDefault();
@@ -546,6 +573,16 @@ namespace Oxide.Plugins
                 return;
             }
 
+            AttachSpawnedBots();
+            float wait = SecondsUntilBuilding();
+            if (wait > 0f)
+            {
+                timer.Once(wait + 1f, AttachSpawnedBots);
+            }
+        }
+
+        private void AttachSpawnedBots()
+        {
             var spawned = RoamingNPCs.instance?.SpawnedBots;
             if (spawned == null) return;
 
@@ -564,7 +601,7 @@ namespace Oxide.Plugins
                 }
                 catch (Exception ex)
                 {
-                    Debug.LogError<RNPCsBuildersAddon>("OnServerInitialized: bot {0}: {1}", bot.displayName, ex);
+                    Debug.LogError<RNPCsBuildersAddon>("AttachSpawnedBots: bot {0}: {1}", bot.displayName, ex);
                 }
             }
         }
@@ -605,10 +642,7 @@ namespace Oxide.Plugins
                     foreach (var pair in spawned)
                     {
                         BuilderController ctrl = pair.Value?.gameObject?.GetComponent<BuilderController>();
-                        if (ctrl == null) continue;
-                        ctrl.CancelPlaceSearch();
-                        if (pair.Value.navigator != null) pair.Value.navigator.WalkBuildings = false;
-                        UnityEngine.Object.DestroyImmediate(ctrl);
+                        if (ctrl != null) DropController(pair.Value, ctrl);
                     }
                 }
             }
@@ -646,15 +680,29 @@ namespace Oxide.Plugins
 
         private void OnPluginLoaded(Plugin plugin)
         {
-            if (plugin?.Name != "RNPCsManagerAddon") return;
             var spawned = RoamingNPCs.instance?.SpawnedBots;
             if (spawned == null) return;
-            foreach (var pair in spawned)
+            List<string> served = ServedPresets();
+            foreach (RoamingNpc bot in new List<RoamingNpc>(spawned.Values))
             {
-                if (pair.Value == null) continue;
-                BuilderController ctrl = pair.Value.GetComponent<BuilderController>();
-                if (ctrl != null) AnnounceBase(ctrl.Bot, ctrl.TC);
+                BuilderController ctrl = bot != null ? bot.GetComponent<BuilderController>() : null;
+                if (ctrl == null) continue;
+                if (Interface.CallHook("CanRNPCBuild", bot, served) is false)
+                {
+                    RoamingBrain.RoamingFSM fsm = bot.brain?.StateMachine as RoamingBrain.RoamingFSM;
+                    if (fsm != null) UnregisterBuilderStates(fsm);
+                    DropController(bot, ctrl);
+                    if (fsm?.RootIdleState != null) RegisterBuilderStates(fsm, fsm.RootIdleState);
+                }
+                else if (plugin?.Name == "RNPCsManagerAddon") AnnounceBase(ctrl.Bot, ctrl.TC);
             }
+        }
+
+        private static void DropController(RoamingNpc bot, BuilderController ctrl)
+        {
+            ctrl.CancelPlaceSearch();
+            if (bot.navigator != null) bot.navigator.WalkBuildings = false;
+            UnityEngine.Object.DestroyImmediate(ctrl);
         }
 
         private void OnInitRoamingFSM(object fsmObj, object idleObj)
@@ -677,40 +725,26 @@ namespace Oxide.Plugins
 
             string preset = (fsm.Owner as RoamingNpc)?.SetupName;
             SetupBuildBot setup = GetSetupBot(preset);
-            if (setup == null || !setup.Enable) return;
+            BuilderStates states = new BuilderStates { Store = FSM.BaseStatePlayerNpc.GetPoolState<BuilderStoreState>(fsm) };
+            if (setup != null && setup.Enable)
+            {
+                states.Defend = FSM.BaseStatePlayerNpc.GetPoolState<BuilderDefendState>(fsm);
+                states.Build = FSM.BaseStatePlayerNpc.GetPoolState<BuilderBuildState>(fsm);
+                states.Repair = FSM.BaseStatePlayerNpc.GetPoolState<BuilderRepairState>(fsm);
+                states.Collect = FSM.BaseStatePlayerNpc.GetPoolState<BuilderCollectState>(fsm);
+                states.Relocate = FSM.BaseStatePlayerNpc.GetPoolState<BuilderRelocateState>(fsm);
+            }
 
-            BuilderBuildState buildState = FSM.BaseStatePlayerNpc.GetPoolState<BuilderBuildState>(fsm);
-            BuilderRepairState repairState = FSM.BaseStatePlayerNpc.GetPoolState<BuilderRepairState>(fsm);
-            BuilderStoreState storeState = FSM.BaseStatePlayerNpc.GetPoolState<BuilderStoreState>(fsm);
-            BuilderCollectState collectState = FSM.BaseStatePlayerNpc.GetPoolState<BuilderCollectState>(fsm);
-            BuilderRelocateState relocate = FSM.BaseStatePlayerNpc.GetPoolState<BuilderRelocateState>(fsm);
+            FSM.BaseStatePlayerNpc[] builderStates = states.InOrder();
+            for (int i = 0; i < builderStates.Length; i++)
+            {
+                FSM.BaseStatePlayerNpc state = builderStates[i];
+                idle.AddTickTransfer(state);
+                state.AddTickTransfer(fsm.AttackerState);
+                state.AddCompletedTransfer(idle);
+                state.AddFailureTransfer(idle);
+            }
 
-            idle.AddTickTransfer(buildState);
-            buildState.AddTickTransfer(fsm.AttackerState);
-            buildState.AddCompletedTransfer(idle);
-            buildState.AddFailureTransfer(idle);
-
-            idle.AddTickTransfer(repairState);
-            repairState.AddTickTransfer(fsm.AttackerState);
-            repairState.AddCompletedTransfer(idle);
-            repairState.AddFailureTransfer(idle);
-
-            idle.AddTickTransfer(storeState, () => storeState.HasTask);
-            storeState.AddTickTransfer(fsm.AttackerState);
-            storeState.AddCompletedTransfer(idle);
-            storeState.AddFailureTransfer(idle);
-
-            idle.AddTickTransfer(collectState);
-            collectState.AddTickTransfer(fsm.AttackerState);
-            collectState.AddCompletedTransfer(idle);
-            collectState.AddFailureTransfer(idle);
-
-            idle.AddTickTransfer(relocate);
-            relocate.AddTickTransfer(fsm.AttackerState);
-            relocate.AddCompletedTransfer(idle);
-            relocate.AddFailureTransfer(idle);
-
-            FSM.BaseStatePlayerNpc[] builderStates = { buildState, repairState, storeState, collectState, relocate };
             for (int i = 0; i < builderStates.Length; i++)
             {
                 FSM.BaseStatePlayerNpc from = builderStates[i];
@@ -723,24 +757,20 @@ namespace Oxide.Plugins
             {
                 FSM.BaseStatePlayerNpc ws = workStates[i];
                 if (ws == null) continue;
-                ws.AddTickTransfer(buildState);
-                ws.AddTickTransfer(repairState);
-                ws.AddTickTransfer(storeState, () => storeState.HasTask);
-                ws.AddTickTransfer(collectState);
-                ws.AddTickTransfer(relocate);
+                for (int j = 0; j < builderStates.Length; j++) ws.AddTickTransfer(builderStates[j]);
             }
 
             RoamingBrain.RoamingFSM.HunterFsmState hunter = fsm.HunterState;
             if (hunter != null)
             {
-                hunter.AddTickTransfer(buildState, () => GetFightBackTarget(fsm) == null && buildState.HasTask);
-                hunter.AddTickTransfer(repairState, () => GetFightBackTarget(fsm) == null && repairState.HasTask);
-                hunter.AddTickTransfer(storeState, () => GetFightBackTarget(fsm) == null && storeState.HasTask);
-                hunter.AddTickTransfer(collectState, () => GetFightBackTarget(fsm) == null && collectState.HasTask);
-                hunter.AddTickTransfer(relocate, () => GetFightBackTarget(fsm) == null && relocate.HasTask);
+                for (int i = 0; i < builderStates.Length; i++)
+                {
+                    FSM.BaseStatePlayerNpc state = builderStates[i];
+                    hunter.AddTickTransfer(state, () => GetFightBackTarget(fsm) == null && state.HasTask);
+                }
             }
 
-            _fsmStates[fsm] = new BuilderStates { Build = buildState, Repair = repairState, Store = storeState, Collect = collectState, Relocate = relocate };
+            _fsmStates[fsm] = states;
         }
 
         private void UnregisterBuilderStates(RoamingBrain.RoamingFSM fsm)
@@ -752,7 +782,7 @@ namespace Oxide.Plugins
             if (fsm is IFSM ifsm)
             {
                 FSM.IStatePlayerNpc cur = ifsm.GetCurrentState();
-                if (cur != null && (cur == trio.Build || cur == trio.Repair || cur == trio.Store || cur == trio.Collect || cur == trio.Relocate))
+                if (cur != null && (cur == trio.Defend || cur == trio.Build || cur == trio.Repair || cur == trio.Store || cur == trio.Collect || cur == trio.Relocate))
                 {
                     fsm.SetIdleState();
                 }
@@ -763,24 +793,27 @@ namespace Oxide.Plugins
 
             if (idle != null)
             {
+                if (trio.Defend != null) idle.RemoveTickTransfer(trio.Defend);
                 if (trio.Build != null) idle.RemoveTickTransfer(trio.Build);
                 if (trio.Repair != null) idle.RemoveTickTransfer(trio.Repair);
                 if (trio.Store != null) idle.RemoveTickTransfer(trio.Store);
                 if (trio.Collect != null) idle.RemoveTickTransfer(trio.Collect);
                 if (trio.Relocate != null) idle.RemoveTickTransfer(trio.Relocate);
             }
+            if (trio.Defend != null && attacker != null) trio.Defend.RemoveTickTransfer(attacker);
             if (trio.Build != null && attacker != null) trio.Build.RemoveTickTransfer(attacker);
             if (trio.Repair != null && attacker != null) trio.Repair.RemoveTickTransfer(attacker);
             if (trio.Store != null && attacker != null) trio.Store.RemoveTickTransfer(attacker);
             if (trio.Collect != null && attacker != null) trio.Collect.RemoveTickTransfer(attacker);
             if (trio.Relocate != null && attacker != null) trio.Relocate.RemoveTickTransfer(attacker);
-            FSM.BaseStatePlayerNpc[] builderStates = { trio.Build, trio.Repair, trio.Store, trio.Collect, trio.Relocate };
+            FSM.BaseStatePlayerNpc[] builderStates = { trio.Defend, trio.Build, trio.Repair, trio.Store, trio.Collect, trio.Relocate };
             for (int i = 0; i < builderStates.Length; i++)
             {
                 if (builderStates[i] == null) continue;
                 if (fsm.HunterState != null) builderStates[i].RemoveTickTransfer(fsm.HunterState);
                 if (fsm.MetabolismState != null) builderStates[i].RemoveTickTransfer(fsm.MetabolismState);
             }
+            if (trio.Defend != null && idle != null) { trio.Defend.RemoveCompletedTransfer(idle); trio.Defend.RemoveFailureTransfer(idle); }
             if (trio.Build != null && idle != null) { trio.Build.RemoveCompletedTransfer(idle); trio.Build.RemoveFailureTransfer(idle); }
             if (trio.Repair != null && idle != null) { trio.Repair.RemoveCompletedTransfer(idle); trio.Repair.RemoveFailureTransfer(idle); }
             if (trio.Store != null && idle != null) { trio.Store.RemoveCompletedTransfer(idle); trio.Store.RemoveFailureTransfer(idle); }
@@ -792,6 +825,7 @@ namespace Oxide.Plugins
             {
                 FSM.BaseStatePlayerNpc ws = workStates[i];
                 if (ws == null) continue;
+                if (trio.Defend != null) ws.RemoveTickTransfer(trio.Defend);
                 if (trio.Build != null) ws.RemoveTickTransfer(trio.Build);
                 if (trio.Repair != null) ws.RemoveTickTransfer(trio.Repair);
                 if (trio.Store != null) ws.RemoveTickTransfer(trio.Store);
@@ -799,11 +833,13 @@ namespace Oxide.Plugins
                 if (trio.Relocate != null) ws.RemoveTickTransfer(trio.Relocate);
             }
 
+            BuilderDefendState defend = trio.Defend;
             BuilderBuildState build = trio.Build;
             BuilderRepairState repair = trio.Repair;
             BuilderStoreState store = trio.Store;
             BuilderCollectState collect = trio.Collect;
             BuilderRelocateState relocate = trio.Relocate;
+            FSM.BaseStatePlayerNpc.SetPoolState(ref defend);
             FSM.BaseStatePlayerNpc.SetPoolState(ref build);
             FSM.BaseStatePlayerNpc.SetPoolState(ref repair);
             FSM.BaseStatePlayerNpc.SetPoolState(ref store);
@@ -934,6 +970,27 @@ namespace Oxide.Plugins
 
         private Vector3? GetSleepingBagPosition(BotSetup setup)
         {
+            SleepingBag ready = RespawnBag(setup, out BuildingSnapshot target);
+            if (ready == null) return null;
+            Vector3 at = ready.transform.position;
+            NextTick(() => StartBagCooldown(target, at));
+            return at + Vector3.up * 0.5f;
+        }
+
+        private static void StartBagCooldown(BuildingSnapshot snap, Vector3 at)
+        {
+            float now = Time.realtimeSinceStartup;
+            for (int i = 0; i < snap.PlacedEntityIDs.Count; i++)
+            {
+                if (BaseNetworkable.serverEntities.Find(new NetworkableId(snap.PlacedEntityIDs[i])) is not SleepingBag bag || bag.IsDestroyed) continue;
+                if (Vector3.Distance(bag.transform.position, at) <= ConVar.Server.respawnresetrange)
+                    bag.SetUnlockTime(now + bag.EvaluatedSecondsBetweenReuses());
+            }
+        }
+
+        private SleepingBag RespawnBag(BotSetup setup, out BuildingSnapshot target)
+        {
+            target = null;
             if (setup == null) return null;
             if (!_setupToPreset.TryGetValue(setup, out string preset))
             {
@@ -946,7 +1003,6 @@ namespace Oxide.Plugins
             LoadAllSnapshots();
             if (!_snapshots.TryGetValue(preset, out List<BuildingSnapshot> list) || list.Count == 0) return null;
 
-            BuildingSnapshot target = null;
             int freeCount = 0;
             for (int i = 0; i < list.Count; i++)
             {
@@ -954,18 +1010,7 @@ namespace Oxide.Plugins
                 freeCount++;
                 target = list[i];
             }
-            if (freeCount != 1) return null;
-
-            SleepingBag ready = FindReadyBag(target);
-            if (ready == null) return null;
-            float now = Time.realtimeSinceStartup;
-            for (int i = 0; i < target.PlacedEntityIDs.Count; i++)
-            {
-                if (BaseNetworkable.serverEntities.Find(new NetworkableId(target.PlacedEntityIDs[i])) is not SleepingBag bag || bag.IsDestroyed) continue;
-                if (Vector3.Distance(bag.transform.position, ready.transform.position) <= ConVar.Server.respawnresetrange)
-                    bag.SetUnlockTime(now + bag.EvaluatedSecondsBetweenReuses());
-            }
-            return ready.transform.position + Vector3.up * 0.5f;
+            return freeCount == 1 ? FindReadyBag(target) : null;
         }
 
         private static SleepingBag FindReadyBag(BuildingSnapshot snap)
@@ -1148,6 +1193,14 @@ namespace Oxide.Plugins
 
         private static bool IsPresetServed(string preset) => GetSetupBot(preset)?.Enable == true;
 
+        private List<string> ServedPresets()
+        {
+            List<string> served = new List<string>();
+            foreach (KeyValuePair<string, SetupBuildBot> pair in _config.bots)
+                if (pair.Value?.Enable == true) served.Add(pair.Key);
+            return served;
+        }
+
         private static void AnnounceBase(RoamingNpc bot, BuildingPrivlidge tc)
         {
             if (bot != null && tc != null && !tc.IsDestroyed) Interface.CallHook("OnRNPCBaseCreated", bot, tc);
@@ -1172,6 +1225,7 @@ namespace Oxide.Plugins
 
             bool tcDestroyed = entity is BuildingPrivlidge;
             bool willDetach = tcDestroyed || (snap.IsCompleted && snap.PlacedEntityIDs.Count == 0);
+            if (tcDestroyed) DropGriefProtection(snap.BuildingID);
             if (willDetach)
             {
                 DetachFromBase(preset, snap, chooseNewBlueprint: true);
@@ -1189,6 +1243,14 @@ namespace Oxide.Plugins
                 }
             }
             snap.SavePending = true;
+        }
+
+        private static void DropGriefProtection(uint buildingID)
+        {
+            var ents = BuildingManager.server.GetBuilding(buildingID)?.decayEntities;
+            if (ents == null) return;
+            for (int i = 0; i < ents.Count; i++)
+                ents[i].ResetUpkeepTime();
         }
 
         internal void DetachFromBase(string preset, BuildingSnapshot snap, bool chooseNewBlueprint = false, bool destroyEntities = false)
@@ -1217,13 +1279,11 @@ namespace Oxide.Plugins
             if (chooseNewBlueprint)
             {
                 string oldKey = snap.FileName;
-                SetupBuildBot setup = GetSetupBot(preset);
-                string newKey = setup?.Building?.PickRandomBuilding();
-                Blueprint blueprint = LoadBlueprint(newKey);
-                if (blueprint != null)
+                string newKey = PickBlueprintFile(GetSetupBot(preset)?.Building);
+                if (newKey != null)
                 {
                     snap.FileName = newKey;
-                    if (ctrl != null) ctrl.Blueprint = blueprint;
+                    if (ctrl != null) ctrl.Blueprint = LoadBlueprint(newKey);
                 }
                 else
                 {
@@ -1278,6 +1338,26 @@ namespace Oxide.Plugins
             return null;
         }
 
+        private object CanEntityTakeDamage(BaseCombatEntity target, HitInfo info)
+        {
+            if (target == null || info == null || _config?.General?.TruePVESupport != true) return null;
+            ulong netID = target.net?.ID.Value ?? 0;
+            if (!_entityToPreset.ContainsKey(netID) && !IsBuilderOwner(target.OwnerID)) return null;
+            BasePlayer attacker = info.InitiatorPlayer ?? info.Initiator?.creatorEntity as BasePlayer;
+            return attacker != null && attacker.userID.IsSteamId() ? (object)true : null;
+        }
+
+        private bool IsBuilderOwner(ulong owner)
+        {
+            if (owner == 0UL || owner.IsSteamId()) return false;
+            foreach (List<BuildingSnapshot> list in _snapshots.Values)
+            {
+                for (int i = 0; i < list.Count; i++)
+                    if (list[i].OwnerID == owner) return true;
+            }
+            return false;
+        }
+
         private bool IsOwnBaseHarm(BaseCombatEntity target, BaseEntity initiator)
         {
             if (initiator == null || initiator is BasePlayer || !(target is BasePlayer)) return false;
@@ -1303,13 +1383,83 @@ namespace Oxide.Plugins
         [HookMethod("OnBotLootToHome")]
         public object OnBotLootToHome(RoamingNpc bot, bool request)
         {
-            BuilderController ctrl = bot != null ? bot.gameObject?.GetComponent<BuilderController>() : null;
-            if (ctrl == null) return null;
-            if (!(bot.brain?.StateMachine is RoamingBrain.RoamingFSM fsm) || !_fsmStates.TryGetValue(fsm, out BuilderStates trio)
-                || trio.Store == null || !trio.Store.CanStoreAtHome()) return null;
-            if (!request) return true;
-            ctrl.StoreRequested = true;
+            if (bot == null || !(bot.brain?.StateMachine is RoamingBrain.RoamingFSM fsm) || !_fsmStates.TryGetValue(fsm, out BuilderStates states)
+                || states.Store == null || !states.Store.CanStoreAtHome()) return null;
+            if (request) states.Store.RequestStore();
             return true;
+        }
+
+        [HookMethod("IsRNPCBuilder")]
+        public object IsRNPCBuilder(RoamingNpc bot) => bot != null && bot.GetComponent<BuilderController>() != null ? (object)true : null;
+
+        [HookMethod("GetRNPCBuildArea")]
+        public object GetRNPCBuildArea(RoamingNpc bot)
+        {
+            BuilderController ctrl = bot != null ? bot.GetComponent<BuilderController>() : null;
+            if (ctrl == null || ctrl.PlaceStatus != BuildPlaceStatus.Found || ctrl.Blueprint == null) return null;
+            Bounds local = ctrl.Blueprint.LocalBounds;
+            Vector3 center = ctrl.PlaceWorldPos + ctrl.PlaceRotation * local.center;
+            return new Vector4(center.x, center.y, center.z, new Vector2(local.extents.x, local.extents.z).magnitude);
+        }
+
+        [HookMethod("GetRNPCBase")]
+        public object GetRNPCBase(RoamingNpc bot)
+        {
+            BuildingPrivlidge tc = bot != null ? bot.GetComponent<BuilderController>()?.TC : null;
+            return tc != null && !tc.IsDestroyed ? tc : null;
+        }
+
+        private bool TryBaseOf(BuildingPrivlidge tc, out string preset, out BuildingSnapshot snap)
+        {
+            snap = null;
+            preset = null;
+            ulong id = tc != null && tc.net != null ? tc.net.ID.Value : 0UL;
+            if (id == 0UL || !_entityToPreset.TryGetValue(id, out preset) || !_snapshots.TryGetValue(preset, out List<BuildingSnapshot> list)) return false;
+            snap = FindSnapshotByEntity(list, id);
+            return snap != null;
+        }
+
+        [HookMethod("GetRNPCBaseInfo")]
+        public object GetRNPCBaseInfo(BuildingPrivlidge tc)
+        {
+            if (!TryBaseOf(tc, out string preset, out BuildingSnapshot snap)) return null;
+            Blueprint bp = FindBuilderController(preset, snap)?.Blueprint ?? LoadBlueprint(snap.FileName);
+            return new Dictionary<string, object>
+            {
+                ["preset"] = preset,
+                ["slot"] = snap.SlotIndex,
+                ["file"] = snap.FileName ?? "",
+                ["steps"] = bp?.Entities.Count ?? 0,
+                ["progress"] = snap.Progress,
+                ["done"] = snap.IsCompleted,
+                ["missing"] = snap.MissingSteps.Count,
+                ["damageAgo"] = float.IsNegativeInfinity(snap.LastDamageTime) ? -1f : Time.realtimeSinceStartup - snap.LastDamageTime,
+                ["attacker"] = snap.LastAttacker != null ? snap.LastAttacker.displayName : "",
+            };
+        }
+
+        [HookMethod("RemoveRNPCBase")]
+        public object RemoveRNPCBase(BuildingPrivlidge tc)
+        {
+            if (!TryBaseOf(tc, out string preset, out BuildingSnapshot snap)) return null;
+            DemolishSlot(preset, snap);
+            return true;
+        }
+
+        [HookMethod("HasRNPCBagSpawn")]
+        public object HasRNPCBagSpawn(BotSetup setup) => RespawnBag(setup, out _) != null ? (object)true : null;
+
+        [HookMethod("TakeRNPCBaseBag")]
+        public object TakeRNPCBaseBag(BuildingPrivlidge tc)
+        {
+            if (!TryBaseOf(tc, out string preset, out BuildingSnapshot snap)) return null;
+            SetupBuildBot cfg = GetSetupBot(preset);
+            if (cfg == null || !cfg.Enable || !cfg.UseSleepingBags) return null;
+            SleepingBag ready = FindReadyBag(snap);
+            if (ready == null) return null;
+            Vector3 at = ready.transform.position;
+            StartBagCooldown(snap, at);
+            return at + Vector3.up * 0.5f;
         }
 
         private object OnRoamingNPCCommand(IPlayer iPlayer, string command, string[] args)
@@ -1395,11 +1545,16 @@ namespace Oxide.Plugins
 
         private void RemoveSlotBase(IPlayer iPlayer, string preset, BuildingSnapshot snap)
         {
+            bool searching = DemolishSlot(preset, snap);
+            iPlayer.Reply(string.Format(lang.GetMessage(searching ? "BaseRemovedBotSearching" : "BaseRemovedNoBot", this, iPlayer.Id),
+                $"{preset}[{snap.SlotIndex}]"));
+        }
+
+        private bool DemolishSlot(string preset, BuildingSnapshot snap)
+        {
             DetachFromBase(preset, snap, chooseNewBlueprint: true, destroyEntities: true);
             RestartBuilderPlace(preset, snap);
-            BuilderController ctrl = FindBuilderController(preset, snap);
-            iPlayer.Reply(string.Format(lang.GetMessage(ctrl != null ? "BaseRemovedBotSearching" : "BaseRemovedNoBot", this, iPlayer.Id),
-                $"{preset}[{snap.SlotIndex}]"));
+            return FindBuilderController(preset, snap) != null;
         }
 
         private bool TryResolveBase(IPlayer iPlayer, string preset, string slotArg, out BuildingSnapshot snap)
@@ -1840,6 +1995,7 @@ namespace Oxide.Plugins
 
             SetupBuildBot setup = GetSetupBot(preset);
             if (setup == null || !setup.Enable) return;
+            if (Interface.CallHook("CanRNPCBuild", bot, ServedPresets()) is false) return;
 
             if (bot.ConfigNPC != null) _setupToPreset[bot.ConfigNPC] = preset;
 
@@ -1863,26 +2019,26 @@ namespace Oxide.Plugins
                 }
                 if (snap == null) snap = list[i];
             }
-            bool created = false;
+            Vector3 lostPlace = Vector3.zero;
+            if (snap != null && !BlueprintFileExists(snap.FileName))
+            {
+                Debug.LogWarning<RNPCsBuildersAddon>("[Init] Saved base blueprint file is gone - base left standing, slot takes another blueprint: bot={0} preset={1} slot={2} blueprint={3} placed={4}",
+                    bot.displayName, preset, snap.SlotIndex, snap.FileName, snap.PlacedEntityIDs.Count);
+                if (snap.PlacedEntityIDs.Count > 0) lostPlace = snap.StartPos.ToVector3();
+                DetachFromBase(preset, snap, chooseNewBlueprint: true);
+            }
+            if ((snap == null || snap.PlacedEntityIDs.Count == 0) && SecondsUntilBuilding() > 0f) return;
             if (snap == null)
             {
-                string fileName = setup.Building?.PickRandomBuilding();
-                if (string.IsNullOrEmpty(fileName)) return;
+                string fileName = PickBlueprintFile(setup.Building);
+                if (fileName == null) return;
                 snap = new BuildingSnapshot { FileName = fileName, OwnerID = bot.userID, SlotIndex = NextFreeSlotIndex(preset, list) };
                 list.Add(snap);
-                created = true;
             }
 
             Blueprint bp = LoadBlueprint(snap.FileName);
             if (bp == null)
             {
-                if (created)
-                {
-                    Debug.LogWarning<RNPCsBuildersAddon>("[Init] Blueprint could not be loaded - bot not attached: bot={0} preset={1} blueprint={2}",
-                        bot.displayName, preset, snap.FileName);
-                    list.Remove(snap);
-                    return;
-                }
                 Debug.LogWarning<RNPCsBuildersAddon>("[Init] Saved base blueprint could not be loaded - bot not attached, snapshot kept: bot={0} preset={1} slot={2} blueprint={3}",
                     bot.displayName, preset, snap.SlotIndex, snap.FileName);
                 return;
@@ -1890,9 +2046,42 @@ namespace Oxide.Plugins
 
             snap.IsAttached = true;
             BuilderController ctrl = bot.gameObject.AddComponent<BuilderController>();
+            ctrl.LostPlace = lostPlace;
             ctrl.OnInit(this, bot, preset, setup, bp, snap);
 
             WatchBase(snap);
+        }
+
+        private float SecondsUntilBuilding()
+        {
+            float hours = _config?.General?.HoursAfterWipe ?? 0f;
+            if (hours <= 0f) return 0f;
+            double left = hours * 3600.0 - (DateTime.UtcNow - SaveRestore.SaveCreatedTime.ToUniversalTime()).TotalSeconds;
+            return left > 0 ? (float)left : 0f;
+        }
+
+        private string BlueprintPath(string fileName) => $"{Name}/{FolderBuildings}/{fileName}";
+
+        private bool BlueprintFileExists(string fileName)
+            => !string.IsNullOrEmpty(fileName) && Interface.Oxide.DataFileSystem.ExistsDatafile(BlueprintPath(fileName));
+
+        private string PickBlueprintFile(SetupBuilding building)
+        {
+            List<string> files = building?.buildingsFiles;
+            if (files == null || files.Count == 0) return null;
+            int start = UnityEngine.Random.Range(0, files.Count);
+            for (int i = 0; i < files.Count; i++)
+            {
+                string fileName = files[(start + i) % files.Count];
+                if (!BlueprintFileExists(fileName))
+                {
+                    Debug.LogWarning<RNPCsBuildersAddon>("[Blueprint] File '{0}' from the preset list is not in Buildings - skipped", fileName);
+                    continue;
+                }
+                if (LoadBlueprint(fileName) != null) return fileName;
+            }
+            Debug.LogWarning<RNPCsBuildersAddon>("[Blueprint] No blueprint from the preset list could be loaded: files={0}", string.Join(", ", files));
+            return null;
         }
 
         public Blueprint LoadBlueprint(string fileName)
@@ -1900,13 +2089,11 @@ namespace Oxide.Plugins
             if (string.IsNullOrEmpty(fileName)) return null;
             if (_blueprintCache.TryGetValue(fileName, out Blueprint cached)) return cached;
 
-            string path = $"{Name}/{FolderBuildings}/{fileName}";
-
             CopyPasteFile raw;
             try
             {
-                if (!Interface.Oxide.DataFileSystem.ExistsDatafile(path)) return null;
-                raw = Interface.Oxide.DataFileSystem.ReadObject<CopyPasteFile>(path);
+                if (!BlueprintFileExists(fileName)) return null;
+                raw = Interface.Oxide.DataFileSystem.ReadObject<CopyPasteFile>(BlueprintPath(fileName));
             }
             catch (Exception ex)
             {
@@ -2446,6 +2633,9 @@ namespace Oxide.Plugins
 
             public bool IsUnderRaid => SecondsSinceLastDamage < RaidWindowSeconds || CanHoldRaid();
 
+            public BasePlayer RaidAttacker => IsUnderRaid && _lastAttacker != null && !_lastAttacker.IsDestroyed && _lastAttacker.IsAlive()
+                && !_lastAttacker.IsSleeping() ? _lastAttacker : null;
+
             private bool CanHoldRaid()
             {
                 if (Setup == null || Setup.RaidHoldRadius <= 0f || SecondsSinceLastDamage >= Setup.RaidHoldMaxSeconds
@@ -2729,11 +2919,31 @@ namespace Oxide.Plugins
 
             private const float StoreBackoffMax = 600f;
 
-            public int StoreFailStreak { get; private set; }
+            public readonly StoreLedger Ledger = new StoreLedger();
 
-            public float StoreResumeAt { get; private set; }
+            public sealed class StoreLedger
+            {
+                public bool Requested;
 
-            public bool StoreRequested;
+                public int FailStreak { get; private set; }
+
+                public float ResumeAt { get; private set; }
+
+                public void NoteFailure()
+                {
+                    Requested = false;
+                    FailStreak++;
+                    if (FailStreak % StoreFailStreakLimit != 0) return;
+                    int series = FailStreak / StoreFailStreakLimit;
+                    ResumeAt = Time.realtimeSinceStartup + Mathf.Min(StoreBackoffMax, StoreBackoffBase * Mathf.Pow(2f, series - 1));
+                }
+
+                public void NoteSuccess()
+                {
+                    FailStreak = 0;
+                    ResumeAt = 0f;
+                }
+            }
 
             public float CollectResumeAt;
 
@@ -2754,22 +2964,6 @@ namespace Oxide.Plugins
             public void NoteCollectSuccess()
             {
                 CollectFailStreak = 0;
-            }
-
-            public void NoteStoreFailure()
-            {
-                StoreRequested = false;
-                StoreFailStreak++;
-                if (StoreFailStreak % StoreFailStreakLimit != 0) return;
-                int series = StoreFailStreak / StoreFailStreakLimit;
-                float backoff = Mathf.Min(StoreBackoffMax, StoreBackoffBase * Mathf.Pow(2f, series - 1));
-                StoreResumeAt = Time.realtimeSinceStartup + backoff;
-            }
-
-            public void NoteStoreSuccess()
-            {
-                StoreFailStreak = 0;
-                StoreResumeAt = 0f;
             }
 
             internal float NextSnapshotSaveTime;
@@ -2845,7 +3039,7 @@ namespace Oxide.Plugins
                 RelocateResumeAt = 0f;
                 _houseNavmeshWaitSince = -1f;
                 _houseNavmeshWaitExpired = false;
-                NoteStoreSuccess();
+                Ledger.NoteSuccess();
                 NoteCollectSuccess();
                 CollectResumeAt = 0f;
             }
@@ -4707,12 +4901,18 @@ namespace Oxide.Plugins
                 if (raw?.Entities == null) return bp;
 
                 List<BlueprintEntity> entities = new List<BlueprintEntity>(raw.Entities.Count);
+                Dictionary<string, int> notPlaceable = null;
                 for (int i = 0; i < raw.Entities.Count; i++)
                 {
                     CopyPasteEntityData d = raw.Entities[i];
                     if (d == null || string.IsNullOrEmpty(d.PrefabName)) continue;
                     if (IsSkippedPrefab(skippedPrefabs, d.PrefabName))
                     {
+                        continue;
+                    }
+                    if (!IsPlayerPlaceable(d.PrefabName))
+                    {
+                        CountPrefab(ref notPlaceable, d.PrefabName);
                         continue;
                     }
 
@@ -4732,6 +4932,9 @@ namespace Oxide.Plugins
                     };
                     entities.Add(be);
                 }
+                if (notPlaceable != null)
+                    Debug.LogWarning<RNPCsBuildersAddon>("[Blueprint] Objects a player cannot build or place (monument or world objects in the CopyPaste file) dropped from the blueprint: file={0} prefabs={1}",
+                        fileName, DescribePrefabCounts(notPlaceable));
                 DropDetachedEntities(entities, fileName);
 
                 entities.Sort(CompareBuildOrder);
@@ -4807,6 +5010,31 @@ namespace Oxide.Plugins
                     if (!string.IsNullOrWhiteSpace(key) && PrefabMatches(key.Trim(), prefabName)) return true;
                 }
                 return false;
+            }
+
+            private static bool IsPlayerPlaceable(string prefabName)
+            {
+                GameObject prefab = GameManager.server.FindPrefab(prefabName);
+                if (prefab == null) return false;
+                return prefab.GetComponent<BuildingBlock>() != null || DeployItemName(prefabName) != null;
+            }
+
+            private static void CountPrefab(ref Dictionary<string, int> counts, string prefabName)
+            {
+                counts ??= new Dictionary<string, int>();
+                counts.TryGetValue(prefabName, out int count);
+                counts[prefabName] = count + 1;
+            }
+
+            private static string DescribePrefabCounts(Dictionary<string, int> counts)
+            {
+                StringBuilder sb = new StringBuilder();
+                foreach (KeyValuePair<string, int> pair in counts)
+                {
+                    if (sb.Length > 0) sb.Append(", ");
+                    sb.Append(PrefabShortName(pair.Key)).Append(" x").Append(pair.Value);
+                }
+                return sb.ToString();
             }
 
             private static Bounds ResolvePrefabBounds(string prefabName)
@@ -7729,7 +7957,7 @@ namespace Oxide.Plugins
 
             private void CaptureBotCapsule()
             {
-                CapsuleCollider capsule = Bot.playerCollider;
+                CapsuleCollider capsule = Bot.GetComponent<CapsuleCollider>();
                 if (capsule != null)
                 {
                     _capsuleRadius = capsule.radius;
@@ -9313,6 +9541,66 @@ namespace Oxide.Plugins
             #endregion
         }
 
+        public class BuilderDefendState : RoamingBrain.RoamingFSM.BuilderStateBase<BuilderController>
+        {
+            public override string Name => "BuilderDefend";
+            protected override float RadiusSphere => ArriveRadius;
+            protected override bool RequireTargetLos => false;
+
+            private const float AlarmRange = 150f;
+            private const float ArriveRadius = 12f;
+            private const float RetargetSeconds = 2f;
+            private const float RunTimeout = 90f;
+            private const float RetryDelay = 15f;
+
+            private float _startedAt, _retargetAt, _retryAt;
+
+            protected override bool CanEnterState()
+            {
+                if (!IsReady || Controller.Setup?.EnableAggressiveMode != true || Time.realtimeSinceStartup < _retryAt) return false;
+                BasePlayer attacker = AttackerAtBase();
+                Vector3 botPos = Bot.transform.position;
+                return attacker != null && Vector3Ex.Distance2D(botPos, Controller.PlaceWorldPos) <= AlarmRange
+                    && Vector3.Distance(botPos, attacker.transform.position) > ArriveRadius;
+            }
+
+            private BasePlayer AttackerAtBase()
+            {
+                BasePlayer attacker = Controller.RaidAttacker;
+                return attacker != null && Vector3Ex.Distance2D(attacker.transform.position, Controller.PlaceWorldPos) <= AlarmRange ? attacker : null;
+            }
+
+            protected override void EnterState()
+            {
+                base.EnterState();
+                ResetStuck();
+                _startedAt = Time.realtimeSinceStartup;
+                _retargetAt = 0f;
+            }
+
+            protected override ResponseFromUpdateState UpdateState(float delta)
+            {
+                if (!IsReady) return ResponseFromUpdateState.Failure;
+                BasePlayer attacker = AttackerAtBase();
+                if (attacker == null) return ResponseFromUpdateState.Completed;
+                Vector3 target = attacker.transform.position;
+                if (Vector3.Distance(Bot.transform.position, target) <= ArriveRadius) return ResponseFromUpdateState.Completed;
+                float now = Time.realtimeSinceStartup;
+                if (IsStuck || now - _startedAt > RunTimeout)
+                {
+                    ResetStuck();
+                    _retryAt = now + RetryDelay;
+                    return ResponseFromUpdateState.Failure;
+                }
+                if (now >= _retargetAt)
+                {
+                    _retargetAt = now + RetargetSeconds;
+                    SetTarget(target, NavigationSpeed.Fast);
+                }
+                return ResponseFromUpdateState.NONE;
+            }
+        }
+
         public class BuilderRelocateState : RoamingBrain.RoamingFSM.BuilderStateBase<BuilderController>
         {
             public override string Name => "BuilderRelocate";
@@ -9603,7 +9891,7 @@ namespace Oxide.Plugins
 
             protected override void LeaveState()
             {
-                if (_took > 0 && Controller != null) Controller.StoreRequested = true;
+                if (_took > 0 && Controller != null) Controller.Ledger.Requested = true;
                 _target = null;
                 ResetApproach();
                 base.LeaveState();
@@ -9753,7 +10041,7 @@ namespace Oxide.Plugins
 
             private ResponseFromUpdateState Complete()
             {
-                if (_took > 0) Controller.StoreRequested = true;
+                if (_took > 0) Controller.Ledger.Requested = true;
                 return ResponseFromUpdateState.Completed;
             }
 
@@ -9771,6 +10059,32 @@ namespace Oxide.Plugins
             #region Fields And Properties
 
             public override string Name => "BuilderStore";
+
+            private BuilderController _resident;
+            private float _residentCheckAt;
+            private const float ResidentCheckInterval = 5f;
+
+            private readonly BuilderController.StoreLedger _residentLedger = new BuilderController.StoreLedger();
+
+            private BuilderController Home
+            {
+                get
+                {
+                    BuilderController own = Controller;
+                    return own != null ? own : _resident;
+                }
+            }
+
+            private BuilderController.StoreLedger Ledger
+            {
+                get
+                {
+                    BuilderController own = Controller;
+                    return own != null ? own.Ledger : _residentLedger;
+                }
+            }
+
+            private bool HomeReady => Bot != null && Bot.IsAlive() && (Controller != null || ResidentHome() != null);
 
             protected override float RadiusSphere => ViaTarget || _placing ? StandPointPicker.ViaArrival : 2.5f;
 
@@ -9791,7 +10105,16 @@ namespace Oxide.Plugins
 
             internal const float InventoryFullThreshold = 0.8f;
 
-            private StorageContainer _targetContainer;
+            private BaseEntity _targetContainer;
+
+            private bool _targetFurnace;
+
+            private readonly HashSet<ulong> _servedFurnaces = new HashSet<ulong>();
+
+            private readonly Dictionary<ulong, float> _refusedUntil = new Dictionary<ulong, float>();
+            private const float RefusedSkipDuration = 60f;
+
+            private readonly List<StorageContainer> _baseBoxes = new List<StorageContainer>();
 
             private Vector3 _moveTarget;
 
@@ -10024,17 +10347,17 @@ namespace Oxide.Plugins
 
             protected override bool CanEnterState()
             {
-                if (!IsReady) return false;
-                if (Controller.PlaceStatus != BuildPlaceStatus.Found) return false;
-                if (!Controller.IsBaseBuilt) return false;
-                if (Time.realtimeSinceStartup < Controller.StoreResumeAt) return false;
-                if (!IsInventoryFull() && !Controller.StoreRequested) return false;
-                if (Controller.IsHouseNavmeshPending()) return false;
+                if (Bot == null || !IsInventoryFull() && !Ledger.Requested) return false;
+                if (!HomeReady) return false;
+                if (Home.PlaceStatus != BuildPlaceStatus.Found) return false;
+                if (!Home.IsBaseBuilt) return false;
+                if (Time.realtimeSinceStartup < Ledger.ResumeAt) return false;
+                if (Home.IsHouseNavmeshPending()) return false;
                 if (Time.realtimeSinceStartup < _nextTaskCheck) return _cachedHasTask;
                 _nextTaskCheck = Time.realtimeSinceStartup + TaskCheckInterval;
                 if (IsInventoryEmpty())
                 {
-                    Controller.StoreRequested = false;
+                    Ledger.Requested = false;
                     _cachedHasTask = false;
                     return false;
                 }
@@ -10046,7 +10369,7 @@ namespace Oxide.Plugins
                 }
                 _cachedHasTask = hasFree
                                  || (!HasSkippedFreeContainer() && (TryPlanExtraBox(out _) || _planIncomplete || NoRoomDiscardDue()));
-                if (!_cachedHasTask) Controller.StoreRequested = false;
+                if (!_cachedHasTask) Ledger.Requested = false;
                 return _cachedHasTask;
             }
 
@@ -10054,6 +10377,8 @@ namespace Oxide.Plugins
             {
                 base.EnterState();
                 _targetContainer = null;
+                _targetFurnace = false;
+                _servedFurnaces.Clear();
                 ResetApproach();
                 _nextTransferTime = 0f;
                 _placing = false;
@@ -10062,32 +10387,39 @@ namespace Oxide.Plugins
 
             protected override ResponseFromUpdateState UpdateState(float delta)
             {
-                if (!IsReady) return ResponseFromUpdateState.Failure;
-                if (Controller.PlaceStatus != BuildPlaceStatus.Found || !Controller.IsBaseBuilt)
+                if (!HomeReady) return ResponseFromUpdateState.Failure;
+                if (Home.PlaceStatus != BuildPlaceStatus.Found || !Home.IsBaseBuilt)
                 {
-                    Controller.StoreRequested = false;
+                    Ledger.Requested = false;
                     _targetContainer = null;
                     return ResponseFromUpdateState.Failure;
                 }
                 if (IsInventoryEmpty())
                 {
-                    Controller.StoreRequested = false;
-                    Controller.NoteStoreSuccess();
+                    Ledger.Requested = false;
+                    Ledger.NoteSuccess();
                     return ResponseFromUpdateState.Completed;
                 }
 
                 if (_placing) return UpdatePlacing();
 
                 if (_targetContainer == null || _targetContainer.IsDestroyed
-                    || _targetContainer.inventory == null || _targetContainer.inventory.IsFull())
+                    || Inventory(_targetContainer) == null || !_targetFurnace && Inventory(_targetContainer).IsFull())
                 {
-                    _targetContainer = FindBestContainer();
+                    bool smelt = Home.Setup.Storage.SmeltInFurnaces;
+                    _targetContainer = smelt ? FindBestContainer(true) : null;
+                    _targetFurnace = _targetContainer != null;
+                    if (!_targetFurnace)
+                    {
+                        if (smelt && (_pickPending || _pickChecks > 0)) return ResponseFromUpdateState.NONE;
+                        _targetContainer = FindBestContainer();
+                    }
                     if (_targetContainer == null)
                     {
                         if (_pickPending || _pickChecks > 0) return ResponseFromUpdateState.NONE;
                         if (HasSkippedFreeContainer())
                         {
-                            Controller.StoreRequested = false;
+                            Ledger.Requested = false;
                             return ResponseFromUpdateState.Failure;
                         }
                         if (_placeAttempts < ExtraBoxMaxAttempts && TryPlanExtraBox(out ExtraBoxSpot spot))
@@ -10099,7 +10431,7 @@ namespace Oxide.Plugins
                             return ResponseFromUpdateState.NONE;
                         }
                         if (_placeAttempts < ExtraBoxMaxAttempts && _planIncomplete) return ResponseFromUpdateState.NONE;
-                        Controller.StoreRequested = false;
+                        Ledger.Requested = false;
                         if (NoRoomDiscardDue()) DiscardStorable();
                         return ResponseFromUpdateState.Completed;
                     }
@@ -10111,7 +10443,7 @@ namespace Oxide.Plugins
                 {
                     if (IsStuck)
                     {
-                        if (!Controller.IsOnPlace(Bot.transform.position) && Controller.NoteFailedReturn("[Store]"))
+                        if (!Home.IsOnPlace(Bot.transform.position) && NoteFailedReturn())
                         {
                             ResetStuck();
                             ResetApproach();
@@ -10121,7 +10453,7 @@ namespace Oxide.Plugins
                             _unreachableUntil[_targetContainer.net.ID.Value] = Time.realtimeSinceStartup + UnreachableBlacklistDuration;
                         _targetContainer = null;
                         ResetStuck();
-                        Controller.NoteStoreFailure();
+                        NoteStoreFailure();
                         return ResponseFromUpdateState.Failure;
                     }
 
@@ -10149,18 +10481,31 @@ namespace Oxide.Plugins
 
                 if (Time.realtimeSinceStartup < _nextTransferTime) return ResponseFromUpdateState.NONE;
 
+                if (_targetFurnace)
+                {
+                    ServeFurnace((BaseOven)_targetContainer);
+                    _targetContainer = null;
+                    Ledger.NoteSuccess();
+                    _nextTransferTime = Time.realtimeSinceStartup + TransferInterval;
+                    return ResponseFromUpdateState.NONE;
+                }
+
                 if (!TransferItems(_targetContainer))
                 {
                     if (IsInventoryEmpty())
                     {
-                        Controller.StoreRequested = false;
-                        Controller.NoteStoreSuccess();
+                        Ledger.Requested = false;
+                        Ledger.NoteSuccess();
                         return ResponseFromUpdateState.Completed;
+                    }
+                    if (TakesSomeLoot(Inventory(_targetContainer)) && _targetContainer.net != null)
+                    {
+                        _refusedUntil[_targetContainer.net.ID.Value] = Time.realtimeSinceStartup + RefusedSkipDuration;
                     }
                     _targetContainer = null;
                     return ResponseFromUpdateState.NONE;
                 }
-                Controller.NoteStoreSuccess();
+                Ledger.NoteSuccess();
                 _nextTransferTime = Time.realtimeSinceStartup + TransferInterval;
                 return ResponseFromUpdateState.NONE;
             }
@@ -10175,9 +10520,13 @@ namespace Oxide.Plugins
             protected override void OnDestroy()
             {
                 _targetContainer = null;
+                _targetFurnace = false;
+                _servedFurnaces.Clear();
+                _baseBoxes.Clear();
                 ResetApproach();
                 _nextTransferTime = 0f;
                 _unreachableUntil.Clear();
+                _refusedUntil.Clear();
                 _reach.Clear();
                 _reachSeeds.Clear();
                 _deadFloors.Clear();
@@ -10194,12 +10543,39 @@ namespace Oxide.Plugins
                 _nextTaskCheck = 0f;
                 _cachedHasTask = false;
                 _hands.Release(Bot);
+                _resident = null;
+                _residentCheckAt = 0f;
+                _residentLedger.Requested = false;
+                _residentLedger.NoteSuccess();
                 base.OnDestroy();
             }
 
             #endregion
 
             #region Methods
+
+            private BuilderController ResidentHome()
+            {
+                float now = Time.realtimeSinceStartup;
+                if (now >= _residentCheckAt)
+                {
+                    _residentCheckAt = now + ResidentCheckInterval;
+                    _resident = Interface.CallHook("GetRNPCHome", Bot) is RoamingNpc host && host != Bot ? host.GetComponent<BuilderController>() : null;
+                }
+                return _resident;
+            }
+
+            private void NoteStoreFailure()
+            {
+                Ledger.NoteFailure();
+            }
+
+            private bool NoteFailedReturn() => Home.Bot == Bot && Home.NoteFailedReturn("[Store]");
+
+            internal void RequestStore()
+            {
+                Ledger.Requested = true;
+            }
 
             private void ResetApproach()
             {
@@ -10217,12 +10593,12 @@ namespace Oxide.Plugins
                 {
                     _containerStandChosen = true;
                     HelperBuildingNavMesh house = HelperBuildingNavMesh.Instance;
-                    _hasContainerStand = _targetContainer != null && house != null && house.TryGet(Controller.Snapshot.BuildingID, out HelperBuildingNavMesh.BuildingNav houseNav)
+                    _hasContainerStand = _targetContainer != null && house != null && house.TryGet(Home.Snapshot.BuildingID, out HelperBuildingNavMesh.BuildingNav houseNav)
                                          && TryContainerStandPoint(house, houseNav, _targetContainer, out _containerStand);
                 }
                 if (_hasContainerStand) return _containerStand;
 
-                Vector3 navTarget = _standPoint.Resolve(Navigator, Bot.transform.position, Controller.Snapshot.BuildingID, target, out _);
+                Vector3 navTarget = _standPoint.Resolve(Navigator, Bot.transform.position, Home.Snapshot.BuildingID, target, out _);
                 return navTarget;
             }
 
@@ -10260,39 +10636,49 @@ namespace Oxide.Plugins
 
             internal bool CanStoreAtHome()
             {
-                if (!IsReady || Controller.PlaceStatus != BuildPlaceStatus.Found || !Controller.IsBaseBuilt) return false;
-                if (Time.realtimeSinceStartup < Controller.StoreResumeAt) return false;
+                if (!HomeReady || Home.PlaceStatus != BuildPlaceStatus.Found || !Home.IsBaseBuilt || IsInventoryEmpty()) return false;
+                if (Time.realtimeSinceStartup < Ledger.ResumeAt) return false;
                 return FindBestContainer() != null || _pickPending || HasSkippedFreeContainer() || TryPlanExtraBox(out _) || _planIncomplete;
             }
 
-            private StorageContainer FindBestContainer()
+            private BaseEntity FindBestContainer(bool furnace = false)
             {
                 _pickPending = false;
                 _pickChecks = 0;
-                if (Bot == null || Controller?.Setup?.Storage?.prefabContainers == null) return null;
-                List<ulong> ids = Controller.Snapshot?.PlacedEntityIDs;
+                if (Bot == null || Home?.Setup?.Storage?.prefabContainers == null) return null;
+                List<ulong> ids = Home.Snapshot?.PlacedEntityIDs;
                 if (ids == null) return null;
+                ulong owner = Home.Bot.userID;
+                if (furnace) FillBaseBoxes();
                 HelperBuildingNavMesh store = HelperBuildingNavMesh.Instance;
                 HelperBuildingNavMesh.BuildingNav nav = null;
-                bool hasHouse = store != null && store.TryGet(Controller.Snapshot.BuildingID, out nav);
+                bool hasHouse = store != null && store.TryGet(Home.Snapshot.BuildingID, out nav);
                 Vector3 botPos = Bot.transform.position;
                 _pickStartedAt = Time.realtimeSinceStartupAsDouble;
                 for (int pass = 0; pass <= ids.Count; pass++)
                 {
-                    StorageContainer best = null;
+                    BaseEntity best = null;
+                    bool bestFridge = false;
                     float bestDistSqr = float.MaxValue;
                     for (int i = 0; i < ids.Count; i++)
                     {
-                        if (BaseNetworkable.serverEntities.Find(new NetworkableId(ids[i])) is not StorageContainer c || c.IsDestroyed) continue;
-                        if (c.OwnerID != Bot.userID) continue;
-                        if (c.inventory == null || c.inventory.IsFull()) continue;
-                        if (!Controller.Setup.Storage.CanUseContainer(c)) continue;
+                        if (BaseNetworkable.serverEntities.Find(new NetworkableId(ids[i])) is not BaseEntity c || c.IsDestroyed) continue;
+                        if (c.OwnerID != owner) continue;
+                        ItemContainer inv = Inventory(c);
+                        if (inv == null) continue;
+                        if (furnace)
+                        {
+                            if (c is not StorageContainer box || !HasFurnaceWork(box)) continue;
+                        }
+                        else if (inv.IsFull() || !Home.Setup.Storage.CanUseContainer(c) || !TakesSomeLoot(inv)
+                                 || c.net != null && _refusedUntil.TryGetValue(c.net.ID.Value, out float refusedUntil) && Time.realtimeSinceStartup < refusedUntil) continue;
                         if (c.net?.ID != null && _unreachableUntil.TryGetValue(c.net.ID.Value, out float until) && Time.realtimeSinceStartup < until)
                             continue;
                         if (hasHouse && c.net != null && _reach.TryGetValue(c.net.ID.Value, out ReachRecord record)
                             && record.BuildingID == nav.BuildingID && record.Version == nav.Version && !record.Reachable) continue;
+                        bool fridge = !furnace && c is Fridge;
                         float d = (c.transform.position - botPos).sqrMagnitude;
-                        if (d < bestDistSqr) { best = c; bestDistSqr = d; }
+                        if (fridge != bestFridge ? fridge : d < bestDistSqr) { best = c; bestFridge = fridge; bestDistSqr = d; }
                     }
                     if (best == null || !hasHouse || best.net == null) return best;
                     if (!IsReachKnown(nav, best))
@@ -10313,14 +10699,16 @@ namespace Oxide.Plugins
 
             private bool HasSkippedFreeContainer()
             {
-                if (Bot == null || _unreachableUntil.Count == 0 || Controller?.Setup?.Storage == null) return false;
+                if (Bot == null || _unreachableUntil.Count == 0 || Home?.Setup?.Storage == null) return false;
+                ulong owner = Home.Bot.userID;
                 float now = Time.realtimeSinceStartup;
                 foreach (KeyValuePair<ulong, float> pair in _unreachableUntil)
                 {
                     if (now >= pair.Value) continue;
-                    if (BaseNetworkable.serverEntities.Find(new NetworkableId(pair.Key)) is not StorageContainer c || c.IsDestroyed) continue;
-                    if (c.OwnerID != Bot.userID || c.inventory == null || c.inventory.IsFull()) continue;
-                    if (Controller.Setup.Storage.CanUseContainer(c)) return true;
+                    if (BaseNetworkable.serverEntities.Find(new NetworkableId(pair.Key)) is not BaseEntity c || c.IsDestroyed) continue;
+                    ItemContainer inv = Inventory(c);
+                    if (c.OwnerID != owner || inv == null || inv.IsFull()) continue;
+                    if (Home.Setup.Storage.CanUseContainer(c) && TakesSomeLoot(inv)) return true;
                 }
                 return false;
             }
@@ -10331,7 +10719,7 @@ namespace Oxide.Plugins
                 _frontRoutes.Clear();
             }
 
-            private int ReachFromExits(HelperBuildingNavMesh store, HelperBuildingNavMesh.BuildingNav nav, StorageContainer container, bool planning)
+            private int ReachFromExits(HelperBuildingNavMesh store, HelperBuildingNavMesh.BuildingNav nav, BaseEntity container, bool planning)
             {
                 ulong id = container.net.ID.Value;
                 if (_reach.TryGetValue(id, out ReachRecord cached) && cached.BuildingID == nav.BuildingID && cached.Version == nav.Version)
@@ -10353,7 +10741,7 @@ namespace Oxide.Plugins
                 return reachable ? 1 : 0;
             }
 
-            private static bool TryContainerStandPoint(HelperBuildingNavMesh store, HelperBuildingNavMesh.BuildingNav nav, StorageContainer container,
+            private static bool TryContainerStandPoint(HelperBuildingNavMesh store, HelperBuildingNavMesh.BuildingNav nav, BaseEntity container,
                 out Vector3 stand)
             {
                 stand = Vector3.zero;
@@ -10504,7 +10892,7 @@ namespace Oxide.Plugins
                 }
                 _planReady = false;
                 if (now < _planFailUntil) return false;
-                if (Controller.IsHouseNavmeshPending()) return false;
+                if (Home.IsHouseNavmeshPending()) return false;
                 _planStartedAt = Time.realtimeSinceStartupAsDouble;
                 _planRouteChecks = 0;
                 _planAnchorChecks = 0;
@@ -10525,7 +10913,7 @@ namespace Oxide.Plugins
                 return false;
             }
 
-            private bool IsReachKnown(HelperBuildingNavMesh.BuildingNav nav, StorageContainer container)
+            private bool IsReachKnown(HelperBuildingNavMesh.BuildingNav nav, BaseEntity container)
                 => container.net != null && _reach.TryGetValue(container.net.ID.Value, out ReachRecord record)
                    && record.BuildingID == nav.BuildingID && record.Version == nav.Version;
 
@@ -10541,10 +10929,10 @@ namespace Oxide.Plugins
             private string PlanExtraBox(out ExtraBoxSpot spot)
             {
                 spot = default;
-                SetupStorage storage = Controller.Setup?.Storage;
+                SetupStorage storage = Home.Setup?.Storage;
                 if (storage == null || storage.MaxExtraBoxes <= 0) return "extra boxes off";
                 if (!StorageTakesExtraBox(storage)) return "box.wooden.large is not among storage container prefabs";
-                BuildingSnapshot snap = Controller.Snapshot;
+                BuildingSnapshot snap = Home.Snapshot;
                 if (snap?.PlacedEntityIDs == null || snap.BuildingID == 0) return "no base building";
                 int extra = CountExtraBoxes(snap);
                 if (extra >= storage.MaxExtraBoxes) return "extra box limit reached (" + extra + "/" + storage.MaxExtraBoxes + ")";
@@ -10752,7 +11140,7 @@ namespace Oxide.Plugins
                     return "passage nearby: " + entity.ShortPrefabName;
                 }
 
-                Blueprint bp = Controller.Blueprint;
+                Blueprint bp = Home.Blueprint;
                 if (bp?.Entities != null && snap.MissingSteps != null)
                 {
                     float boxRadius = box.extents.magnitude;
@@ -10761,8 +11149,8 @@ namespace Oxide.Plugins
                         int step = snap.MissingSteps[i];
                         if (step < 0 || step >= bp.Entities.Count) continue;
                         BlueprintEntity be = bp.Entities[step];
-                        Quaternion stepRot = Controller.PlaceRotation * Quaternion.Euler(be.LocalRotEuler);
-                        Vector3 stepCenter = Blueprint.StepWorldPos(be, Controller.PlaceWorldPos, Controller.PlaceRotation) + stepRot * be.PrefabBounds.center;
+                        Quaternion stepRot = Home.PlaceRotation * Quaternion.Euler(be.LocalRotEuler);
+                        Vector3 stepCenter = Blueprint.StepWorldPos(be, Home.PlaceWorldPos, Home.PlaceRotation) + stepRot * be.PrefabBounds.center;
                         float reach = be.PrefabBounds.extents.magnitude + boxRadius;
                         if ((stepCenter - center).sqrMagnitude < reach * reach) return "place of missing part " + step;
                     }
@@ -10807,15 +11195,15 @@ namespace Oxide.Plugins
                 {
                     if (IsStuck)
                     {
-                        if (!Controller.IsOnPlace(botPos))
+                        if (!Home.IsOnPlace(botPos))
                         {
                             ResetStuck();
                             _moveTarget = Vector3.zero;
-                            if (Controller.NoteFailedReturn("[Store]")) return ResponseFromUpdateState.NONE;
+                            if (NoteFailedReturn()) return ResponseFromUpdateState.NONE;
                             _placing = false;
                             _approachWatch.Reset();
                             _hands.Empty(Bot);
-                            Controller.NoteStoreFailure();
+                            NoteStoreFailure();
                             return ResponseFromUpdateState.Failure;
                         }
                         ResetStuck();
@@ -10835,7 +11223,7 @@ namespace Oxide.Plugins
                 ItemDefinition def = BuilderHands.FindDeployItem(ExtraBoxPrefab);
                 bool held = def != null && _hands.Hold(Bot, def);
                 if (held && !_hands.IsReady) return ResponseFromUpdateState.NONE;
-                BuildingSnapshot snap = Controller.Snapshot;
+                BuildingSnapshot snap = Home.Snapshot;
                 HelperBuildingNavMesh store = HelperBuildingNavMesh.Instance;
                 if (store == null || !store.TryGet(snap.BuildingID, out HelperBuildingNavMesh.BuildingNav nav))
                 {
@@ -10843,6 +11231,13 @@ namespace Oxide.Plugins
                     return AbandonSpot();
                 }
                 if (!TryGetBoxBounds(out Bounds box)) return AbandonSpot();
+                if (CountExtraBoxes(snap) >= (Home.Setup?.Storage?.MaxExtraBoxes ?? 0))
+                {
+                    _placing = false;
+                    _planReady = false;
+                    _hands.Empty(Bot);
+                    return ResponseFromUpdateState.NONE;
+                }
                 string why = CheckExtraBoxSpot(store, nav, snap, box, _spot.Pos, _spot.Rot, true, out _);
                 if (ReferenceEquals(why, ExtraBoxPlanTimeOut)) return ResponseFromUpdateState.NONE;
                 if (why != null) return AbandonSpot();
@@ -10858,7 +11253,7 @@ namespace Oxide.Plugins
 
             private StorageContainer PlaceExtraBox(Bounds box, bool held)
             {
-                BuildingSnapshot snap = Controller.Snapshot;
+                BuildingSnapshot snap = Home.Snapshot;
                 FacePoint(Bot, _spot.Pos + _spot.Rot * box.center);
                 if (held) Bot.SignalBroadcast(BaseEntity.Signal.Attack, string.Empty);
                 BaseEntity entity = GameManager.server.CreateEntity(ExtraBoxPrefab, _spot.Pos, _spot.Rot);
@@ -10868,10 +11263,10 @@ namespace Oxide.Plugins
                     UnityEngine.Object.Destroy(entity.gameObject);
                     return null;
                 }
-                entity.OwnerID = Bot.userID;
+                entity.OwnerID = Home.Bot.userID;
                 entity.Spawn();
                 if (entity.IsDestroyed || entity.net == null) return null;
-                BuilderBuildState.AttachSoloLock(entity, Bot.userID);
+                BuilderBuildState.AttachSoloLock(entity, entity.OwnerID);
                 placed.AttachToBuilding(snap.BuildingID);
                 BuildingManager.server.CheckMerge(placed);
                 if (entity.IsDestroyed || entity.net == null) return null;
@@ -10879,7 +11274,7 @@ namespace Oxide.Plugins
                 if (held) _hands.ConsumeHeld(Bot);
                 ulong id = entity.net.ID.Value;
                 snap.PlacedEntityIDs.Add(id);
-                if (Controller.Plugin != null) Controller.Plugin._entityToPreset[id] = Controller.PresetName;
+                if (Home.Plugin != null) Home.Plugin._entityToPreset[id] = Home.PresetName;
                 snap.SavePending = true;
                 return placed;
             }
@@ -10945,7 +11340,7 @@ namespace Oxide.Plugins
                 return true;
             }
 
-            private bool NoRoomDiscardDue() => Controller.Setup?.Storage?.DiscardWhenNoRoom == true && !_planNoNav
+            private bool NoRoomDiscardDue() => Home.Setup?.Storage?.DiscardWhenNoRoom == true && !_planNoNav
                 && !(_planIncomplete && _placeAttempts < ExtraBoxMaxAttempts) && IsInventoryFull() && !HasSkippedFreeContainer();
 
             private void DiscardStorable()
@@ -10962,22 +11357,183 @@ namespace Oxide.Plugins
                 }
             }
 
-            private bool TransferItems(StorageContainer target)
+            private bool TransferItems(BaseEntity target)
             {
                 ItemContainer source = Bot?.inventory?.containerMain;
-                if (source?.itemList == null || target?.inventory == null) return false;
+                ItemContainer inv = Inventory(target);
+                if (source?.itemList == null || inv == null) return false;
                 bool any = false;
                 for (int i = source.itemList.Count - 1; i >= 0; i--)
                 {
                     Item item = source.itemList[i];
                     if (!IsStorable(item)) continue;
-                    if (item.MoveToContainer(target.inventory))
+                    if (item.MoveToContainer(inv))
                     {
                         any = true;
-                        if (target.inventory.IsFull()) break;
+                        if (inv.IsFull()) break;
                     }
                 }
                 return any;
+            }
+
+            private static ItemContainer Inventory(BaseEntity container) => (container as IItemContainerEntity)?.inventory;
+
+            private bool TakesSomeLoot(ItemContainer inv)
+            {
+                List<Item> items = Bot?.inventory?.containerMain?.itemList;
+                if (inv == null || items == null) return false;
+                for (int i = 0; i < items.Count; i++)
+                {
+                    Item item = items[i];
+                    if (!IsStorable(item)) continue;
+                    for (int slot = 0; slot < inv.capacity; slot++)
+                    {
+                        Item there = inv.GetSlot(slot);
+                        if (there == null ? item.CanMoveTo(null, inv, slot) : there.CanStack(item) && there.amount < there.MaxStackable()) return true;
+                    }
+                }
+                return false;
+            }
+
+            private static bool IsFuelFurnace(BaseOven oven) => oven.temperature == BaseOven.TemperatureType.Smelting && oven.fuelSlots > 0;
+
+            private static bool IsOre(BaseOven oven, Item item) =>
+                oven.IsMaterialInput(item) && item.info.ItemModCookable?.becomeOnCooked?.category == ItemCategory.Resources;
+
+            private void FillBaseBoxes()
+            {
+                _baseBoxes.Clear();
+                List<ulong> ids = Home.Snapshot?.PlacedEntityIDs;
+                if (ids == null) return;
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    if (BaseNetworkable.serverEntities.Find(new NetworkableId(ids[i])) is not StorageContainer c || c.IsDestroyed) continue;
+                    if (c.OwnerID == Home.Bot.userID && c.inventory != null && Home.Setup.Storage.CanUseContainer(c)) _baseBoxes.Add(c);
+                }
+            }
+
+            private bool HasFurnaceWork(StorageContainer c)
+            {
+                if (c is not BaseOven oven || !IsFuelFurnace(oven) || oven.inventory == null) return false;
+                if (oven.net != null && _servedFurnaces.Contains(oven.net.ID.Value)) return false;
+                ItemContainer own = Bot.inventory?.containerMain;
+                if (own == null) return false;
+                if (HasInputRoom(oven) && HasFeed(oven, own, true)) return true;
+                if (FuelNeeded(oven) > FuelIn(oven) && HasFeed(oven, own, false)) return true;
+                if (!oven.IsOn() && oven.HasInputItems() && oven.FindBurnable() != null) return true;
+                return !own.IsFull() && HasOutput(oven);
+            }
+
+            private bool HasFeed(BaseOven oven, ItemContainer own, bool ore)
+            {
+                for (int i = 0; i < own.itemList.Count; i++)
+                    if (IsFeed(oven, own.itemList[i], ore) && IsStorable(own.itemList[i])) return true;
+                for (int b = 0; b < _baseBoxes.Count; b++)
+                {
+                    List<Item> items = _baseBoxes[b].inventory.itemList;
+                    for (int i = 0; i < items.Count; i++)
+                        if (IsFeed(oven, items[i], ore)) return true;
+                }
+                return false;
+            }
+
+            private static bool IsFeed(BaseOven oven, Item item, bool ore) => ore ? IsOre(oven, item) : oven.IsBurnableItem(item);
+
+            private static bool HasInputRoom(BaseOven oven)
+            {
+                for (int s = oven._inputSlotIndex; s < oven._inputSlotIndex + oven.inputSlots; s++)
+                {
+                    Item item = oven.inventory.GetSlot(s);
+                    if (item == null || item.amount < item.MaxStackable()) return true;
+                }
+                return false;
+            }
+
+            private static bool HasOutput(BaseOven oven)
+            {
+                List<Item> items = oven.inventory.itemList;
+                for (int i = 0; i < items.Count; i++)
+                    if (oven.IsOutputItem(items[i])) return true;
+                return false;
+            }
+
+            private static float FuelNeeded(BaseOven oven)
+            {
+                float cookSeconds = 0f;
+                List<Item> items = oven.inventory.itemList;
+                for (int i = 0; i < items.Count; i++)
+                {
+                    Item item = items[i];
+                    if (item.position < oven._inputSlotIndex || item.position >= oven._inputSlotIndex + oven.inputSlots) continue;
+                    CookableItemInfo cook = item.info.ItemModCookable;
+                    if (cook != null) cookSeconds += Mathf.Max(0f, item.cookTimeLeft) + (item.amount - 1) * cook.cookTime;
+                }
+                return cookSeconds / Mathf.Max(1, oven.smeltSpeed) * oven.cookingTemperature / 200f;
+            }
+
+            private static float FuelIn(BaseOven oven)
+            {
+                float units = 0f;
+                List<Item> items = oven.inventory.itemList;
+                for (int i = 0; i < items.Count; i++)
+                {
+                    Item item = items[i];
+                    if (oven.IsBurnableItem(item)) units += (item.amount - 1) * item.info.ItemModBurnable.fuelAmount + Mathf.Max(0f, item.fuel);
+                }
+                return units;
+            }
+
+            private void ServeFurnace(BaseOven oven)
+            {
+                if (oven.net != null) _servedFurnaces.Add(oven.net.ID.Value);
+                ItemContainer own = Bot.inventory?.containerMain;
+                if (own == null) return;
+                FillBaseBoxes();
+                FeedOre(oven, own, true);
+                for (int b = 0; b < _baseBoxes.Count; b++) FeedOre(oven, _baseBoxes[b].inventory, false);
+                float needed = FuelNeeded(oven), shortfall = needed - FuelIn(oven);
+                if (shortfall > 0f) shortfall = FeedFuel(oven, own, true, shortfall);
+                for (int b = 0; b < _baseBoxes.Count && shortfall > 0f; b++) shortfall = FeedFuel(oven, _baseBoxes[b].inventory, false, shortfall);
+                List<Item> items = oven.inventory.itemList;
+                for (int i = items.Count - 1; i >= 0; i--)
+                    if (oven.IsOutputItem(items[i])) MoveAmount(items[i], items[i].amount, own);
+                if (!oven.IsOn() && oven.HasInputItems() && oven.FindBurnable() != null) oven.StartCooking();
+            }
+
+            private void FeedOre(BaseOven oven, ItemContainer from, bool own)
+            {
+                for (int i = from.itemList.Count - 1; i >= 0; i--)
+                {
+                    Item item = from.itemList[i];
+                    if (!IsOre(oven, item) || own && !IsStorable(item)) continue;
+                    MoveAmount(item, item.amount, oven.inventory);
+                }
+            }
+
+            private float FeedFuel(BaseOven oven, ItemContainer from, bool own, float units)
+            {
+                for (int i = from.itemList.Count - 1; i >= 0 && units > 0f; i--)
+                {
+                    Item item = from.itemList[i];
+                    if (!oven.IsBurnableItem(item) || own && !IsStorable(item)) continue;
+                    float perItem = Mathf.Max(1f, item.info.ItemModBurnable.fuelAmount);
+                    units -= MoveAmount(item, Mathf.Min(item.amount, Mathf.CeilToInt(units / perItem)), oven.inventory) * perItem;
+                }
+                return units;
+            }
+
+            private static int MoveAmount(Item item, int count, ItemContainer to)
+            {
+                int before = item.amount;
+                if (count >= before) return item.MoveToContainer(to) ? before : before - item.amount;
+                Item part = item.SplitItem(count);
+                if (part == null) return 0;
+                if (part.MoveToContainer(to)) return count;
+                int moved = count - part.amount;
+                item.amount += part.amount;
+                item.MarkDirty();
+                part.Remove();
+                return moved;
             }
 
             #endregion

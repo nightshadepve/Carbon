@@ -18,7 +18,7 @@ using Random = UnityEngine.Random;
 
 namespace Oxide.Plugins
 {
-    [Info("Dungeon Events", "Martian", "3.14.0")]
+    [Info("Dungeon Events", "Martian", "3.15.0")]
     [Description("Create dungeons populated with NPCs, turrets, traps and loot containers.")]
     public class DungeonEvents : RustPlugin
     {
@@ -50,10 +50,12 @@ namespace Oxide.Plugins
         private bool _isUnloading;
         private readonly List<BasePlayer> _wasInDungeonPlayers = new List<BasePlayer>();
         private readonly Dictionary<ulong, PlayerLootRecovery> _pendingPlayerLootRecoveries = new Dictionary<ulong, PlayerLootRecovery>();
+        private readonly Dictionary<ulong, Vector3> _pendingPortalRespawns = new Dictionary<ulong, Vector3>();
         private readonly Dictionary<ulong, float> _lastEntranceAttackWarning = new Dictionary<ulong, float>();
         private (ActiveDungeon Dungeon, Vector3 Position, int Frame) _flameTurretDeath;
         private const float EntranceAttackWarningCooldown = 5f;
         private const float PlayerLootRecoveryLifetimeSeconds = 120f;
+        private const string RespawnAtPortalConfigKey = "Respawn Player Near Outside Portal On Dungeon Death";
         private readonly Dictionary<ulong, Dictionary<string, DateTime>> _buyCooldowns = new Dictionary<ulong, Dictionary<string, DateTime>>();
         private readonly List<DungeonMarker> _activeDungeonMarkers = new List<DungeonMarker>();
         private readonly Queue<DungeonRequest> _dungeonQueue = new Queue<DungeonRequest>();
@@ -256,6 +258,7 @@ namespace Oxide.Plugins
             DestroyAllUis();
             RemoveAllDungeons();
             _pendingPlayerLootRecoveries.Clear();
+            _pendingPortalRespawns.Clear();
             _lastEntranceAttackWarning.Clear();
             _wasInDungeonPlayers.Clear();
             _eventUiStates.Clear();
@@ -522,6 +525,7 @@ namespace Oxide.Plugins
         {
             if (player == null || !player.userID.IsSteamId())
                 return;
+            _pendingPortalRespawns.Remove(player.userID);
             ActiveDungeon dungeon;
             try
             {
@@ -535,6 +539,8 @@ namespace Oxide.Plugins
                 return;
             try
             {
+                if (_config.RespawnAtPortalOnDeath)
+                    _pendingPortalRespawns[player.userID] = GetDungeonExitRecoveryPosition(dungeon, player.userID, 1.25f);
                 RegisterPendingPlayerLootRecovery(player.userID, dungeon, _config.TeleportPlayerOnDeath);
                 TeleportPlayerToOutsidePortal(player, dungeon);
                 player.Invoke(
@@ -562,6 +568,20 @@ namespace Oxide.Plugins
                 LogDebug($"Failed to prepare player death recovery for {player.userID}: {ex.Message}", 2);
             }
             HandlePlayerDungeonDeparture(dungeon, player.userID);
+        }
+
+        private object OnPlayerRespawn(BasePlayer player, BasePlayer.SpawnPoint spawnPoint)
+        {
+            if (!_config.RespawnAtPortalOnDeath || !_pendingPortalRespawns.TryGetValue(player.userID, out Vector3 position))
+                return null;
+            if (Physics.CheckCapsule(position + Vector3.up * 0.5f, position + Vector3.up * 1.5f, 0.45f, Layers.Solid, QueryTriggerInteraction.Ignore))
+                return null;
+            return new BasePlayer.SpawnPoint { pos = position, rot = spawnPoint.rot };
+        }
+
+        private void OnPlayerRespawned(BasePlayer player)
+        {
+            _pendingPortalRespawns.Remove(player.userID);
         }
 
         private object CanRaidBlock(BasePlayer player)
@@ -984,6 +1004,7 @@ namespace Oxide.Plugins
                 mutated |= MigrateTrapSpawnLimits(raw);
                 _config = raw.ToObject<Configuration>() ?? new Configuration();
                 var changed = NormalizeAnimalConfigurations(raw);
+                changed |= raw.Property(RespawnAtPortalConfigKey) == null;
                 if (_config.Version == null || _config.Version != Version)
                 {
                     _config.Version = Version;
@@ -1419,6 +1440,9 @@ namespace Oxide.Plugins
 
             [JsonProperty("Teleport Player To Outside On Death")]
             public bool TeleportPlayerOnDeath { get; set; } = true;
+
+            [JsonProperty(RespawnAtPortalConfigKey)]
+            public bool RespawnAtPortalOnDeath { get; set; } = false;
 
             [JsonProperty("Spawn Point Configuration")]
             public SpawnPointConfiguration SpawnPointConfiguration { get; set; } = new SpawnPointConfiguration();
@@ -13337,7 +13361,7 @@ namespace Oxide.Plugins
                 b.SetHealthToMax();
                 if (b.skinID == 10221 && room.TierConfig.ContainerColor >= 1 && room.TierConfig.ContainerColor <= 16)
                 {
-                    b.SetCustomColour((uint)room.TierConfig.ContainerColor);
+                    b.SetColorId((uint)room.TierConfig.ContainerColor);
                 }
             }
             room.OccupiedPositions.Add(key);

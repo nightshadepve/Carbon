@@ -1,17 +1,12 @@
 // Requires: NPCsController
 
-// #define DefaultConfig
-// #define DebugLog
-
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
-using Oxide.Core;
 using Oxide.Core.Libraries.Covalence;
 using Oxide.Core.Plugins;
-using Oxide.Game.Rust.Cui;
 using Oxide.Plugins.NPCsControllerEx;
 using UnityEngine;
 using static Oxide.Plugins.NPCsController;
@@ -20,7 +15,7 @@ using Pool = Facepunch.Pool;
 
 namespace Oxide.Plugins
 {
-    [Info("TrafficDrivers", "walkinrey & Max39ru", "3.0.1")]
+    [Info("TrafficDrivers", "walkinrey & Max39ru", "3.0.2")]
     public class TrafficDrivers : CovalencePlugin
     {
         #region Fields
@@ -80,7 +75,7 @@ namespace Oxide.Plugins
                         blockDamageVehicleIsNotPlayer = true,
                         blockDamageNpcEventsIsNotPlayer = true,
                         destroyEventsFromPause = true,
-                        color = UIColor.blue(1f),
+                        labelColor = UIColor.blue(1f),
                         NameEvent = "EVENT CAR",
                         ConvoyPlugin = new (true),
                         recorderPathSettings = new Recorder.RecorderCarSettings(true, 20, 50, true),
@@ -236,16 +231,6 @@ namespace Oxide.Plugins
             [JsonProperty(RU ? "Настройка поведения при появлении конвоя" : "Behavior when Convoy spawns", Order = order + 5)]
             public ConvoyPluginSetup ConvoyPlugin = new(true);
 
-            [JsonProperty(RU ? "Настройка цвета текста маркера" : "Marker text color", Order = order + 10)]
-            public UIColor color = UIColor.blue(1f);
-
-            [JsonProperty(RU ? "Настройка размера текста маркера (8 - 50)" : "Marker text size (8 - 50)", Order = order + 15)]
-            private int sizeMarker = 16;
-            [JsonIgnore] public int SizeMarker => Mathf.Clamp(sizeMarker, 8, 50);
-
-            [JsonProperty(RU ? "Название события для маркера" : "Event name for the marker", Order = order + 20)]
-            public string NameEvent = "EVENT CAR";
-
             [JsonProperty(RU ? "Настройка записи маршрутов" : "Route recording settings", Order = order + 30)]
             public Recorder.RecorderCarSettings recorderPathSettings = new();
 
@@ -352,8 +337,7 @@ namespace Oxide.Plugins
             if (config == null) LoadDefaultConfig();
             config.Event ??= new EventSettings();
             config.Cars ??= new List<VehicleSettings>();
-            if (CrewImport.Ensure(this, ref config.Crew, config.GetUsedCrewKeys()))
-                Debug.Log<TrafficDrivers>("Crew section added to the config (import from DriverController)");
+            CrewImport.Ensure(this, ref config.Crew, config.GetUsedCrewKeys());
             SaveConfig();
         }
         protected override void SaveConfig()
@@ -454,8 +438,8 @@ namespace Oxide.Plugins
             {
                 base.Awake();
 
-                color = instance.config.Event.color.GetUnityColor();
-                size = instance.config.Event.SizeMarker;
+                color = instance.config.Event.labelColor.GetUnityColor();
+                size = instance.config.Event.LabelSize;
                 if (instance.config.Event.generatePathSettings?.Enable == true) modePaths.Add(ModePath.Generate);
                 if (instance.config.Event.recorderPathSettings?.Enable == true && recorderInstance != null && recorderInstance.HasRecorded)
                     modePaths.Add(ModePath.Record);
@@ -489,7 +473,6 @@ namespace Oxide.Plugins
             #region Настройки события
             protected VehicleSettings vehicleSettings;
             private bool _pathOnRoad;
-            protected int NumTurrets = 0;
 
             protected override string NameEvent
             {
@@ -512,14 +495,13 @@ namespace Oxide.Plugins
                 get
                 {
                     if (!base.canEngineStart) return false;
-                    if (Vehicle is GroundVehicle car) return car.engineController?.owner?.MeetsEngineRequirements() == true;
+                    if (Vehicle is GroundVehicle car) return car.MeetsEngineRequirements();
                     return true;
                 }
             }
 
             public override BaseVehicleSettings GetSettings() => vehicleSettings;
             public override BaseEventSettings GetEventSettings() => instance.config.Event;
-            private bool RouteRecorded => modePath == BaseEventsManager<TrafficDrivers>.ModePath.Record;
             #endregion
 
             #region Событие
@@ -529,17 +511,13 @@ namespace Oxide.Plugins
             {
                 vehicleSettings = CoreEx.GetRandom(instance.config.Cars.FindAll(x => x != null && x.Enable));
                 modePath = eventManager.GetTypePath();
-                NumTurrets = 0;
                 Turrets.Clear();
                 if (vehicleSettings == null || !eventManager.HasTypePath) return;
-                if (RouteRecorded)
+                if (modePath == BaseEventsManager<TrafficDrivers>.ModePath.Record)
                 {
                     ClearMonumentLine();
                     SetPath(recorderInstance != null ? CoreEx.GetRandom(recorderInstance.PathRecords) : null);
                     _pathOnRoad = true;
-#if DebugLog
-                    Debug.Log<TrafficDrivers>("Using a recorded route [{0} #{1}]", NameEvent, number);
-#endif
                 }
             }
             protected override string SpawnPrefab => string.IsNullOrEmpty(vehicleSettings.VehiclePrefab)
@@ -559,7 +537,6 @@ namespace Oxide.Plugins
             }
             protected override void InitMountPoints()
             {
-                NumTurrets = 0;
                 if (Vehicle is ModularCar modularCar)
                 {
                     foreach (BaseVehicleModule module in modularCar.AttachedModuleEntities)
@@ -587,22 +564,21 @@ namespace Oxide.Plugins
             }
             private void InitTurret(BaseVehicleModule module)
             {
-                if (vehicleSettings?.Turret?.Enable != true || NumTurrets >= vehicleSettings.Turret.MaxCount) return;
+                if (vehicleSettings?.Turret?.Enable != true || Turrets.Count >= vehicleSettings.Turret.MaxCount) return;
                 if (!instance.TurretsPosition.TryGetValue(module.ShortPrefabName, out LocalPosition localPosition)) return;
                 TurretController turret = VehicleCore.SpawnTurret<TurretController>(localPosition, module);
                 if (turret == null) return;
-                NumTurrets++;
                 turret.InitSpawn(vehicleSettings.Turret, this);
                 Turrets.Add(turret.Owner);
             }
             private void InitEngineModule(VehicleModuleEngine moduleEngine)
             {
-                var container = moduleEngine.GetContainer();
+                IItemContainerEntity container = moduleEngine.GetContainer();
                 if (container?.inventory == null) return;
                 container.inventory.SetLocked(true);
                 moduleEngine.AdminFixUp(vehicleSettings.Engine?.GetTier() ?? 3);
 
-                if (container.inventory.entityOwner is StorageContainer storageContainer)
+                if (container is StorageContainer storageContainer)
                     storageContainer.dropsLoot = vehicleSettings.Engine?.CanDropParts == true;
             }
             public override string GetTestInfo()
@@ -648,10 +624,6 @@ namespace Oxide.Plugins
             protected override void OnRouteChosen(RouteCandidate route)
             {
                 _pathOnRoad = route.OnRoad;
-                if (route is CarRoute.Candidate car && car.Seams.Failed > 0)
-                    Debug.Log<TrafficDrivers>(
-                        "{0} #{1}: road seams the car cannot drive along the chord: {2}, replaced by a crossing nearer the roadbed: {3}, bypassed by a side point: {4}",
-                        NameEvent, number, car.Seams.Failed, car.Seams.Moved, car.Seams.Bypassed);
             }
             #endregion
 
@@ -711,7 +683,6 @@ namespace Oxide.Plugins
             private readonly int _minPoints, _number;
             private readonly string _name;
             private readonly List<PathList> _roads;
-            private bool _onRoad;
             public CarRoute(bool byRoads, bool byGround, int minPoints, string name, int number, List<PathList> roads)
             {
                 _byRoads = byRoads;
@@ -726,24 +697,23 @@ namespace Oxide.Plugins
             public sealed class Candidate : RouteCandidate
             {
                 public GroundRoads.SeamReport Seams = new GroundRoads.SeamReport();
-                public int Cramped, Tight;
-                public override string Describe() => $"seams not replaced {Seams.Left}, ends without room to turn {Cramped}";
+                public int Tight;
             }
             public IEnumerator Attempt(Candidate result)
             {
-                List<PathList> roads = _roads;
-                PathList startRoad = CoreEx.GetRandom(roads);
+                PathList startRoad = CoreEx.GetRandom(_roads);
                 if (startRoad?.Path == null) yield break;
                 Vector3 start = startRoad.Path.GetStartPoint();
                 Vector3 finish;
                 if (_byRoads)
                 {
-                    PathList finishRoad = CoreEx.GetRandom(roads);
+                    PathList finishRoad = CoreEx.GetRandom(_roads);
                     if (finishRoad?.Path == null) yield break;
                     finish = finishRoad.Path.GetEndPoint();
                 }
-                else if (!TryGetGroundFinish(roads, start, out finish)) yield break;
+                else if (!TryGetGroundFinish(_roads, start, out finish)) yield break;
                 List<Vector3> route = FindRoute(start, finish, out bool byLand);
+                bool onRoad = route != null;
                 int tight = 0;
                 if (route == null && byLand)
                 {
@@ -752,26 +722,17 @@ namespace Oxide.Plugins
                     while (building.MoveNext()) yield return building.Current;
                     if (land.Route != null)
                     {
-                        _onRoad = false;
                         route = land.Route;
                         tight = land.Tight;
-                        Debug.Log<TrafficDrivers>("{0} #{1}: off-road route {2:0} m{3}; {4}", _name, _number, CoreEx.Distance(route),
-                            land.Describe(), CoreNavLand.Describe(land.Job));
                     }
-#if DebugLog
-                    else
-                        Debug.Log<TrafficDrivers>("Off-road route not found [{0} #{1}]: {2}", _name, _number,
-                            CoreNavLand.Describe(land.Job));
-#endif
                 }
                 if (route == null) yield break;
                 int cramped = 0;
-                if (_onRoad) route = GroundRoads.TrimEnds(GroundRoads.RepairSeams(route, Profile, out result.Seams), Profile, out cramped);
+                if (onRoad) route = GroundRoads.TrimEnds(GroundRoads.RepairSeams(route, Profile, out result.Seams), Profile, out cramped);
                 result.Flaws = result.Seams.Left + cramped + tight + (CoreEx.Distance(route) < ShortRouteLength ? 1 : 0);
                 result.Route = route;
-                result.OnRoad = _onRoad;
+                result.OnRoad = onRoad;
                 result.Tight = tight;
-                result.Cramped = cramped;
             }
             private List<Vector3> FindRoute(Vector3 start, Vector3 finish, out bool byLand)
             {
@@ -779,14 +740,7 @@ namespace Oxide.Plugins
                 if (_byRoads)
                 {
                     List<Vector3> route = HelperVehicles.RoadRoute(start, finish, Profile.RoadClasses, RoadSnapDistance);
-#if DebugLog
-                    Debug.Log<TrafficDrivers>("Road route search [{0} #{1}]: points {2}", _name, _number, route.Count);
-#endif
-                    if (IsRouteValid(start, route))
-                    {
-                        _onRoad = true;
-                        return CoreRoutes.WithStart(start, route);
-                    }
+                    if (IsRouteValid(start, route)) return CoreRoutes.WithStart(start, route);
                     if (route.Count > 0) return null;
                 }
                 byLand = _byGround;
@@ -842,12 +796,7 @@ namespace Oxide.Plugins
             private sealed class LandBuild
             {
                 public List<Vector3> Route;
-                public CoreNavLand.Job Job;
-                public int Tight, Rounded, Reshaped, Builds, FirstTight = -1;
-                public string Describe() => FirstTight > 0
-                    ? string.Format(", sharp turns without room for the body {0} of {1}, rounded {2}, straightened {3} (builds {4})", Tight,
-                        FirstTight, Rounded, Reshaped, Builds)
-                    : "";
+                public int Tight;
             }
             private const int CornerRetries = 2;
             private IEnumerator BuildLand(Vector3 start, Vector3 finish, LandBuild result)
@@ -857,22 +806,16 @@ namespace Oxide.Plugins
                     CoreNavLand.Job job = LandJob(start, finish);
                     IEnumerator build = CoreNavLand.Build(job);
                     while (build.MoveNext()) yield return null;
-                    result.Builds++;
-                    if (result.Job == null) result.Job = job;
                     if (!IsRouteValid(start, job.Result) || !IsRoutePassable(start, job.Result)) yield break;
                     List<Vector3> route = CoreRoutes.WithStart(start, job.Result);
                     GroundCorners.Result corners = new GroundCorners.Result();
                     IEnumerator round = GroundCorners.Round(route, Profile, corners);
                     while (round.MoveNext()) yield return null;
-                    if (result.FirstTight < 0) result.FirstTight = corners.Tight + corners.Rounded + corners.Reshaped;
                     bool better = result.Route == null || corners.Tight < result.Tight;
                     if (better)
                     {
                         result.Route = route;
-                        result.Job = job;
                         result.Tight = corners.Tight;
-                        result.Rounded = corners.Rounded;
-                        result.Reshaped = corners.Reshaped;
                     }
                     if (corners.Tight == 0 || !better) yield break;
                     foreach (Vector3 spot in corners.Spots) HelperVehicles.RememberStuckSpot(spot);

@@ -17,6 +17,16 @@ using Rust.Ai.Gen2;
  * - Add a scoreboard
  */
 
+/* 1.0.19
+ * Fixed the event window showing nothing but its icon, with no event name, bonus or timer. The text was sized from the window's rendered width, so a window that ended up without a usable width lost all of its text. The text is now sized from the width set under "UI anchor settings".
+ * The event name no longer runs past the right hand edge of the window.
+ * "UI anchor settings" values are now read and written in a fixed number format, so a server running a locale that writes decimals with a comma no longer misreads them. A width or height too small to draw the window is set back to the default and reported in the console.
+ */
+
+/* 1.0.18
+ * Updated for the December Rust hotfix: player IDs are no longer encrypted in the game code.
+ */
+
 /* 1.0.17
  * The event window now stretches to fit the width set under "UI anchor settings". The title bar and text fill the extra space and the icon stays on the left, so longer text can fit.
  */
@@ -40,7 +50,7 @@ using Rust.Ai.Gen2;
 
 namespace Oxide.Plugins
 {
-	[Info("SkillTreeXPEvent", "imthenewguy", "1.0.17")]
+	[Info("SkillTreeXPEvent", "imthenewguy", "1.0.19")]
 	[Description("Creates random events that temporarily boost the xp gain of a randomly selected skill.")]
 	class SkillTreeXPEvent : RustPlugin
 	{
@@ -829,6 +839,27 @@ namespace Oxide.Plugins
         }
 
         bool ReqConfigSave = false;
+
+        const float DefaultPanelWidth = 157.73f;
+        const float DefaultPanelHeight = 44f;
+        const float MinPanelWidth = 64f;
+        const float MinPanelHeight = 24f;
+
+        static string AnchorString(float value)
+        {
+            return value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        static bool TryGetAnchorPair(string value, out float x, out float y)
+        {
+            x = 0f;
+            y = 0f;
+            if (string.IsNullOrEmpty(value)) return false;
+            var strArray = value.Split(' ');
+            if (strArray.Length != 2) return false;
+            return float.TryParse(strArray[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out x) && float.TryParse(strArray[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out y);
+        }
+
         void LoadAnchorFromConfig()
         {
             if (Anchor == null) Anchor = new AnchorInfo();
@@ -839,57 +870,80 @@ namespace Oxide.Plugins
                 ReqConfigSave = true;
             }
 
-            var strArray = config.iconAnchorSettings.anchor_min.Split(' ');
-            if (strArray.Length != 2)
+            if (!TryGetAnchorPair(config.iconAnchorSettings.anchor_min, out Anchor.Anchor_min_x, out Anchor.Anchor_min_y))
             {
                 config.iconAnchorSettings.anchor_min = "1 1";
                 ReqConfigSave = true;
                 LoadAnchorFromConfig();
                 return;
             }
-            Anchor.Anchor_min_x = Convert.ToSingle(strArray[0]);
-            Anchor.Anchor_min_y = Convert.ToSingle(strArray[1]);
 
-            strArray = config.iconAnchorSettings.anchor_max.Split(' ');
-            if (strArray.Length != 2)
+            if (!TryGetAnchorPair(config.iconAnchorSettings.anchor_max, out Anchor.Anchor_max_x, out Anchor.Anchor_max_y))
             {
                 config.iconAnchorSettings.anchor_max = "1 1";
                 ReqConfigSave = true;
                 LoadAnchorFromConfig();
                 return;
             }
-            Anchor.Anchor_max_x = Convert.ToSingle(strArray[0]);
-            Anchor.Anchor_max_y = Convert.ToSingle(strArray[1]);
 
-            strArray = config.iconAnchorSettings.offset_min.Split(' ');
-            if (strArray.Length != 2)
+            if (!TryGetAnchorPair(config.iconAnchorSettings.offset_min, out Anchor.Offset_Min_x, out Anchor.Offset_Min_y))
             {
                 config.iconAnchorSettings.offset_min = "-164.865 -52";
                 ReqConfigSave = true;
                 LoadAnchorFromConfig();
                 return;
             }
-            Anchor.Offset_Min_x = Convert.ToSingle(strArray[0]);
-            Anchor.Offset_Min_y = Convert.ToSingle(strArray[1]);
 
-            strArray = config.iconAnchorSettings.offset_max.Split(' ');
-            if (strArray.Length != 2)
+            if (!TryGetAnchorPair(config.iconAnchorSettings.offset_max, out Anchor.Offset_Max_x, out Anchor.Offset_Max_y))
             {
                 config.iconAnchorSettings.offset_max = "-7.135 -8";
                 ReqConfigSave = true;
                 LoadAnchorFromConfig();
                 return;
             }
-            Anchor.Offset_Max_x = Convert.ToSingle(strArray[0]);
-            Anchor.Offset_Max_y = Convert.ToSingle(strArray[1]);
+
+            ValidateAnchor();
+        }
+
+        void ValidateAnchor()
+        {
+            if (Anchor.Offset_Min_x > Anchor.Offset_Max_x)
+            {
+                var swap = Anchor.Offset_Min_x;
+                Anchor.Offset_Min_x = Anchor.Offset_Max_x;
+                Anchor.Offset_Max_x = swap;
+                SaveAnchorToConfig();
+            }
+
+            if (Anchor.Offset_Min_y > Anchor.Offset_Max_y)
+            {
+                var swap = Anchor.Offset_Min_y;
+                Anchor.Offset_Min_y = Anchor.Offset_Max_y;
+                Anchor.Offset_Max_y = swap;
+                SaveAnchorToConfig();
+            }
+
+            if (Anchor.Offset_Max_x - Anchor.Offset_Min_x < MinPanelWidth)
+            {
+                Puts($"The width under UI anchor settings is too small to draw the event window ({AnchorString(Anchor.Offset_Max_x - Anchor.Offset_Min_x)}). Setting it to {AnchorString(DefaultPanelWidth)}.");
+                Anchor.Offset_Max_x = Anchor.Offset_Min_x + DefaultPanelWidth;
+                SaveAnchorToConfig();
+            }
+
+            if (Anchor.Offset_Max_y - Anchor.Offset_Min_y < MinPanelHeight)
+            {
+                Puts($"The height under UI anchor settings is too small to draw the event window ({AnchorString(Anchor.Offset_Max_y - Anchor.Offset_Min_y)}). Setting it to {AnchorString(DefaultPanelHeight)}.");
+                Anchor.Offset_Max_y = Anchor.Offset_Min_y + DefaultPanelHeight;
+                SaveAnchorToConfig();
+            }
         }
 
         void SaveAnchorToConfig()
         {
-            config.iconAnchorSettings.anchor_min = $"{Anchor.Anchor_min_x} {Anchor.Anchor_min_y}";
-            config.iconAnchorSettings.anchor_max = $"{Anchor.Anchor_max_x} {Anchor.Anchor_max_y}";
-            config.iconAnchorSettings.offset_min = $"{Anchor.Offset_Min_x} {Anchor.Offset_Min_y}";
-            config.iconAnchorSettings.offset_max = $"{Anchor.Offset_Max_x} {Anchor.Offset_Max_y}";
+            config.iconAnchorSettings.anchor_min = $"{AnchorString(Anchor.Anchor_min_x)} {AnchorString(Anchor.Anchor_min_y)}";
+            config.iconAnchorSettings.anchor_max = $"{AnchorString(Anchor.Anchor_max_x)} {AnchorString(Anchor.Anchor_max_y)}";
+            config.iconAnchorSettings.offset_min = $"{AnchorString(Anchor.Offset_Min_x)} {AnchorString(Anchor.Offset_Min_y)}";
+            config.iconAnchorSettings.offset_max = $"{AnchorString(Anchor.Offset_Max_x)} {AnchorString(Anchor.Offset_Max_y)}";
             ReqConfigSave = true;
         }
 
@@ -1066,19 +1120,20 @@ namespace Oxide.Plugins
         private void BonusXPUI(BasePlayer player, Source source, float timeLeft, float multiplier, ulong icon, int itemid = 1751045826)
         {
             var timerFormat = timeLeft > 3600 ? TimerFormat.HoursMinutesSeconds : TimerFormat.MinutesSeconds;
+            var panelWidth = AnchorString(Anchor.Offset_Max_x - Anchor.Offset_Min_x);
             var container = new CuiElementContainer();
             container.Add(new CuiPanel
             {
                 CursorEnabled = false,
                 Image = { Color = config.uiColourSettings.mainPanelCol },
-                RectTransform = { AnchorMin = $"{Anchor.Anchor_min_x} {Anchor.Anchor_min_y}", AnchorMax = $"{Anchor.Anchor_max_x} {Anchor.Anchor_max_y}", OffsetMin = $"{Anchor.Offset_Min_x} {Anchor.Offset_Min_y}", OffsetMax = $"{Anchor.Offset_Max_x} {Anchor.Offset_Max_y}" }
+                RectTransform = { AnchorMin = $"{AnchorString(Anchor.Anchor_min_x)} {AnchorString(Anchor.Anchor_min_y)}", AnchorMax = $"{AnchorString(Anchor.Anchor_max_x)} {AnchorString(Anchor.Anchor_max_y)}", OffsetMin = $"{AnchorString(Anchor.Offset_Min_x)} {AnchorString(Anchor.Offset_Min_y)}", OffsetMax = $"{AnchorString(Anchor.Offset_Max_x)} {AnchorString(Anchor.Offset_Max_y)}" }
             }, "Hud", "BonusXPUI");
 
             container.Add(new CuiPanel
             {
                 CursorEnabled = false,
                 Image = { Color = config.uiColourSettings.backPanelCol },
-                RectTransform = { AnchorMin = "0 0.5", AnchorMax = "1 0.5", OffsetMin = "0 6", OffsetMax = "0 22" }
+                RectTransform = { AnchorMin = "0 0.5", AnchorMax = "0 0.5", OffsetMin = "0 6", OffsetMax = $"{panelWidth} 22" }
             }, "BonusXPUI", "Panel_9145");
 
             container.Add(new CuiElement
@@ -1088,7 +1143,7 @@ namespace Oxide.Plugins
                 Components = {
                     new CuiTextComponent { Text = lang.GetMessage(source.ToString(), this, player.UserIDString), Font = "robotocondensed-bold.ttf", FontSize = 12, Align = TextAnchor.MiddleLeft, Color = "1 1 1 1" },
                     new CuiOutlineComponent { Color = "0 0 0 0.5", Distance = "1 -1" },
-                    new CuiRectTransformComponent { AnchorMin = "0 0.5", AnchorMax = "1 0.5", OffsetMin = "46.608 6", OffsetMax = "44.238 22" }
+                    new CuiRectTransformComponent { AnchorMin = "0 0.5", AnchorMax = "0 0.5", OffsetMin = "46.608 6", OffsetMax = $"{panelWidth} 22" }
                 }
             });
 
@@ -1099,7 +1154,7 @@ namespace Oxide.Plugins
                 Components = {
                     new CuiTextComponent { Text = string.Format(lang.GetMessage("UIMultiplier", this, player.UserIDString), multiplier * 100), Font = "robotocondensed-regular.ttf", FontSize = 10, Align = TextAnchor.UpperLeft, Color = "1 1 1 1" },
                     new CuiOutlineComponent { Color = "0 0 0 0.5", Distance = "1 -1" },
-                    new CuiRectTransformComponent { AnchorMin = "0 0.5", AnchorMax = "1 0.5", OffsetMin = "46.608 -8", OffsetMax = "0 6" }
+                    new CuiRectTransformComponent { AnchorMin = "0 0.5", AnchorMax = "0 0.5", OffsetMin = "46.608 -8", OffsetMax = $"{panelWidth} 6" }
                 }
             });
 
@@ -1111,7 +1166,7 @@ namespace Oxide.Plugins
                     new CuiTextComponent { Text = lang.GetMessage("UITimeNew", this, player.UserIDString), Font = "robotocondensed-regular.ttf", FontSize = 10, Align = TextAnchor.UpperLeft, Color = "1 1 1 1" },
                     new CuiOutlineComponent { Color = "0 0 0 0.5", Distance = "1 -1" },
                     new CuiCountdownComponent { StartTime = timeLeft, EndTime = 0, Step = 1, Interval = 1f, TimerFormat = timerFormat, DestroyIfDone = false },
-                    new CuiRectTransformComponent { AnchorMin = "0 0.5", AnchorMax = "1 0.5", OffsetMin = "46.603 -22", OffsetMax = "0 -8" }
+                    new CuiRectTransformComponent { AnchorMin = "0 0.5", AnchorMax = "0 0.5", OffsetMin = "46.603 -22", OffsetMax = $"{panelWidth} -8" }
                 }
             });
 
@@ -1174,7 +1229,7 @@ namespace Oxide.Plugins
             {
                 CursorEnabled = false,
                 Image = { Color = config.uiColourSettings.mainPanelCol },
-                RectTransform = { AnchorMin = $"{Anchor.Anchor_min_x} {Anchor.Anchor_min_y}", AnchorMax = $"{Anchor.Anchor_max_x} {Anchor.Anchor_max_y}", OffsetMin = $"{Anchor.Offset_Min_x} {Anchor.Offset_Min_y}", OffsetMax = $"{Anchor.Offset_Max_x} {Anchor.Offset_Max_y}" }
+                RectTransform = { AnchorMin = $"{AnchorString(Anchor.Anchor_min_x)} {AnchorString(Anchor.Anchor_min_y)}", AnchorMax = $"{AnchorString(Anchor.Anchor_max_x)} {AnchorString(Anchor.Anchor_max_y)}", OffsetMin = $"{AnchorString(Anchor.Offset_Min_x)} {AnchorString(Anchor.Offset_Min_y)}", OffsetMax = $"{AnchorString(Anchor.Offset_Max_x)} {AnchorString(Anchor.Offset_Max_y)}" }
             }, "Hud", "BonusXPUI");
 
             container.Add(new CuiElement
@@ -1544,7 +1599,7 @@ namespace Oxide.Plugins
         void SendNotify(BasePlayer player, string message, int type)
         {
             if (!config.notificationSettings.uiNotifySettings.enabled || UINotify == null || !UINotify.IsLoaded || string.IsNullOrEmpty(message)) return;
-            UINotify.Call("SendNotify", player.userID.Get(), type, message);
+            UINotify.Call("SendNotify", (ulong)player.userID, type, message);
         }
 
         void SendChatMessage(BasePlayer player, string message)

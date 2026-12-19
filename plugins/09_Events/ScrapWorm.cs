@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins;
 
-[Info("Scrap Worm", "crash", "1.3.2")]
+[Info("Scrap Worm", "crash", "1.3.3")]
 [Description("A giant scrap worm hunts under your map: it breaches under the loudest noise, and when you kill it, it drops burning crates.")]
 public class ScrapWorm : RustPlugin
 {
@@ -195,6 +195,10 @@ public class ScrapWorm : RustPlugin
     private const float PauseSeconds = 2.5f;
     private const float WarnSeconds = 2.6f;
     private const float RumbleRadius = 60f;
+    private const float RumbleMaxAbove = 40f;
+    private const float SurfaceBelow = 15f;
+    private const float SurfaceMaxAbove = 250f;
+    private const float BuildMaxAbove = 100f;
     private const float MaxGroundVariation = 2.5f;
     private const float NoticeRadius = 150f;
     private const float CoreRadius = 0.9f;
@@ -218,6 +222,7 @@ public class ScrapWorm : RustPlugin
     private int _raidBlockedStarts;
     private const string AdminPermission = "scrapworm.admin";
     private static readonly string[] WebhookPrefixes = { "https://discord.com/api/webhooks/", "https://discordapp.com/api/webhooks/", "https://ptb.discord.com/api/webhooks/", "https://canary.discord.com/api/webhooks/" };
+    private static readonly char[] WebhookBadChars = { ' ', '"', '\\', '\n', '\r' };
     private static readonly Dictionary<string, string> JsonHeaders = new() { ["Content-Type"] = "application/json" };
     private const string HudRoot = "ScrapWorm.Hud";
     private const string HudBg = "0.1529 0.1412 0.1137 0.96";
@@ -253,6 +258,9 @@ public class ScrapWorm : RustPlugin
     private float[] _coreBlast = Array.Empty<float>();
     private readonly List<BaseEntity> _parts = new();
     private readonly HashSet<BaseEntity> _owned = new();
+    private static readonly string[] KillPrefixes = { "Oxide.Plugins.", "Carbon.Plugins." };
+    private bool _selfKill, _killReported;
+    private readonly List<KeyValuePair<BaseEntity, string>> _killPending = new();
     private readonly List<BaseEntity> _heldChildren = new();
     private readonly List<BaseEntity> _debris = new();
     private readonly List<Collider> _debrisBatch = new();
@@ -273,7 +281,8 @@ public class ScrapWorm : RustPlugin
     private readonly List<Vector3> _rocketLast = new();
     private int _historyCursor;
     private Timer _tick;
-    private bool _roarOn, _roarListening;
+    private bool _roarOn, _roarListening, _truePveHooked;
+    private Timer _lootSweep, _debrisSweep;
     private float _roarSeconds;
     private readonly HashSet<ulong> _roarEarly = new();
     private float _roarAt;
@@ -533,7 +542,7 @@ public class ScrapWorm : RustPlugin
         float minDepth = 1.35f * _settings.Scale + 0.5f;
         if (_settings.Depth < minDepth)
         {
-            PrintWarning($"Depth {_settings.Depth} is too shallow for Scale {_settings.Scale}: using {minDepth:0.##} so the buried worm does not show.");
+            PrintWarning($"Depth {_settings.Depth.ToString(CultureInfo.InvariantCulture)} is too shallow for Scale {_settings.Scale.ToString(CultureInfo.InvariantCulture)}: using {minDepth.ToString("0.##", CultureInfo.InvariantCulture)} so the buried worm does not show.");
             _settings.Depth = minDepth;
         }
     }
@@ -542,7 +551,7 @@ public class ScrapWorm : RustPlugin
 
     private static bool ValidWebhook(string url)
     {
-        if (url.IndexOfAny(new[] { ' ', '"', '\\', '\n', '\r' }) >= 0) return false;
+        if (url.IndexOfAny(WebhookBadChars) >= 0) return false;
         foreach (string prefix in WebhookPrefixes) if (url.StartsWith(prefix, StringComparison.Ordinal) && url.Length > prefix.Length + 10) return true;
         return false;
     }
@@ -565,18 +574,19 @@ public class ScrapWorm : RustPlugin
 
     private void Init()
     {
+        ToggleProtection(false);
+        Unsubscribe(nameof(CanLootEntity));
+        Unsubscribe(nameof(CanHackCrate));
+        Unsubscribe(nameof(CanEntityTakeDamage));
+        Unsubscribe(nameof(OnEntityBuilt));
+        Unsubscribe(nameof(OnPlayerSleepEnded));
+        Unsubscribe(nameof(OnEntityTakeDamage));
         if (_configBroken)
         {
             Interface.Oxide.NextTick(() => { if (Manager?.GetPlugin(Name) == this) Interface.Oxide.UnloadPlugin(Name); });
             throw new InvalidOperationException("Configuration rejected (see the error above); fix oxide/config/ScrapWorm.json and reload the plugin.");
         }
         permission.RegisterPermission(AdminPermission, this);
-        ToggleProtection(false);
-        Unsubscribe(nameof(CanLootEntity));
-        Unsubscribe(nameof(CanHackCrate));
-        Unsubscribe(nameof(OnEntityBuilt));
-        Unsubscribe(nameof(OnPlayerSleepEnded));
-        Unsubscribe(nameof(OnEntityTakeDamage));
     }
 
     private void OnServerInitialized()
@@ -795,7 +805,7 @@ public class ScrapWorm : RustPlugin
     private static string Fmt(string text, params object[] args)
     {
         if (args.Length == 0) return text;
-        try { return string.Format(text, args); }
+        try { return string.Format(CultureInfo.InvariantCulture, text, args); }
         catch (FormatException) { return text; }
     }
 
@@ -871,7 +881,7 @@ public class ScrapWorm : RustPlugin
     {
         foreach (BasePlayer player in BasePlayer.activePlayerList)
         {
-            if (player is null || !player.IsConnected || !Near(player.transform.position, center, NoticeRadius)) continue;
+            if (player is null || !player.IsConnected || !NearSurface(player.transform.position, center, NoticeRadius, NoticeRadius)) continue;
             Tell(player, Fmt(Msg(key, player), args));
         }
     }
@@ -880,7 +890,7 @@ public class ScrapWorm : RustPlugin
     {
         foreach (BasePlayer player in BasePlayer.activePlayerList)
         {
-            if (player is null || !player.IsConnected || !Near(player.transform.position, center, NoticeRadius)) continue;
+            if (player is null || !player.IsConnected || !NearSurface(player.transform.position, center, NoticeRadius, NoticeRadius)) continue;
             Tell(player, Fmt(Msg(key, player), arg), Fmt(Msg(toastKey, player), arg));
         }
     }
@@ -890,6 +900,16 @@ public class ScrapWorm : RustPlugin
         float dx = a.x - b.x, dz = a.z - b.z;
         return dx * dx + dz * dz <= radius * radius;
     }
+
+    private static bool OnSurface(Vector3 pos, float refY, float maxAbove)
+    {
+        if (TerrainMeta.HeightMap is null) return Mathf.Abs(pos.y - refY) <= maxAbove;
+        float ground = TerrainMeta.HeightMap.GetHeight(pos);
+        return pos.y >= ground - SurfaceBelow && pos.y <= ground + maxAbove;
+    }
+
+    private static bool NearSurface(Vector3 pos, Vector3 center, float radius, float maxAbove = SurfaceMaxAbove)
+        => Near(pos, center, radius) && OnSurface(pos, center.y, maxAbove);
 
     private static void SendLocal(BasePlayer player, string prefab, Vector3 position)
     {
@@ -930,8 +950,8 @@ public class ScrapWorm : RustPlugin
             if (!RegisterRoar(path, out float seconds, out string error)) { PrintWarning($"Custom roar off, using the vanilla roar: {error}"); return; }
             _roarOn = true;
             _roarSeconds = seconds;
-            Puts($"Custom roar loaded: {name}.ogg ({seconds:0.0} s), heard within {_settings.SoundRadius} m" + (_settings.RoarSoundPeak > 0f ? $", peak at {_settings.RoarSoundPeak:0.00} s" : ""));
-            if (_settings.RoarSoundPeak >= seconds) PrintWarning($"RoarSoundPeak {_settings.RoarSoundPeak} s is past the end of the {seconds:0.0} s clip");
+            Puts($"Custom roar loaded: {name}.ogg ({seconds.ToString("0.0", CultureInfo.InvariantCulture)} s), heard within {_settings.SoundRadius.ToString(CultureInfo.InvariantCulture)} m" + (_settings.RoarSoundPeak > 0f ? $", peak at {_settings.RoarSoundPeak.ToString("0.00", CultureInfo.InvariantCulture)} s" : ""));
+            if (_settings.RoarSoundPeak >= seconds) PrintWarning($"RoarSoundPeak {_settings.RoarSoundPeak.ToString(CultureInfo.InvariantCulture)} s is past the end of the {seconds.ToString("0.0", CultureInfo.InvariantCulture)} s clip");
         }
         catch (Exception ex) { PrintWarning($"Custom roar off, using the vanilla roar: CUISound is not usable in the loaded {SoundExtension} {loaded.Value} ({ex.GetType().Name}: {ex.Message})"); }
     }
@@ -996,12 +1016,13 @@ public class ScrapWorm : RustPlugin
         _roarAt = 0f;
         if (!_roarOn) { Effect.server.Run(RoarEffect, source, Vector3.up); return; }
         bool early = _settings.RoarSoundPeak > 0f && _settings.RoarSoundPeak < _roarSeconds;
+        float maxAbove = Mathf.Min(_settings.SoundRadius, SurfaceMaxAbove);
         foreach (BasePlayer player in BasePlayer.activePlayerList)
         {
-            if (player is null || !player.IsConnected || !Near(player.transform.position, source, _settings.SoundRadius)) continue;
+            if (player is null || !player.IsConnected || !NearSurface(player.transform.position, source, _settings.SoundRadius, maxAbove)) continue;
             if (early)
             {
-                if (!_roarEarly.Contains(player.userID.Get()) || !SafePlaying(player)) SendLocal(player, RoarEffect, source);
+                if (!_roarEarly.Contains((ulong)player.userID) || !SafePlaying(player)) SendLocal(player, RoarEffect, source);
                 continue;
             }
             if (!PlayRoar(player, source)) SendLocal(player, RoarEffect, source);
@@ -1033,10 +1054,11 @@ public class ScrapWorm : RustPlugin
     {
         if (!_roarOn) return;
         Vector3 source = EntryPoint + Vector3.up * 4f;
+        float maxAbove = Mathf.Min(_settings.SoundRadius, SurfaceMaxAbove);
         foreach (BasePlayer player in BasePlayer.activePlayerList)
         {
-            if (player is null || !player.IsConnected || !Near(player.transform.position, source, _settings.SoundRadius)) continue;
-            if (PlayRoar(player, source)) _roarEarly.Add(player.userID.Get());
+            if (player is null || !player.IsConnected || !NearSurface(player.transform.position, source, _settings.SoundRadius, maxAbove)) continue;
+            if (PlayRoar(player, source)) _roarEarly.Add((ulong)player.userID);
             if (!_roarOn) { _roarEarly.Clear(); return; }
         }
     }
@@ -1081,7 +1103,12 @@ public class ScrapWorm : RustPlugin
                 Vector3 heading = Quaternion.Euler(0f, player.eyes.rotation.eulerAngles.y, 0f) * Vector3.forward;
                 RollArc();
                 if (!TryPlaceArc(player.transform.position + heading * 15f, heading, null, !_settings.DestroyBuildings)) { Reply(player, LangKeys.BadGround); return; }
-                _territory = FindTerritory(player.transform.position) ?? new Territory { Name = MapHelper.PositionToString(player.transform.position), Center = player.transform.position, Radius = _settings.TerritoryRadius, Temporary = true };
+                Vector3 mid = _origin + _heading * (_arcLength * 0.5f);
+                if (TerrainMeta.HeightMap is not null) mid.y = TerrainMeta.HeightMap.GetHeight(mid);
+                Territory existing = FindTerritory(mid);
+                _territory = existing is not null && Near(_origin, existing.Center, existing.Radius) && Near(ExitPoint, existing.Center, existing.Radius)
+                    ? existing
+                    : new Territory { Name = MapHelper.PositionToString(mid), Center = mid, Radius = _settings.TerritoryRadius, Temporary = true };
                 _eventEndsAt = 0f;
                 try
                 {
@@ -1114,7 +1141,7 @@ public class ScrapWorm : RustPlugin
                 return;
             case "status":
                 if (_parts.Count == 0) { Reply(player, LangKeys.Missing); return; }
-                SendReply(player, Fmt(Msg(LangKeys.Status, player), _coresAlive, _coreHealth.Length, string.Join(", ", Array.ConvertAll(_coreHealth, static hp => hp.ToString("0"))), _health, _maxHealth));
+                SendReply(player, Fmt(Msg(LangKeys.Status, player), _coresAlive, _coreHealth.Length, string.Join(", ", Array.ConvertAll(_coreHealth, static hp => hp.ToString("0", CultureInfo.InvariantCulture))), _health, _maxHealth));
                 return;
             case "remove":
                 RemoveWorm();
@@ -1143,9 +1170,10 @@ public class ScrapWorm : RustPlugin
     private void TerritoriesConsole(ConsoleSystem.Arg arg)
     {
         if (arg.Connection is not null && !CanManage(arg.Player())) return;
+        if (_settings is null) { arg.ReplyWith("Scrap Worm is not ready; check the log."); return; }
         if (_settings.RandomLocationEachEvent) { arg.ReplyWith("Random location mode: every event picks a new spot away from monuments."); return; }
         var lines = new List<string>(_territories.Count + 1) { $"{_territories.Count} worm territories:" };
-        foreach (Territory territory in _territories) lines.Add($"{territory.Name}: {territory.Center.x:0} {territory.Center.z:0}, radius {territory.Radius:0} m");
+        foreach (Territory territory in _territories) lines.Add($"{territory.Name}: {territory.Center.x.ToString("0", CultureInfo.InvariantCulture)} {territory.Center.z.ToString("0", CultureInfo.InvariantCulture)}, radius {territory.Radius.ToString("0", CultureInfo.InvariantCulture)} m");
         arg.ReplyWith(string.Join(Environment.NewLine, lines));
     }
 
@@ -1320,6 +1348,8 @@ public class ScrapWorm : RustPlugin
 
     private void SpawnWorm()
     {
+        _killReported = false;
+        _killPending.Clear();
         ToggleProtection(true);
         _dead = false;
         _killQueued = false;
@@ -1346,7 +1376,7 @@ public class ScrapWorm : RustPlugin
         int around = 0;
         Vector3 hub = _territory?.Center ?? _origin;
         float reach = (_territory?.Radius ?? _settings.TerritoryRadius) + NoticeRadius;
-        foreach (BasePlayer player in BasePlayer.activePlayerList) if (player is not null && player.IsConnected && Near(player.transform.position, hub, reach)) around++;
+        foreach (BasePlayer player in BasePlayer.activePlayerList) if (player is not null && player.IsConnected && NearSurface(player.transform.position, hub, reach)) around++;
         _maxHealth = _settings.WormHealth * Mathf.Min(_settings.MaxHealthMultiplier, 1f + _settings.HealthPerExtraPlayer * Mathf.Max(0, around - 1));
         _health = _maxHealth;
         float coreHealth = _settings.CoreHealth * (_maxHealth / _settings.WormHealth);
@@ -1411,6 +1441,7 @@ public class ScrapWorm : RustPlugin
     {
         _headS = -1f;
         _breaching = true;
+        RecordHistory(true);
         float now = Time.realtimeSinceStartup;
         _warnUntil = now + WarnSeconds;
         _nextPulse = now;
@@ -1448,7 +1479,7 @@ public class ScrapWorm : RustPlugin
             BreachEffects(previous, _headS, now);
             if (SegmentS(Segments - 1, _headS) >= _arcLength + 2f) { _breaching = false; HideSurfaceMarker(); }
             ApplyPose();
-            RecordHistory(false);
+            RecordHistory(!_breaching);
             if (_breaching && _settings.SurfaceMarker) SyncSurfaceMarker();
             if (_settings.RunOverDamage > 0f) RunOver();
             if (_settings.BiteRange > 0f) Bite(now, dt);
@@ -1464,9 +1495,9 @@ public class ScrapWorm : RustPlugin
 
     private void Hear(Vector3 position, int weight)
     {
-        if (!_settings.HuntNoise || _dead || _parts.Count == 0 || _territory is null || !Near(position, _territory.Center, _territory.Radius)) return;
+        if (_settings is null || !_settings.HuntNoise || _dead || _parts.Count == 0 || _territory is null || !NearSurface(position, _territory.Center, _territory.Radius)) return;
         float now = Time.realtimeSinceStartup;
-        if (weight < _noiseWeight && now - _noiseAt < 5f || HeardInRaidBase(position, now)) return;
+        if (now - _noiseAt < 0.5f && weight <= _noiseWeight || weight < _noiseWeight && now - _noiseAt < 5f || HeardInRaidBase(position, now)) return;
         _noise = position;
         _noiseAt = now;
         _noiseWeight = weight;
@@ -1553,7 +1584,7 @@ public class ScrapWorm : RustPlugin
         bool last = now + 0.65f >= _warnUntil;
         foreach (BasePlayer player in BasePlayer.activePlayerList)
         {
-            if (player is null || !player.IsConnected || !Near(player.transform.position, EntryPoint, RumbleRadius)) continue;
+            if (player is null || !player.IsConnected || !NearSurface(player.transform.position, EntryPoint, RumbleRadius, RumbleMaxAbove)) continue;
             SendLocal(player, last ? StrongQuakeEffect : DiveEffect, player.transform.position + Vector3.down * 2.5f);
         }
     }
@@ -1734,9 +1765,9 @@ public class ScrapWorm : RustPlugin
     {
         _near.Clear();
         Vector3 center = _origin + _heading * (_arcLength * 0.5f);
-        float reach = _arcLength * 0.5f + Mathf.Max(_settings.BiteRange, Mathf.Max(_settings.TailRange, _settings.SlamRadius)) + 4f * _settings.Scale + 2f;
+        float reach = _arcLength * 0.5f + _arcHeight + Mathf.Max(_settings.BiteRange, Mathf.Max(_settings.TailRange, _settings.SlamRadius)) + 4f * _settings.Scale + 2f;
         foreach (BasePlayer player in BasePlayer.activePlayerList)
-            if (player is not null && Near(player.transform.position, center, reach) && Targetable(player)) _near.Add(player);
+            if (player is not null && NearSurface(player.transform.position, center, reach, reach) && Targetable(player)) _near.Add(player);
     }
 
     private void Slam()
@@ -1768,7 +1799,7 @@ public class ScrapWorm : RustPlugin
             float best = _settings.BiteRange * _settings.BiteRange;
             foreach (BasePlayer player in _near)
             {
-                if (player.isMounted || player.HasParent() || _biteSkipUntil.TryGetValue(player.userID, out float skipUntil) && now < skipUntil) continue;
+                if (player.IsDead() || player.isMounted || player.HasParent() || _biteSkipUntil.TryGetValue(player.userID, out float skipUntil) && now < skipUntil) continue;
                 float distance = (player.CenterPoint() - mouth).sqrMagnitude;
                 if (distance >= best || Physics.Linecast(mouth, player.CenterPoint(), PullMask, QueryTriggerInteraction.Ignore)) continue;
                 best = distance;
@@ -1820,7 +1851,7 @@ public class ScrapWorm : RustPlugin
         float reach = _settings.TailRange + SegmentRadius(Segments - 1);
         foreach (BasePlayer player in _near)
         {
-            if ((player.CenterPoint() - tail).sqrMagnitude > reach * reach) continue;
+            if (player.IsDead() || (player.CenterPoint() - tail).sqrMagnitude > reach * reach) continue;
             if (_tailHitAt.TryGetValue(player.userID, out float last) && now - last < TailCooldown) continue;
             if (Physics.Linecast(tail, player.CenterPoint(), CoverMask, QueryTriggerInteraction.Ignore)) continue;
             _tailHitAt[player.userID] = now;
@@ -1909,14 +1940,14 @@ public class ScrapWorm : RustPlugin
         float along = Vector3.Dot(center - origin, direction);
         if (along <= 0f) return float.PositiveInfinity;
         float miss = (origin + direction * along - center).sqrMagnitude;
-        return miss > radius * radius ? float.PositiveInfinity : along - Mathf.Sqrt(radius * radius - miss);
+        return miss > radius * radius ? float.PositiveInfinity : Mathf.Max(0f, along - Mathf.Sqrt(radius * radius - miss));
     }
 
     private static bool AboveGround(Vector3 point, float margin)
         => TerrainMeta.HeightMap is not null && point.y > TerrainMeta.HeightMap.GetHeight(point) + margin;
 
     private static readonly string[] WormHooks =
-        { nameof(CanPickupEntity), nameof(OnWeaponFired), nameof(OnTimedExplosiveExplode), nameof(OnRocketLaunched), nameof(OnExplosiveThrown), nameof(OnDispenserGather) };
+        { nameof(CanPickupEntity), nameof(OnWeaponFired), nameof(OnTimedExplosiveExplode), nameof(OnRocketLaunched), nameof(OnExplosiveThrown), nameof(OnDispenserGather), nameof(OnEntityKill) };
 
     private void ToggleProtection(bool enabled)
     {
@@ -1925,6 +1956,30 @@ public class ScrapWorm : RustPlugin
             if (enabled) Subscribe(hook);
             else Unsubscribe(hook);
         SyncDamageHook();
+        SyncTruePveHook();
+        if (!enabled && _debris.Count > 0) ScheduleDebrisSweep(305f);
+    }
+
+    private void SyncTruePveHook()
+    {
+        for (int i = _debris.Count - 1; i >= 0; i--)
+            if (_debris[i] is null || _debris[i].IsDestroyed) _debris.RemoveAt(i);
+        bool on = _protecting || _crateFires.Count > 0 || _debris.Count > 0;
+        if (on == _truePveHooked) return;
+        _truePveHooked = on;
+        if (on) Subscribe(nameof(CanEntityTakeDamage));
+        else Unsubscribe(nameof(CanEntityTakeDamage));
+    }
+
+    private void ScheduleDebrisSweep(float delay)
+    {
+        timer.Destroy(ref _debrisSweep);
+        _debrisSweep = timer.Once(delay, () =>
+        {
+            _debrisSweep = null;
+            SyncTruePveHook();
+            if (_debris.Count > 0 && !_protecting) ScheduleDebrisSweep(60f);
+        });
     }
 
     private object OnEntityTakeDamage(BaseCombatEntity entity, HitInfo info)
@@ -1989,6 +2044,7 @@ public class ScrapWorm : RustPlugin
     {
         core = segment = -1;
         nearest = MaxShotRange;
+        if (!_breaching || Time.realtimeSinceStartup < _warnUntil) return false;
         for (int i = 0; i < _coreParts.Length; i++)
         {
             if (_coreHealth[i] <= 0f) continue;
@@ -2021,13 +2077,13 @@ public class ScrapWorm : RustPlugin
 
     private void OnExplosiveThrown(BasePlayer player, BaseEntity entity, ThrownWeapon item)
     {
-        if (_dead || _parts.Count == 0 || player is null || entity is not TimedExplosive explosive || !NearWorm(player.transform.position)) return;
+        if (_dead || _parts.Count == 0 || player is null || entity is not TimedExplosive explosive || !explosive.canStick || !NearWorm(player.transform.position)) return;
         _thrown.Add(explosive);
         _thrownLast.Add(explosive.transform.position);
         ArmSweep();
     }
 
-    private bool NearWorm(Vector3 position) => Near(position, _origin + _heading * (_arcLength * 0.5f), MaxShotRange + _arcLength);
+    private bool NearWorm(Vector3 position) => NearSurface(position, _origin + _heading * (_arcLength * 0.5f), MaxShotRange + _arcLength, MaxShotRange);
 
     private void ArmSweep()
     {
@@ -2173,7 +2229,7 @@ public class ScrapWorm : RustPlugin
         if (now >= _nextSpark[core]) { _nextSpark[core] = now + 0.25f; Effect.server.Run(SparkEffect, point, Vector3.up); }
         if (shared) _health -= amount * _settings.CoreDamage;
         ulong id = attacker.userID;
-        if (id.IsSteamId())
+        if (IsSteamId(id))
         {
             Dictionary<ulong, float> by = _coreBy[core];
             by.TryGetValue(id, out float done);
@@ -2200,7 +2256,7 @@ public class ScrapWorm : RustPlugin
     {
         if (attacker is null || attacker.IsDestroyed || attacker.InSafeZone()) return 0f;
         Vector3 at = attacker.transform.position;
-        if (_territory is not null && !Near(at, _territory.Center, _territory.Radius)) return 0f;
+        if (_territory is not null && !NearSurface(at, _territory.Center, _territory.Radius, MaxShotRange)) return 0f;
         if (_settings.CoverDamageScale >= 1f) return 1f;
         float now = Time.realtimeSinceStartup;
         ulong id = attacker.userID;
@@ -2230,10 +2286,12 @@ public class ScrapWorm : RustPlugin
         by.Clear();
     }
 
+    private static bool IsSteamId(ulong id) => id > 76561197960265728UL;
+
     private void Credit(BasePlayer attacker, float before)
     {
         float removed = before - Mathf.Max(0f, _health);
-        if (removed > 0f && ((ulong)attacker.userID).IsSteamId())
+        if (removed > 0f && IsSteamId(attacker.userID))
         {
             _damageBy.TryGetValue(attacker.userID, out float dealt);
             _damageBy[attacker.userID] = dealt + removed;
@@ -2249,6 +2307,7 @@ public class ScrapWorm : RustPlugin
 
     private void ShedArmor(int segment)
     {
+        ConfirmKill();
         _stripped[segment] = true;
         for (int i = _debris.Count - 1; i >= 0; i--) if (_debris[i] is null || _debris[i].IsDestroyed) _debris.RemoveAt(i);
         CurvePoint(SegmentS(segment, _headS), out Vector3 center, out _);
@@ -2312,9 +2371,9 @@ public class ScrapWorm : RustPlugin
         RemoveWorm();
         try { SpawnLoot(fall, LootOwners(earned, winnerName)); }
         catch (Exception ex) { PrintError("Worm loot failed: " + ex); }
-        Interface.CallHook("OnScrapWormKilled", fall, winner);
         PayRewards();
         RunWinnerCommands(earned, top?.displayName, fall);
+        Interface.CallHook("OnScrapWormKilled", fall, winner);
         PostDiscord(winner == 0 ? LangKeys.Killed : LangKeys.KilledBy, DiscordSafe(winnerName));
         if (winner == 0) NotifyNearby(LangKeys.Killed, fall);
         else NotifyNearbyWithToast(LangKeys.KilledBy, LangKeys.ToastKilledBy, fall, winnerName);
@@ -2380,6 +2439,8 @@ public class ScrapWorm : RustPlugin
             debris.enableSaving = false;
             debris.Spawn();
             _debris.Add(debris);
+            SyncTruePveHook();
+            if (!_protecting) ScheduleDebrisSweep(305f);
             if (debris.GetCollider() is { } collider)
             {
                 foreach (Collider other in _debrisBatch) if (other) Physics.IgnoreCollision(collider, other, true);
@@ -2423,8 +2484,40 @@ public class ScrapWorm : RustPlugin
 
     private void LootHooks()
     {
-        if (_lootLocks.Count > 0) { Subscribe(nameof(CanLootEntity)); Subscribe(nameof(CanHackCrate)); }
-        else { Unsubscribe(nameof(CanLootEntity)); Unsubscribe(nameof(CanHackCrate)); _lockToldAt.Clear(); }
+        if (_lootLocks.Count > 0)
+        {
+            Subscribe(nameof(CanLootEntity));
+            Subscribe(nameof(CanHackCrate));
+            ScheduleLootSweep();
+        }
+        else
+        {
+            timer.Destroy(ref _lootSweep);
+            Unsubscribe(nameof(CanLootEntity));
+            Unsubscribe(nameof(CanHackCrate));
+            _lockToldAt.Clear();
+        }
+    }
+
+    private void ScheduleLootSweep()
+    {
+        timer.Destroy(ref _lootSweep);
+        float now = Time.realtimeSinceStartup, latest = 0f;
+        foreach (var pair in _lootLocks)
+            if (pair.Key is not null && !pair.Key.IsDestroyed && pair.Value.Until > latest) latest = pair.Value.Until;
+        float wait = latest > now ? latest - now + 0.5f : 0.1f;
+        _lootSweep = timer.Once(wait, PruneLootLocks);
+    }
+
+    private void PruneLootLocks()
+    {
+        _lootSweep = null;
+        float now = Time.realtimeSinceStartup;
+        foreach (var pair in _lootLocks)
+            if (pair.Key is null || pair.Key.IsDestroyed || pair.Value.Until <= now) _lootGone.Add(pair.Key);
+        foreach (BaseEntity crate in _lootGone) _lootLocks.Remove(crate);
+        _lootGone.Clear();
+        LootHooks();
     }
 
     private void FillCrate(BaseEntity crate, LootLockEntry owners)
@@ -2671,6 +2764,7 @@ public class ScrapWorm : RustPlugin
         fire.radius = 0f;
         if (!IsLoaded) return;
         _crateFires.Add(entry);
+        SyncTruePveHook();
         if (_crateFires.Count > 1) return;
         timer.Destroy(ref _crateFireTimer);
         _crateFireTimer = timer.Every(CrateFireTick, CrateFireStep);
@@ -2711,6 +2805,7 @@ public class ScrapWorm : RustPlugin
     {
         timer.Destroy(ref _crateFireTimer);
         _crateFires.Clear();
+        SyncTruePveHook();
     }
 
     private bool Exposed()
@@ -2734,8 +2829,9 @@ public class ScrapWorm : RustPlugin
             _hudDocs.Clear();
         }
         Vector3 center = _origin + _heading * (_arcLength * 0.5f);
+        float maxAbove = Mathf.Min(_settings.HealthBarRadius, SurfaceMaxAbove);
         foreach (BasePlayer player in _hudShown)
-            if (player is null || !player.IsConnected || !Near(player.transform.position, center, _settings.HealthBarRadius)) _hudGone.Add(player);
+            if (player is null || !player.IsConnected || !NearSurface(player.transform.position, center, _settings.HealthBarRadius, maxAbove)) _hudGone.Add(player);
         foreach (BasePlayer player in _hudGone)
         {
             _hudShown.Remove(player);
@@ -2744,7 +2840,7 @@ public class ScrapWorm : RustPlugin
         _hudGone.Clear();
         foreach (BasePlayer player in BasePlayer.activePlayerList)
         {
-            if (player is null || !player.IsConnected || !Near(player.transform.position, center, _settings.HealthBarRadius)) continue;
+            if (player is null || !player.IsConnected || !NearSurface(player.transform.position, center, _settings.HealthBarRadius, maxAbove)) continue;
             if (_hudShown.Add(player)) UIImages.Preload(this, player);
             else if (!changed) continue;
             string code = LangOf(player);
@@ -2832,7 +2928,7 @@ public class ScrapWorm : RustPlugin
         float edge = World.Size * 0.5f;
         foreach (TerritorySpec spec in _settings.Territories)
         {
-            if (Mathf.Abs(spec.X) > edge || Mathf.Abs(spec.Z) > edge) { PrintWarning($"Territory '{spec.Name}' ({spec.X:0}, {spec.Z:0}) is outside the {World.Size} m map, skipped."); continue; }
+            if (Mathf.Abs(spec.X) > edge || Mathf.Abs(spec.Z) > edge) { PrintWarning($"Territory '{spec.Name}' ({spec.X.ToString("0", CultureInfo.InvariantCulture)}, {spec.Z.ToString("0", CultureInfo.InvariantCulture)}) is outside the {World.Size} m map, skipped."); continue; }
             Vector3 center = new(spec.X, 0f, spec.Z);
             center.y = TerrainMeta.HeightMap.GetHeight(center);
             _territories.Add(new Territory { Name = spec.Name.Length > 0 ? spec.Name : MapHelper.PositionToString(center), Center = center, Radius = spec.Radius });
@@ -2993,7 +3089,7 @@ public class ScrapWorm : RustPlugin
         _pendingDirty = true;
         SavePendingWinners();
         Subscribe(nameof(OnPlayerSleepEnded));
-        Puts($"Winner {id} ({name}) is dead or offline: the winner commands run when they are alive and online again (within {PendingWinnerHours:0} h).");
+        Puts($"Winner {id} ({name}) is dead or offline: the winner commands run when they are alive and online again (within {PendingWinnerHours.ToString("0", CultureInfo.InvariantCulture)} h).");
     }
 
     private void RunCommandsFor(ulong winner, string name, string grid)
@@ -3050,7 +3146,7 @@ public class ScrapWorm : RustPlugin
             if (pending.ExpiresUtc > now) continue;
             _pendingWinners.RemoveAt(i);
             _pendingDirty = true;
-            PrintWarning($"Winner commands for {pending.Id} ({pending.Name}) expired: the player did not come back alive within {PendingWinnerHours:0} h. Run them by hand if you want.");
+            PrintWarning($"Winner commands for {pending.Id} ({pending.Name}) expired: the player did not come back alive within {PendingWinnerHours.ToString("0", CultureInfo.InvariantCulture)} h. Run them by hand if you want.");
         }
     }
 
@@ -3103,7 +3199,7 @@ public class ScrapWorm : RustPlugin
                 if (!started && _ready)
                 {
                     float retry = blocked ? Mathf.Min(_settings.IntervalMinutes, 5f + UnityEngine.Random.Range(0f, 5f)) : _settings.IntervalMinutes;
-                    if (blocked) Puts($"Automatic start skipped: another Colossus is out; retrying in {retry:0} min.");
+                    if (blocked) Puts($"Automatic start skipped: another Colossus is out; retrying in {retry.ToString("0", CultureInfo.InvariantCulture)} min.");
                     ScheduleEvent(retry);
                 }
             }
@@ -3112,7 +3208,7 @@ public class ScrapWorm : RustPlugin
 
     private bool IsColossusActive() => _parts.Count > 0;
 
-    private static readonly string[] OtherColossi = { "ScrapLeviathan", "ScrapStormray" };
+    private static readonly string[] OtherColossi = { "ScrapLeviathan", "ScrapStormray", "ScrapTitan" };
 
     private bool OtherColossusActive()
     {
@@ -3188,8 +3284,9 @@ public class ScrapWorm : RustPlugin
     {
         _nextWatch = now + WatchSeconds;
         Vector3 center = _origin + _heading * (_arcLength * 0.5f);
+        float maxAbove = Mathf.Min(_settings.IdleRadius, SurfaceMaxAbove);
         foreach (BasePlayer player in BasePlayer.activePlayerList)
-            if (player is not null && player.IsConnected && !player.IsDead() && Near(player.transform.position, center, _settings.IdleRadius)) { _lastSeenAt = now; break; }
+            if (player is not null && player.IsConnected && !player.IsDead() && NearSurface(player.transform.position, center, _settings.IdleRadius, maxAbove)) { _lastSeenAt = now; break; }
         bool idle = now - _lastSeenAt > _settings.IdleMinutes * 60f;
         bool expired = _eventEndsAt > 0f && now > _eventEndsAt;
         if (expired && now <= _eventEndsAt + _settings.LifetimeMinutes * 60f && Fighting(now)) expired = false;
@@ -3252,17 +3349,25 @@ public class ScrapWorm : RustPlugin
         foreach (BasePlayer player in BasePlayer.activePlayerList)
         {
             if (player is null || !player.IsConnected) continue;
-            if (!_settings.AnnounceGlobal && !Near(player.transform.position, center, reach)) continue;
+            if (!_settings.AnnounceGlobal && !NearSurface(player.transform.position, center, reach)) continue;
             Tell(player, Fmt(Msg(key, player), args));
         }
     }
 
     private void OnEntityBuilt(Planner planner, GameObject go)
     {
-        if (!_settings.BuildWarning || go is null || go.ToBaseEntity() is not BuildingPrivlidge cupboard) return;
+        if (_settings is null || !_settings.BuildWarning || go is null || go.ToBaseEntity() is not BuildingPrivlidge cupboard) return;
         BasePlayer player = planner?.GetOwnerPlayer();
-        Territory territory = FindTerritory(cupboard.transform.position);
-        if (player is null || territory is null || territory.Temporary || !_warned.Add(player.UserIDString + "|" + territory.Name)) return;
+        if (player is null) return;
+        Vector3 pos = cupboard.transform.position;
+        Territory territory = null;
+        foreach (Territory candidate in _territories)
+        {
+            if (candidate.Temporary || !NearSurface(pos, candidate.Center, candidate.Radius, BuildMaxAbove)) continue;
+            territory = candidate;
+            break;
+        }
+        if (territory is null || !_warned.Add(player.UserIDString + "|" + territory.Name)) return;
         _warnedDirty = true;
         string text = Fmt(Msg(_settings.DestroyBuildings ? LangKeys.BuildDanger : LangKeys.BuildInfo, player), territory.Name);
         if (Toast(player, text))
@@ -3332,6 +3437,17 @@ public class ScrapWorm : RustPlugin
         _biteTarget = null;
         _breaching = _loop = false;
         _resumeAt = 0f;
+        ConfirmKill();
+        _selfKill = true;
+        try { KillWormPieces(); }
+        finally { _selfKill = false; }
+        _owned.Clear();
+        _coresAlive = 0;
+        ToggleProtection(false);
+    }
+
+    private void KillWormPieces()
+    {
         for (int i = _parts.Count - 1; i >= 0; i--)
         {
             BaseEntity entity = _parts[i];
@@ -3355,14 +3471,79 @@ public class ScrapWorm : RustPlugin
             try { entity.Kill(); }
             catch (Exception ex) { PrintError("Failed to remove worm piece: " + ex); }
         }
-        _owned.Clear();
-        _coresAlive = 0;
-        ToggleProtection(false);
+    }
+
+    private void OnEntityKill(BaseNetworkable entity)
+    {
+        if (_selfKill || _killReported || _killPending.Count >= 4 || entity is not BaseEntity piece || !_owned.Contains(piece)) return;
+        _killPending.Add(new KeyValuePair<BaseEntity, string>(piece, KillReport(Environment.StackTrace, "Scrap Worm")));
+        if (_killPending.Count == 1) NextTick(ConfirmKill);
+    }
+
+    private void ConfirmKill()
+    {
+        for (int i = 0; i < _killPending.Count; i++)
+        {
+            BaseEntity piece = _killPending[i].Key;
+            if (piece is not null && !piece.IsDestroyed) continue;
+            _killReported = true;
+            PrintWarning(_killPending[i].Value);
+            break;
+        }
+        _killPending.Clear();
+    }
+
+    private string KillReport(string stack, string creature)
+    {
+        string[] lines = stack.Split('\n');
+        int from = KillFrame(lines);
+        string culprit = KillCulprit(lines, from < 0 ? 0 : from + 1, from >= 0);
+        if (culprit is not null)
+            return $"Plugin \"{culprit}\" removed a piece of the {creature} body. The body is built from scrap helicopter debris (servergibs_scraptransport), so a plugin that deletes helicopter gibs or debris ends the event. Turn off its gib or debris cleanup, or exclude this debris from it.";
+        int start = from < 0 ? 0 : from;
+        int count = Mathf.Min(lines.Length - start, 14);
+        string head = string.Join("\n", lines, start, count);
+        return $"Something outside this plugin removed a piece of the {creature} body and no plugin could be named from the call stack (a plugin that deletes helicopter gibs or debris through a timer or a server module looks like this, so check those first; an admin command does too). Call stack:\n{head}";
+    }
+
+    private static int KillFrame(string[] lines)
+    {
+        for (int i = 0; i < lines.Length; i++)
+            if (lines[i].IndexOf("BaseNetworkable.Kill", StringComparison.Ordinal) >= 0) return i;
+        return -1;
+    }
+
+    private string KillCulprit(string[] lines, int start, bool stopAtOwn)
+    {
+        string own = "Plugins." + Name + ".", nested = "Plugins." + Name + "+";
+        for (int i = start; i < lines.Length; i++)
+        {
+            string line = lines[i];
+            if (line.IndexOf(own, StringComparison.Ordinal) >= 0 || line.IndexOf(nested, StringComparison.Ordinal) >= 0)
+            {
+                if (stopAtOwn) return null;
+                continue;
+            }
+            foreach (string prefix in KillPrefixes)
+            {
+                int at = line.IndexOf(prefix, StringComparison.Ordinal);
+                if (at < 0) continue;
+                at += prefix.Length;
+                int end = at;
+                while (end < line.Length && (char.IsLetterOrDigit(line[end]) || line[end] == '_')) end++;
+                if (end == at) continue;
+                string name = line.Substring(at, end - at);
+                if (plugins.Find(name) is not null) return name;
+            }
+        }
+        return null;
     }
 
     private void Unload()
     {
         _ready = false;
+        timer.Destroy(ref _lootSweep);
+        timer.Destroy(ref _debrisSweep);
         DropCrateFires();
         timer.Destroy(ref _eventTimer);
         RemoveWorm();

@@ -56,7 +56,7 @@ using static Oxide.Plugins.RaidableBasesExtensions.Methods;
 
 namespace Oxide.Plugins
 {
-    [Info("Raidable Bases", "nivex", "3.2.6")]
+    [Info("Raidable Bases", "nivex", "3.2.8")]
     [Description("Create fully automated raidable bases with npcs.")]
     public class RaidableBases : RustPlugin
     {
@@ -7668,6 +7668,7 @@ namespace Oxide.Plugins
                 StartPurchaseCooldown();
                 IsPayLocked = false;
                 Reset(player);
+                ulong playerId = player.userID;
 
                 if (payments.Custom?.Options?.Count > 0 && payments.Custom.paid)
                 {
@@ -7677,17 +7678,17 @@ namespace Oxide.Plugins
                 if (payments.ServerRewards?.RP > 0)
                 {
                     int points = (int)(payments.ServerRewards.RP * config.Settings.Buyable.Refunds.Percentage / 100.0);
-                    if (points > 0) Instance.ServerRewards?.Call("AddPoints", player.userID.Get(), points);
-                    else Instance.ServerRewards?.Call("TakePoints", player.userID.Get(), points);
+                    if (points > 0) Instance.ServerRewards?.Call("AddPoints", playerId, points);
+                    else Instance.ServerRewards?.Call("TakePoints", playerId, points);
                     QueueNotification(player, "Refunded RP", points);
                 }
 
                 if (payments.Economics?.money > 0)
                 {
                     double money = payments.Economics.money * config.Settings.Buyable.Refunds.Percentage / 100.0;
-                    Instance.BankSystem?.Call("Deposit", player.userID.Get(), (int)money);
-                    Instance.Economics?.Call("Deposit", player.userID.Get(), money);
-                    Instance.IQEconomic?.Call("API_SET_BALANCE", player.userID.Get(), (int)money);
+                    Instance.BankSystem?.Call("Deposit", playerId, (int)money);
+                    Instance.Economics?.Call("Deposit", playerId, money);
+                    Instance.IQEconomic?.Call("API_SET_BALANCE", playerId, (int)money);
                     QueueNotification(player, "Refunded Money", money);
                 }
             }
@@ -9578,13 +9579,13 @@ namespace Oxide.Plugins
                 {
                     if (!skinColors.TryGetValue(block.grade, out var color))
                     {
-                        skinColors[block.grade] = color = block.currentSkin.GetStartingDetailColour(0u);
+                        skinColors[block.grade] = color = block.currentSkin.GetStartingDetailColor(0u);
                     }
-                    block.SetCustomColour(color);
+                    block.SetColorId(color);
                 }
                 else if (Options.Blocks.RandomColour)
                 {
-                    block.SetCustomColour(block.currentSkin.GetStartingDetailColour(0u));
+                    block.SetColorId(block.currentSkin.GetStartingDetailColor(0u));
                 }
             }
 
@@ -14872,9 +14873,9 @@ namespace Oxide.Plugins
                         }
                         else
                         {
-                            if (!CanIgnoreDeployable() || !Instance.DeployableItems.ContainsKey(e.PrefabName))
+                            if (!CanIgnoreDeployable() || !Instance.DeployableItems.ContainsKey(e.PrefabName) || e.GetBuildingPrivilege() is BuildingPrivlidge priv && priv.OwnerID.IsSteamId())
                             {
-                                Instance.Queues.Messages.Add("Blocked by other object", $"{e.ShortPrefabName} {e.transform.position}");
+                                Instance.Queues.Messages.Add("Blocked by a player-owned object", $"{e.ShortPrefabName} {e.transform.position}");
                                 cacheType = CacheType.Temporary;
                             }
                             goto next;
@@ -15601,7 +15602,7 @@ namespace Oxide.Plugins
 
         private object OnStructureUpgrade(BuildingBlock block, BasePlayer player, BuildingGrade.Enum grade, ulong skin)
         {
-            if (!Get(block.transform.position, out var raid))
+            if (!Get(block, out var raid))
             {
                 return null;
             }
@@ -18244,7 +18245,8 @@ namespace Oxide.Plugins
 
         private Payment TryBuyRaidServerRewards(int cost, BasePlayer buyer, BasePlayer player)
         {
-            int points = Convert.ToInt32(ServerRewards?.Call("CheckPoints", buyer.userID.Get()));
+            ulong buyerId = buyer.userID;
+            int points = Convert.ToInt32(ServerRewards?.Call("CheckPoints", buyerId));
             if (points > 0 && points - cost >= 0)
             {
                 return new(this, buyer, player, null, cost);
@@ -18256,8 +18258,9 @@ namespace Oxide.Plugins
 
         private Payment TryBuyRaidEconomics(double cost, BasePlayer buyer, BasePlayer player)
         {
+            ulong buyerId = buyer.userID;
             object obj;
-            if ((obj = Economics?.Call("Balance", buyer.userID.Get())) != null || (obj = IQEconomic?.Call("API_GET_BALANCE", buyer.userID.Get())) != null || (obj = BankSystem?.Call("Balance", buyer.userID.Get())) != null)
+            if ((obj = Economics?.Call("Balance", buyerId)) != null || (obj = IQEconomic?.Call("API_GET_BALANCE", buyerId)) != null || (obj = BankSystem?.Call("Balance", buyerId)) != null)
             {
                 var balance = Convert.ToDouble(obj);
 
@@ -18273,6 +18276,7 @@ namespace Oxide.Plugins
 
         private Payment TryBuyRaidCustom(List<CustomCostOptions> options, BasePlayer buyer, BasePlayer player)
         {
+            ulong buyerId = buyer.userID;
             foreach (var option in options)
             {
                 if (option.isPlugin)
@@ -18289,14 +18293,14 @@ namespace Oxide.Plugins
                             {
                                 2 => buyer,
                                 1 => buyer.UserIDString,
-                                0 or _ => buyer.userID.Get()
+                                0 or _ => buyerId
                             }));
                         }
                         else balance = Convert.ToDouble(plugin?.Call(option.Plugin.BalanceHookName, option.Plugin.PlayerDataType switch
                         {
                             2 => buyer,
                             1 => buyer.UserIDString,
-                            0 or _ => buyer.userID.Get()
+                            0 or _ => buyerId
                         }));
 
                         if (balance < option.Plugin.Amount)
@@ -18338,7 +18342,7 @@ namespace Oxide.Plugins
 
                 if (amount < option.Amount && config.Settings.ShoppyStock != null)
                 {
-                    amount += Convert.ToInt32(ShoppyStock?.Call("GetCurrencyAmount", config.Settings.ShoppyStock.ShopName, player.userID.Get()));
+                    amount += Convert.ToInt32(ShoppyStock?.Call("GetCurrencyAmount", config.Settings.ShoppyStock.ShopName, buyerId));
                 }
 
                 if (amount < option.Amount)
@@ -18448,8 +18452,8 @@ namespace Oxide.Plugins
                                     plugin?.Call(option.Plugin.DepositHookName, option.Plugin.ShoppyStockShopName, option.Plugin.PlayerDataType switch
                                     {
                                         2 => target,
-                                        1 => target.UserIDString,
-                                        0 or _ => target.userID.Get()
+                                        1 => buyerId.ToString(),
+                                        0 or _ => buyerId
                                     }, option.Plugin.AmountDataType switch
                                     {
                                         2 => (object)(int)amount,
@@ -18460,8 +18464,8 @@ namespace Oxide.Plugins
                                 else plugin?.Call(option.Plugin.DepositHookName, option.Plugin.PlayerDataType switch
                                 {
                                     2 => target,
-                                    1 => target.UserIDString,
-                                    0 or _ => target.userID.Get()
+                                    1 => buyerId.ToString(),
+                                    0 or _ => buyerId
                                 }, option.Plugin.AmountDataType switch
                                 {
                                     2 => (object)(int)amount,
@@ -18523,7 +18527,7 @@ namespace Oxide.Plugins
                                 {
                                     2 => buyer,
                                     1 => buyer.UserIDString,
-                                    0 or _ => buyer.userID.Get()
+                                    0 or _ => buyerId
                                 }, option.Plugin.AmountDataType switch
                                 {
                                     2 => (object)(int)option.Plugin.Amount,
@@ -18540,7 +18544,7 @@ namespace Oxide.Plugins
                                 {
                                     2 => buyer,
                                     1 => buyer.UserIDString,
-                                    0 or _ => buyer.userID.Get()
+                                    0 or _ => buyerId
                                 }, option.Plugin.AmountDataType switch
                                 {
                                     2 => (object)(int)option.Plugin.Amount,

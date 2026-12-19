@@ -1,8 +1,8 @@
 /* Copyright (C) Whispers88 - All Rights Reserved
  * Unauthorized copying of this file, via any medium is strictly prohibited
  * Proprietary and confidential
- * Written by Whispers88 rustafarian.server@gmail.com, Oct 2026
- * Version 3.2.1
+ * Written by Whispers88 rustafarian.server@gmail.com, Dec 2026
+ * Version 3.2.2
  *
  *You may not copy, modify, merge, publish, distribute, sublicense, or sell copies of This Software without the Developer’s consent
 
@@ -30,7 +30,7 @@ using UnityEngine.Networking;
 
 namespace Oxide.Plugins
 {
-    [Info("Skinner", "Whispers88", "3.2.1")]
+    [Info("Skinner", "Whispers88", "3.2.2")]
     [Description("Brings automation and ease to skinning items")]
     public class Skinner : CovalencePlugin
     {
@@ -3111,7 +3111,7 @@ namespace Oxide.Plugins
                 player.inventory.containerWear.onPreItemRemove += PosWatch;
                 player.inventory.containerBelt.onPreItemRemove += PosWatch;
 
-                backpack = player.inventory.containerWear?.GetSlot(ItemContainer.BackpackSlotIndex) ?? null;
+                backpack = player.inventory.GetAnyBackpack();
 
                 if (backpack?.contents == null || backpack.contents.itemList.IsNullOrEmpty())
                     return;
@@ -3181,7 +3181,7 @@ namespace Oxide.Plugins
 
                 if (backpack != null && item.parent == backpack?.contents)
                 {
-                    if (backpack.position != ItemContainer.BackpackSlotIndex || player.inventory.containerWear != backpack.parent)
+                    if (player.inventory.GetAnyBackpack() != backpack)
                     {
                         backpack.contents.onPreItemRemove -= PosWatch;
                         backpack = null;
@@ -5778,7 +5778,7 @@ namespace Oxide.Plugins
 
         #endregion Discord
 
-        private Dictionary<string, string> WorkshopSkinNameConversion = new Dictionary<string, string>
+        private Dictionary<string, string> WorkshopSkinNameConversion = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             {"Acoustic Guitar","fun.guitar"},
             {"AK47","rifle.ak"},
@@ -5833,7 +5833,6 @@ namespace Oxide.Plugins
             {"Hoodie","hoodie"},
             {"Hoodie Skin","hoodie"},
             {"Hunting Bow","bow.hunting"},
-            {"Hunting bow","bow.hunting"},
             {"Jacket Skin", "jacket"},
             {"Jackhammer", "jackhammer"},
             {"Large Wood Box","box.wooden.large"},
@@ -5913,7 +5912,13 @@ namespace Oxide.Plugins
             {"Auto Turret", "autoturret" },
             {"Metal Shop Front", "wall.frame.shopfront.metal" },
             {"Triangle Ladder Hatch", "floor.triangle.ladder.hatch" },
-            {"Ladder Hatch", "floor.ladder.hatch" }
+            {"Ladder Hatch", "floor.ladder.hatch" },
+            {"Nailgun", "pistol.nailgun"},
+            {"Armored Ladder Hatch", "floor.ladder.hatch.toptier"},
+            {"Armored Triangle Ladder Hatch", "floor.triangle.ladder.hatch.toptier"},
+            {"Tool Cupboard", "cupboard.tool"},
+            {"Metal Vertical embrasure", "shutter.metal.embrasure.b"},
+            {"Metal horizontal embrasure", "shutter.metal.embrasure.a"}
 
         };
 

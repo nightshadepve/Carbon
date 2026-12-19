@@ -22,7 +22,7 @@ using Time = UnityEngine.Time;
 
 namespace Oxide.Plugins
 {
-    [Info("Convoy", "Adem", "3.0.8")]
+    [Info("Convoy", "Adem", "3.0.9")]
     internal class Convoy : RustPlugin
     {
         #region Variables
@@ -135,13 +135,12 @@ namespace Oxide.Plugins
         #region Hooks
         private void Init()
         {
+            _ins = this;
             Unsubscribes();
         }
 
         private void OnServerInitialized()
         {
-            _ins = this;
-
             if (!NpcSpawnManager.IsNpcSpawnReady())
                 return;
 
@@ -162,6 +161,13 @@ namespace Oxide.Plugins
         {
             EventLauncher.StopEvent(true);
             PathManager.OnPluginUnloaded();
+            
+            if (_protection != null)
+            {
+                UnityEngine.Object.Destroy(_protection);
+                _protection = null;
+            }
+            
             _ins = null;
         }
 
@@ -1587,6 +1593,9 @@ namespace Oxide.Plugins
 
             public static void StopEvent(bool isPluginUnloadingOrFailed = false)
             {
+                if (_ins == null)
+                    return;
+                
                 _ins._justRotated = false;
                 _ins._shouldSlow = false;
 
@@ -2405,6 +2414,8 @@ namespace Oxide.Plugins
 
             private void RoamAllNpc()
             {
+                HashSet<ulong> scientistIds = new HashSet<ulong>();
+                
                 foreach (NpcInfo npcData in _npcData)
                 {
                     if (!npcData.IsDismount || !npcData.ScientistNpc.IsExists() || npcData.BaseMountable == null)
@@ -2416,11 +2427,15 @@ namespace Oxide.Plugins
                         spawnPosition = navMeshHit.position;
                     else
                         continue;
+                    
+                    float healthFraction = npcData.ScientistNpc.healthFraction;
 
                     npcData.ScientistNpc.Kill();
-                    npcData.ScientistNpc = NpcSpawnManager.SpawnScientistNpc(npcData.NpcPresetName, spawnPosition, npcData.ScientistNpc.healthFraction, false);
+                    npcData.ScientistNpc = NpcSpawnManager.SpawnScientistNpc(npcData.NpcPresetName, spawnPosition, healthFraction, false);
                     npcData.IsRoaming = true;
                 }
+                
+                PveModeManager.AddScientists(scientistIds);
             }
 
             private void MountAllNpc()
@@ -3807,31 +3822,46 @@ namespace Oxide.Plugins
             private void IgnoreCollider(Collider otherCollider, ConvoyPathVehicle convoyPathVehicle)
             {
                 IgnoreCollider(otherCollider);
+                
+                if (convoyPathVehicle == null || convoyPathVehicle.collisionDisabler == null)
+                    return;
+                
+                CollisionDisabler otherDisabler = convoyPathVehicle.collisionDisabler;
 
-                if (convoyPathVehicle.collisionDisabler != null)
+                foreach (Collider collider in _colliders)
                 {
-                    foreach (Collider collider in _colliders)
-                    {
-                        foreach (Collider other in convoyPathVehicle.collisionDisabler._colliders)
+                    if (collider == null)
+                        continue;
+
+                    foreach (Collider other in otherDisabler._colliders)
+                        if (other != null)
                             Physics.IgnoreCollision(collider, other);
 
-                        foreach (WheelCollider other in convoyPathVehicle.collisionDisabler._wheelColliders)
+                    foreach (WheelCollider other in otherDisabler._wheelColliders)
+                        if (other != null)
                             Physics.IgnoreCollision(collider, other);
-                    }
+                }
+                
+                foreach (WheelCollider collider in _wheelColliders)
+                {
+                    if (collider == null)
+                        continue;
 
-                    foreach (WheelCollider collider in _wheelColliders)
-                    {
-                        foreach (Collider other in convoyPathVehicle.collisionDisabler._colliders)
+                    foreach (Collider other in otherDisabler._colliders)
+                        if (other != null)
                             Physics.IgnoreCollision(collider, other);
 
-                        foreach (WheelCollider other in convoyPathVehicle.collisionDisabler._wheelColliders)
+                    foreach (WheelCollider other in otherDisabler._wheelColliders)
+                        if (other != null)
                             Physics.IgnoreCollision(collider, other);
-                    }
                 }
             }
 
             private void IgnoreCollider(Collider otherCollider)
             {
+                if (otherCollider == null)
+                    return;
+                
                 foreach (Collider collider in _colliders)
                     if (collider != null)
                         Physics.IgnoreCollision(collider, otherCollider);
@@ -5130,6 +5160,14 @@ namespace Oxide.Plugins
                         return true;
                 }
                 return false;
+            }
+            
+            public static void AddScientists(HashSet<ulong> scientistIds)
+            {
+                if (!IsPveModeEnabled() || scientistIds.Count == 0)
+                    return;
+
+                _ins.PveMode.Call("EventAddScientists", _ins.Name, scientistIds);
             }
         }
 
@@ -8129,7 +8167,7 @@ namespace Oxide.Plugins
             {
                 return new PluginConfig()
                 {
-                    Version = "3.0.8",
+                    Version = "3.0.9",
                     Prefix = "[Convoy]",
                     MainConfig = new MainConfig
                     {
