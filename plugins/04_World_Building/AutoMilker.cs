@@ -39,11 +39,13 @@ namespace Oxide.Plugins
         private const float MinFridgeSkimInterval = 60f;
 
         private const int MinMilkSkimsPerPass = 1;
-        private const int MaxMilkSkimsPerPassCap = 4;
+        private const int MaxMilkSkimsPerPassCap = 100;
         private const int DefaultMilkSkimsPerPass = 4;
 
-        // Gen2 livestock is not reliably on AI-only; scan all layers.
-        private const int AnimalLayerMask = -1;
+        // Rare Vis safety net only (hot path uses the cow registry). Cows live on AI.
+        private static readonly int AnimalLayerMask = Layers.Mask.AI;
+        // Rebuild often enough that new cows near milkers are found without Vis on every milk tick.
+        private const float CowRegistryRebuildSeconds = 60f;
 
         // Cow API via reflection — MilkReady is a static BaseEntity.Flags, MilkDef is a field, no IsTamed.
         private static Type _cowType;
@@ -68,6 +70,11 @@ namespace Oxide.Plugins
         private Timer _tick;
         // One world fridge-skim per owner per interval (multiple milker hoppers share this).
         private readonly Dictionary<ulong, float> _nextOwnerFridgeSkimAt = new();
+        // Live cows by net id — milking iterates this instead of Vis every scan.
+        private readonly Dictionary<ulong, BaseEntity> _cows = new();
+        private float _nextCowRegistryRebuildAt;
+        // Fridges by building id (net ids) — skim avoids walking all decayEntities every pass.
+        private readonly Dictionary<uint, List<ulong>> _fridgesByBuilding = new();
 
         private sealed class HopperState
         {
@@ -118,12 +125,14 @@ namespace Oxide.Plugins
         {
             ResolveCowApi();
             RebuildHopperCache();
+            SeedCowRegistry();
+            _fridgesByBuilding.Clear();
             _tick?.Destroy();
             _tick = timer.Every(Mathf.Max(0.5f, _config.TickSeconds), TickHoppers);
             timer.Once(2f, () => RefreshPickupRadii(true));
             Puts(
                 $"AutoMilker {Version}: '{_config.DisplayName}' skin {_config.SkinId}, " +
-                $"{_hoppers.Count} placed, radius {_config.Radius:0.##}m (milk + pickup), " +
+                $"{_hoppers.Count} placed, {_cows.Count} cows tracked, radius {_config.Radius:0.##}m (milk + pickup), " +
                 $"fridgeSkim={_config.AutoSkimOwnerFridgeMilk} every {_config.FridgeSkimIntervalSeconds:0.#}s, " +
                 $"cowApi={_cowApiResolved}.");
         }
@@ -135,6 +144,8 @@ namespace Oxide.Plugins
             _tick?.Destroy();
             _tick = null;
             _hoppers.Clear();
+            _cows.Clear();
+            _fridgesByBuilding.Clear();
             _nextOwnerFridgeSkimAt.Clear();
             _pendingDeployByPlayer.Clear();
             _pendingPickupByPlayer.Clear();
@@ -155,9 +166,17 @@ namespace Oxide.Plugins
 
             // /automilk give [n]  → item
             // /automilk skim      → force fridge skim now
+            // /automilk status    → powered / cows / skim ETA / limit
             // /automilk           → convert the hopper you are looking at
             if (args != null && args.Length > 0)
             {
+                if (args[0].Equals("status", StringComparison.OrdinalIgnoreCase)
+                    || args[0].Equals("info", StringComparison.OrdinalIgnoreCase))
+                {
+                    HandleStatus(player);
+                    return;
+                }
+
                 if (args[0].Equals("skim", StringComparison.OrdinalIgnoreCase))
                 {
                     HandleForceSkim(player);
@@ -225,6 +244,113 @@ namespace Oxide.Plugins
                 : "No ready milk in the tool cupboard fridges right now.");
         }
 
+        private void HandleStatus(BasePlayer player)
+        {
+            if (player == null || player.IsDestroyed)
+                return;
+
+            if (!permission.UserHasPermission(player.UserIDString, PermUse)
+                && !permission.UserHasPermission(player.UserIDString, PermAdmin)
+                && !player.IsAdmin)
+            {
+                player.ChatMessage("No permission.");
+                return;
+            }
+
+            Hopper hopper = null;
+            if (TryGetLookHopper(player, out var look) && IsAutoMilkerHopper(look))
+                hopper = look;
+
+            var steamId = GetSteamId(player);
+            if (hopper == null)
+                hopper = FindNearestOwnedAutoMilker(player, steamId);
+
+            if (hopper == null)
+            {
+                player.ChatMessage(
+                    $"No Auto Milker found. Look at one, or place one first. Limit {CountOwnedAutoMilkers(steamId)}/{GetMaxPerPlayer()}.");
+                return;
+            }
+
+            var powered = hopper.IsPowered();
+            CountCowsNearHopper(hopper, out var cowsInRange, out var cowsReady);
+
+            var skimLine = "Fridge skim: disabled";
+            if (_config.AutoSkimOwnerFridgeMilk)
+            {
+                var key = hopper.OwnerID != 0UL ? hopper.OwnerID : hopper.net?.ID.Value ?? 0UL;
+                if (key != 0UL && _nextOwnerFridgeSkimAt.TryGetValue(key, out var nextAt))
+                {
+                    var wait = Mathf.Max(0f, nextAt - Time.realtimeSinceStartup);
+                    skimLine = wait <= 0.05f
+                        ? "Fridge skim: due now"
+                        : $"Fridge skim: in {wait:0.#}s";
+                }
+                else
+                {
+                    skimLine = "Fridge skim: next tick";
+                }
+            }
+
+            var owned = CountOwnedAutoMilkers(steamId);
+            player.ChatMessage(
+                $"{_config.DisplayName}: {(powered ? "powered" : "NO POWER")} | " +
+                $"cows {cowsReady}/{cowsInRange} ready in {_config.Radius:0.##}m | " +
+                $"{skimLine} | owned {owned}/{GetMaxPerPlayer()}");
+        }
+
+        private Hopper FindNearestOwnedAutoMilker(BasePlayer player, ulong steamId)
+        {
+            if (player == null || steamId == 0UL)
+                return null;
+
+            Hopper best = null;
+            var bestDist = float.MaxValue;
+            var origin = player.transform.position;
+
+            for (var i = 0; i < _hoppers.Count; i++)
+            {
+                var h = _hoppers[i]?.Hopper;
+                if (h == null || h.IsDestroyed || h.OwnerID != steamId)
+                    continue;
+
+                var dist = (h.transform.position - origin).sqrMagnitude;
+                if (dist >= bestDist)
+                    continue;
+
+                bestDist = dist;
+                best = h;
+            }
+
+            return best;
+        }
+
+        private void CountCowsNearHopper(Hopper hopper, out int inRange, out int ready)
+        {
+            inRange = 0;
+            ready = 0;
+            if (hopper == null || hopper.IsDestroyed || !_cowApiResolved)
+                return;
+
+            var origin = hopper.transform.position;
+            var radiusSq = _config.Radius * _config.Radius;
+            var ownerId = hopper.OwnerID;
+            foreach (var pair in _cows)
+            {
+                var cow = pair.Value;
+                if (cow == null || cow.IsDestroyed || !IsCowEntity(cow))
+                    continue;
+                if ((cow.transform.position - origin).sqrMagnitude > radiusSq)
+                    continue;
+                if (_config.OnlyOwnedOrTamed && !IsEligibleCow(cow, ownerId))
+                    continue;
+
+                inRange++;
+                if (IsMilkReady(cow))
+                    ready++;
+            }
+        }
+
         private void HandleActivateLookHopper(BasePlayer player)
         {
             if (!permission.UserHasPermission(player.UserIDString, PermUse)
@@ -242,6 +368,14 @@ namespace Oxide.Plugins
             }
 
             var steamId = GetSteamId(player);
+            var isAdmin = player.IsAdmin
+                          || permission.UserHasPermission(player.UserIDString, PermAdmin);
+            if (!isAdmin && !CanPlayerControlHopper(player, hopper, steamId))
+            {
+                player.ChatMessage("That hopper is not yours (owner or TC auth required).");
+                return;
+            }
+
             if (hopper.OwnerID == 0)
                 hopper.OwnerID = steamId;
 
@@ -554,6 +688,21 @@ namespace Oxide.Plugins
 
                 ApplyPickupRadius(hopper);
             });
+        }
+
+        // Cows are tracked via SeedCowRegistry + timed Vis rebuild around milkers.
+        // Do not hook OnEntitySpawned(BaseEntity) — that fires for every world spawn.
+
+        private void OnEntitySpawned(Fridge fridge)
+        {
+            if (fridge != null && !fridge.IsDestroyed)
+                InvalidateFridgeCacheForEntity(fridge);
+        }
+
+        private void OnEntityKill(Fridge fridge)
+        {
+            if (fridge != null)
+                InvalidateFridgeCacheForEntity(fridge);
         }
 
         private bool HasRecentPendingDeploy()
@@ -1029,6 +1178,7 @@ namespace Oxide.Plugins
                 return;
 
             var now = Time.realtimeSinceStartup;
+            MaybeRebuildCowRegistry(now);
             var milksLeft = Mathf.Max(1, _config.MaxMilksPerTick);
 
             for (var i = count - 1; i >= 0; i--)
@@ -1052,7 +1202,8 @@ namespace Oxide.Plugins
                 var container = powered ? hopper.Container : null;
 
                 // Fridge skim is per owner (not per hopper) so multi-milker bases scan once.
-                if (_config.AutoSkimOwnerFridgeMilk)
+                // Still requires a live Auto Milker on that player's TC (auth checked inside).
+                if (_config.AutoSkimOwnerFridgeMilk && powered)
                     TrySkimOwnerFridges(hopper, now);
 
                 if (now < state.NextScanAt)
@@ -1111,15 +1262,18 @@ namespace Oxide.Plugins
 
             var maxSkims = GetMilkSkimsPerPass();
             var fridgesChecked = 0;
-            var entities = building.decayEntities;
-            for (var i = 0; i < entities.Count; i++)
+            var fridgeIds = GetOrBuildFridgeCache(building);
+            for (var i = fridgeIds.Count - 1; i >= 0; i--)
             {
                 if (skimmed >= maxSkims)
                     break;
 
-                var fridge = entities[i] as Fridge;
+                var fridge = BaseNetworkable.serverEntities.Find(new NetworkableId(fridgeIds[i])) as Fridge;
                 if (fridge == null || fridge.IsDestroyed)
+                {
+                    fridgeIds.RemoveAt(i);
                     continue;
+                }
 
                 var container = fridge.inventory;
                 if (container?.itemList == null || container.itemList.Count == 0)
@@ -1132,10 +1286,48 @@ namespace Oxide.Plugins
             if (_config.DebugLog)
             {
                 Puts(
-                    $"Fridge skim building={building.ID} fridges={fridgesChecked} skimmed={skimmed}/{maxSkims}");
+                    $"Fridge skim building={building.ID} fridges={fridgesChecked}/{fridgeIds.Count} skimmed={skimmed}/{maxSkims}");
             }
 
             return true;
+        }
+
+        private List<ulong> GetOrBuildFridgeCache(BuildingManager.Building building)
+        {
+            if (_fridgesByBuilding.TryGetValue(building.ID, out var cached) && cached != null)
+                return cached;
+
+            cached = new List<ulong>();
+            var entities = building.decayEntities;
+            if (entities != null)
+            {
+                for (var i = 0; i < entities.Count; i++)
+                {
+                    var fridge = entities[i] as Fridge;
+                    if (fridge == null || fridge.IsDestroyed || fridge.net == null)
+                        continue;
+                    cached.Add(fridge.net.ID.Value);
+                }
+            }
+
+            _fridgesByBuilding[building.ID] = cached;
+            return cached;
+        }
+
+        private void InvalidateFridgeCacheForEntity(Fridge fridge)
+        {
+            if (fridge == null)
+                return;
+
+            var privilege = fridge.GetBuildingPrivilege();
+            if (privilege != null && privilege.buildingID != 0)
+            {
+                _fridgesByBuilding.Remove(privilege.buildingID);
+                return;
+            }
+
+            // Fallback: drop all caches (rare — fridge without TC).
+            _fridgesByBuilding.Clear();
         }
 
         private static bool TryGetTcBuilding(Hopper hopper, out BuildingManager.Building building)
@@ -1157,6 +1349,21 @@ namespace Oxide.Plugins
 
             building = BuildingManager.server?.GetBuilding(privilege.buildingID);
             return building?.decayEntities != null;
+        }
+
+        private static bool CanPlayerControlHopper(BasePlayer player, Hopper hopper, ulong steamId)
+        {
+            if (player == null || hopper == null || hopper.IsDestroyed || steamId == 0UL)
+                return false;
+
+            if (hopper.OwnerID == 0UL || hopper.OwnerID == steamId)
+                return true;
+
+            var privilege = hopper.GetBuildingPrivilege();
+            if (privilege == null || privilege.IsDestroyed)
+                return false;
+
+            return IsOwnerAuthorizedOnTc(privilege, steamId);
         }
 
         private static bool IsOwnerAuthorizedOnTc(BuildingPrivlidge privilege, ulong ownerId)
@@ -1243,40 +1450,102 @@ namespace Oxide.Plugins
 
         private int MilkNearHopper(Hopper hopper, ItemContainer container, int milksLeft)
         {
-            if (!_cowApiResolved)
+            if (!_cowApiResolved || milksLeft <= 0 || hopper == null || hopper.IsDestroyed)
                 return 0;
 
+            // Hot path: tracked cows only. Vis is reserved for the rare registry rebuild.
             var origin = hopper.transform.position;
-            var radius = _config.Radius;
-            var radiusSq = radius * radius;
+            var radiusSq = _config.Radius * _config.Radius;
             var ownerId = hopper.OwnerID;
             var milked = 0;
 
+            foreach (var pair in _cows)
+            {
+                if (milked >= milksLeft)
+                    break;
+
+                var entity = pair.Value;
+                if (entity == null || entity.IsDestroyed)
+                    continue;
+                if (!IsCowEntity(entity))
+                    continue;
+                if ((entity.transform.position - origin).sqrMagnitude > radiusSq)
+                    continue;
+                if (_config.OnlyOwnedOrTamed && !IsEligibleCow(entity, ownerId))
+                    continue;
+                if (!IsMilkReady(entity))
+                    continue;
+                if (!TryDepositMilk(entity, container))
+                    continue;
+
+                milked++;
+            }
+
+            return milked;
+        }
+
+        private void TryRegisterCow(BaseEntity entity)
+        {
+            if (!_cowApiResolved || entity?.net == null || entity.IsDestroyed)
+                return;
+            if (!IsCowEntity(entity))
+                return;
+
+            _cows[entity.net.ID.Value] = entity;
+        }
+
+        private void SeedCowRegistry()
+        {
+            _cows.Clear();
+            if (!_cowApiResolved)
+            {
+                _nextCowRegistryRebuildAt = Time.realtimeSinceStartup + CowRegistryRebuildSeconds;
+                return;
+            }
+
+            // Only around placed milkers — never a full world entity walk on load.
+            RebuildCowRegistryAroundMilkers();
+            _nextCowRegistryRebuildAt = Time.realtimeSinceStartup + CowRegistryRebuildSeconds;
+            if (_config.DebugLog)
+                Puts($"Cow registry seeded: {_cows.Count} cows.");
+        }
+
+        private void MaybeRebuildCowRegistry(float now)
+        {
+            if (!_cowApiResolved)
+                return;
+
+            // Timed safety net only — never Vis every tick when the map simply has zero cows.
+            if (now < _nextCowRegistryRebuildAt)
+                return;
+
+            _nextCowRegistryRebuildAt = now + CowRegistryRebuildSeconds;
+            RebuildCowRegistryAroundMilkers();
+        }
+
+        private void RebuildCowRegistryAroundMilkers()
+        {
+            if (_hoppers.Count == 0)
+            {
+                // Still prune destroyed entries.
+                PruneDestroyedCows();
+                return;
+            }
+
+            var radius = _config.Radius;
             var entities = Facepunch.Pool.Get<List<BaseEntity>>();
             try
             {
-                Vis.Entities(origin, radius, entities, AnimalLayerMask);
-
-                for (var i = 0; i < entities.Count && milked < milksLeft; i++)
+                for (var i = 0; i < _hoppers.Count; i++)
                 {
-                    var entity = entities[i];
-                    if (entity == null || entity.IsDestroyed || !IsCowEntity(entity))
+                    var hopper = _hoppers[i]?.Hopper;
+                    if (hopper == null || hopper.IsDestroyed)
                         continue;
 
-                    var offset = entity.transform.position - origin;
-                    if (offset.sqrMagnitude > radiusSq)
-                        continue;
-
-                    if (_config.OnlyOwnedOrTamed && !IsEligibleCow(entity, ownerId))
-                        continue;
-
-                    if (!IsMilkReady(entity))
-                        continue;
-
-                    if (!TryDepositMilk(entity, container))
-                        continue;
-
-                    milked++;
+                    entities.Clear();
+                    Vis.Entities(hopper.transform.position, radius, entities, AnimalLayerMask);
+                    for (var e = 0; e < entities.Count; e++)
+                        TryRegisterCow(entities[e]);
                 }
             }
             finally
@@ -1284,7 +1553,32 @@ namespace Oxide.Plugins
                 Facepunch.Pool.FreeUnmanaged(ref entities);
             }
 
-            return milked;
+            PruneDestroyedCows();
+            if (_config.DebugLog)
+                Puts($"Cow registry rebuild: {_cows.Count} cows.");
+        }
+
+        private void PruneDestroyedCows()
+        {
+            if (_cows.Count == 0)
+                return;
+
+            var stale = Facepunch.Pool.Get<List<ulong>>();
+            try
+            {
+                foreach (var pair in _cows)
+                {
+                    if (pair.Value == null || pair.Value.IsDestroyed)
+                        stale.Add(pair.Key);
+                }
+
+                for (var i = 0; i < stale.Count; i++)
+                    _cows.Remove(stale[i]);
+            }
+            finally
+            {
+                Facepunch.Pool.FreeUnmanaged(ref stale);
+            }
         }
 
         #endregion
@@ -1534,14 +1828,30 @@ namespace Oxide.Plugins
         {
             var count = 0;
 
-            foreach (var networkable in BaseNetworkable.serverEntities)
+            if (_config.PickupRadiusAutoMilkerOnly)
             {
-                var hopper = networkable as Hopper;
-                if (hopper == null || hopper.IsDestroyed)
-                    continue;
+                // Only our tracked Auto Milkers — no world hopper walk.
+                for (var i = 0; i < _hoppers.Count; i++)
+                {
+                    var hopper = _hoppers[i]?.Hopper;
+                    if (hopper == null || hopper.IsDestroyed)
+                        continue;
+                    if (ApplyPickupRadius(hopper))
+                        count++;
+                }
+            }
+            else
+            {
+                // Config asks for every hopper — one-shot load/admin path only.
+                foreach (var networkable in BaseNetworkable.serverEntities)
+                {
+                    var hopper = networkable as Hopper;
+                    if (hopper == null || hopper.IsDestroyed)
+                        continue;
 
-                if (ApplyPickupRadius(hopper))
-                    count++;
+                    if (ApplyPickupRadius(hopper))
+                        count++;
+                }
             }
 
             if (log)
@@ -2039,19 +2349,19 @@ namespace Oxide.Plugins
             public int MaxPerPlayer = 1;
 
             [JsonProperty("Only milk owned cows or cows familiar with the hopper owner")]
-            public bool OnlyOwnedOrTamed = false;
+            public bool OnlyOwnedOrTamed = true;
 
             [JsonProperty("Apply hopper radius to Auto Milker hoppers only (false = all hoppers for item pickup)")]
             public bool PickupRadiusAutoMilkerOnly = true;
 
             // Keep this key string stable so existing configs keep their true/false value.
-            [JsonProperty("Auto-skim refrigerated milk in hopper owner fridges under the same TC (disabled by default)")]
-            public bool AutoSkimOwnerFridgeMilk = false;
+            [JsonProperty("Auto-skim refrigerated milk in hopper owner fridges under the same TC (enabled by default)")]
+            public bool AutoSkimOwnerFridgeMilk = true;
 
             [JsonProperty("Fridge skim interval seconds (minimum 60)")]
             public float FridgeSkimIntervalSeconds = 60f;
 
-            [JsonProperty("Max milk skims per interval (1-4)")]
+            [JsonProperty("Max milk skims per interval (1-100)")]
             public int FridgeSkimsPerInterval = DefaultMilkSkimsPerPass;
 
             [JsonProperty("Debug log")]

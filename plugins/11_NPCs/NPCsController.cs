@@ -11,10 +11,19 @@ using Oxide.Core;
 using Oxide.Plugins.NPCsControllerEx;
 using Rust;
 using UnityEngine;
+#if FERRITE
+using Ferrite;
+using Ferrite.AI;
+using Ferrite.Events;
+using Engine = Ferrite;
+using Random = Ferrite.Random;
+#else
 using UnityEngine.AI;
 using UnityEngine.Events;
-using Debug = Oxide.Plugins.NPCsControllerEx.Debug;
+using Engine = UnityEngine;
 using Random = UnityEngine.Random;
+#endif
+using Debug = Oxide.Plugins.NPCsControllerEx.Debug;
 using Oxide.Core.Plugins;
 using Oxide.Core.Libraries.Covalence;
 using Network;
@@ -25,6 +34,12 @@ using System.Collections;
 using VLB;
 using Newtonsoft.Json.Serialization;
 using Oxide.Game.Rust.Cui;
+using System.IO;
+using System.Text;
+using Rust.Modular;
+using Newtonsoft.Json.Linq;
+using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
 using RecastWrapper = Rust.Ai.Gen2.Nav.RecastWrapper;
 using NavMeshBuildParams = Rust.Ai.Gen2.Nav.NavMeshBuildParams;
 using DtStatus = Rust.Ai.Gen2.Nav.DtStatus;
@@ -32,7 +47,7 @@ using NavMeshBuildVolume = Rust.Ai.Gen2.Nav.NavMeshBuildVolume;
 
 namespace Oxide.Plugins
 {
-    [Info("NPCs Controller", "walkinrey & Max39ru", "2.4.0")]
+    [Info("NPCs Controller", "walkinrey & Max39ru", "2.4.9")]
 
     #region Plugin
     public partial class NPCsController : CovalencePlugin
@@ -109,15 +124,6 @@ namespace Oxide.Plugins
 
                 public ulong GetIdRangeMin() => (ulong)Math.Pow(10, IdDigits - 1);
                 public ulong GetIdRangeMax() => (ulong)Math.Pow(10, IdDigits) - 1;
-
-                [JsonProperty(RU ? "Голос: сколько пакетов фразы отправлять в секунду при воспроизведении (1 - 100)" : "Voice: phrase packets sent per second on playback (1 - 100)")]
-                private int voicePacketsPerSecond = 9;
-                [JsonIgnore]
-                public int VoicePacketsPerSecond
-                {
-                    get => Mathf.Clamp(voicePacketsPerSecond, 1, 100);
-                    set => voicePacketsPerSecond = Mathf.Clamp(value, 1, 100);
-                }
             }
 
             internal static Configuration GetDefault()
@@ -150,19 +156,6 @@ namespace Oxide.Plugins
         #endregion
 
         #region Localization
-        protected override void LoadDefaultMessages()
-        {
-            Dictionary<string, string> ru = new Dictionary<string, string>
-            {
-            };
-
-            Dictionary<string, string> en = new Dictionary<string, string>(ru);
-
-            LoadDefaultMessagesSoundVoice(ru, en);
-
-            lang.RegisterMessages(ru, this, "ru");
-            lang.RegisterMessages(en, this, "en");
-        }
         public static string GetLangText(Oxide.Core.Libraries.Lang lang, Plugin plugin, string userID, string key, params object[] args)
         {
             string raw = lang?.GetMessage(key, plugin, userID) ?? key;
@@ -177,23 +170,6 @@ namespace Oxide.Plugins
                 return raw;
             }
         }
-        public string GetLangText(string userID, string key, params object[] args) => GetLangText(lang, this, userID, key, args);
-        public void ChatMessage(BasePlayer initiator,
-                                string key,
-                                params object[] args)
-        {
-            if (initiator == null) return;
-            string msg = lang.GetMessage(key, this, initiator.UserIDString);
-            initiator.ChatMessage(args != null && args.Length > 0 ? string.Format(msg, args) : msg);
-        }
-        public void ConsoleMessage(BasePlayer initiator,
-                                string key,
-                                params object[] args)
-        {
-            if (initiator == null) return;
-            string msg = lang.GetMessage(key, this, initiator.UserIDString);
-            initiator.ConsoleMessage(args != null && args.Length > 0 ? string.Format(msg, args) : msg);
-        }
         #endregion
 
         #region Защита версии
@@ -207,31 +183,31 @@ namespace Oxide.Plugins
             try
             {
                 string source = Filename;
-                if (string.IsNullOrEmpty(source) || !System.IO.Path.IsPathRooted(source) || !System.IO.File.Exists(source))
+                if (string.IsNullOrEmpty(source) || !System.IO.Path.IsPathRooted(source) || !File.Exists(source))
                     source = System.IO.Path.Combine(Interface.Oxide.PluginDirectory, Name + ".cs");
-                if (!System.IO.File.Exists(source)) return false;
+                if (!File.Exists(source)) return false;
                 string folder = System.IO.Path.Combine(Interface.Oxide.DataDirectory, VersionGuardFolder);
                 string saved = System.IO.Path.Combine(folder, Name + ".cs");
                 string marker = System.IO.Path.Combine(folder, "restore.txt");
-                if (System.IO.File.Exists(saved) && TryReadInfoVersion(System.IO.File.ReadAllText(saved), out VersionNumber newer) && newer > Version)
+                if (File.Exists(saved) && TryReadInfoVersion(File.ReadAllText(saved), out VersionNumber newer) && newer > Version)
                 {
                     string attempt = Version + ">" + newer;
-                    if (System.IO.File.Exists(marker) && System.IO.File.ReadAllText(marker).Trim() == attempt
-                        && DateTime.UtcNow - System.IO.File.GetLastWriteTimeUtc(marker) < TimeSpan.FromMinutes(2))
+                    if (File.Exists(marker) && File.ReadAllText(marker).Trim() == attempt
+                        && DateTime.UtcNow - File.GetLastWriteTimeUtc(marker) < TimeSpan.FromMinutes(2))
                     {
                         Debug.LogError("NPCs Controller {0} was replaced by the saved {1} a moment ago, but {0} loaded again - keeping {0}. To stop restoring {1}, delete the data folder {2}",
                             Version, newer, VersionGuardFolder);
                         return false;
                     }
-                    System.IO.File.WriteAllText(marker, attempt);
-                    System.IO.File.Copy(saved, source, true);
+                    File.WriteAllText(marker, attempt);
+                    File.Copy(saved, source, true);
                     Debug.LogWarning("NPCs Controller {0} is older than {1} installed earlier (another plugin brought an older copy) - {1} is restored and loads in a moment. To keep {0}, delete the data folder {2} and install {0} again",
                         Version, newer, VersionGuardFolder);
                     return true;
                 }
-                System.IO.Directory.CreateDirectory(folder);
-                System.IO.File.Copy(source, saved, true);
-                if (System.IO.File.Exists(marker)) System.IO.File.Delete(marker);
+                Directory.CreateDirectory(folder);
+                File.Copy(source, saved, true);
+                if (File.Exists(marker)) File.Delete(marker);
             }
             catch (Exception ex)
             {
@@ -252,6 +228,7 @@ namespace Oxide.Plugins
         #region Init
         private void Init()
         {
+            Unsubscribe(nameof(CanNetworkTo));
             if (_superseded) return;
             Instance = this;
             LogCapture.Start();
@@ -275,6 +252,9 @@ namespace Oxide.Plugins
             HelperDoorTraps.OnInitPlugin();
             UserIdPool.OnInitPlugin(GeneralConfiguration._controller.GetIdRangeMin(), GeneralConfiguration._controller.GetIdRangeMax());
             _fpsTimer = timer.Every(1f, SampleFps);
+            ScanVoiceFiles();
+            timer.Every(30f, ScanVoiceFiles);
+            timer.Every(0.02f, SendVoices);
         }
 
         private const float GameNavmeshPollInterval = 2f;
@@ -296,7 +276,6 @@ namespace Oxide.Plugins
                 }
                 poll?.Destroy();
 
-                int buildings = 0, blocks = 0;
                 foreach (var building in BuildingManager.server.buildingDictionary.Values)
                 {
                     if (building?.buildingBlocks == null) continue;
@@ -308,11 +287,9 @@ namespace Oxide.Plugins
                         Bounds b = block.WorldSpaceBounds().ToBounds();
                         if (any) area.Encapsulate(b);
                         else { area = b; any = true; }
-                        blocks++;
                     }
                     if (!any) continue;
                     nav.RebuildTilesInBounds(area);
-                    buildings++;
                 }
             });
         }
@@ -343,7 +320,6 @@ namespace Oxide.Plugins
             LogCapture.Stop();
             _fpsTimer?.Destroy();
             _fpsHead = _fpsCount = 0;
-            UnloadRec();
             PluginTask.OnUnloadPlugin();
 
             HelperVehicles.OnUnloadPlugin();
@@ -368,6 +344,7 @@ namespace Oxide.Plugins
         #region Hooks
         private void OnEntitySpawned(CollectibleEntity entity) => CollectibleHelper.OnEntitySpawned(entity);
         private void OnEntityKill(CollectibleEntity entity) => CollectibleHelper.OnEntityKill(entity);
+        private object CanNetworkTo(BaseNetworkable entity, BasePlayer target) => MapLabel.CanNetworkTo(entity, target);
 
         private void OnEntityBuilt(Planner plan, GameObject go)
         {
@@ -477,15 +454,15 @@ namespace Oxide.Plugins
         }
 
         [AutoPatch]
-        [HarmonyLib.HarmonyPatch(typeof(Rust.Ai.Gen2.SenseComponent), "CanTarget")]
+        [HarmonyLib.HarmonyPatch(typeof(SenseComponent), "CanTarget")]
         internal class SenseComponent_CanTarget_Patch
         {
             [HarmonyLib.HarmonyPostfix]
-            private static void Postfix(Rust.Ai.Gen2.SenseComponent __instance, BaseEntity entity, ref bool __result)
+            private static void Postfix(SenseComponent __instance, BaseEntity entity, ref bool __result)
             {
                 if (__result || !IsVanillaTargetBot(entity) || entity is not BaseCustomNpc bot) return;
                 if (!bot.IsValid() || bot.IsDestroyed || bot.IsDead() || bot.IsTransferProtected()) return;
-                if (__instance.StanceToward(bot) == Rust.Ai.Gen2.NPCStance.Ignore) return;
+                if (__instance.StanceToward(bot) == NPCStance.Ignore) return;
                 if (SimpleAIMemory.PlayerIgnoreList.Contains(bot)) return;
                 if (__instance.Observer != null && __instance.Observer.RefusesToTarget(bot)) return;
                 __result = true;
@@ -493,25 +470,25 @@ namespace Oxide.Plugins
         }
 
         [AutoPatch]
-        [HarmonyLib.HarmonyPatch(typeof(Rust.Ai.Gen2.SenseComponent), nameof(Rust.Ai.Gen2.SenseComponent.StanceToward))]
+        [HarmonyLib.HarmonyPatch(typeof(SenseComponent), nameof(SenseComponent.StanceToward))]
         internal class SenseComponent_StanceToward_Patch
         {
             [HarmonyLib.HarmonyPostfix]
-            private static void Postfix(Rust.Ai.Gen2.SenseComponent __instance, BaseEntity entity, ref Rust.Ai.Gen2.NPCStance __result)
+            private static void Postfix(SenseComponent __instance, BaseEntity entity, ref NPCStance __result)
             {
-                Rust.Ai.Gen2.NPCTeam team = __instance.team;
+                NPCTeam team = __instance.team;
                 if (team == null || !IsVanillaTargetBot(entity)) return;
-                Rust.Ai.Gen2.NPCStance stance = team.players;
-                __result = stance == Rust.Ai.Gen2.NPCStance.Ignore && __instance.HurtUsRecently(entity) ? team.attackers : stance;
+                NPCStance stance = team.players;
+                __result = stance == NPCStance.Ignore && __instance.HurtUsRecently(entity) ? team.attackers : stance;
             }
         }
 
         [AutoPatch]
-        [HarmonyLib.HarmonyPatch(typeof(Rust.Ai.Gen2.SenseComponent), nameof(Rust.Ai.Gen2.SenseComponent.ShouldRefreshFast), HarmonyLib.MethodType.Getter)]
+        [HarmonyLib.HarmonyPatch(typeof(SenseComponent), nameof(SenseComponent.ShouldRefreshFast), HarmonyLib.MethodType.Getter)]
         internal class SenseComponent_ShouldRefreshFast_Patch
         {
             [HarmonyLib.HarmonyPostfix]
-            private static void Postfix(Rust.Ai.Gen2.SenseComponent __instance, ref bool __result)
+            private static void Postfix(SenseComponent __instance, ref bool __result)
             {
                 if (!__result && IsVanillaTargetBot(__instance.Target)) __result = true;
             }
@@ -960,17 +937,6 @@ namespace Oxide.Plugins
                 return string.IsNullOrEmpty(nameConfig) ? BaseCustomNpc.RandomRustName() : nameConfig;
             }
 
-            public bool InDeathBlacklist(Item item)
-            {
-                if (item == null || _deathItemsBlacklist == null) return false;
-                for (int i = 0; i < _deathItemsBlacklist.Count; i++)
-                {
-                    var entry = _deathItemsBlacklist[i];
-                    if (item.info?.shortname == entry.shortNameOrId && item.skin == entry.SkinID) return true;
-                }
-                return false;
-            }
-
             public sealed class ControllerConfiguration
             {
                 [JsonProperty(RU ? "Базовая скорость движения (м/с)" : "Base movement speed (m/s)")]
@@ -1075,57 +1041,6 @@ namespace Oxide.Plugins
 
         }
 
-        public abstract class BaseConfigurationCombat
-        {
-            [JsonIgnore]
-            protected const int BaseOrder = 0;
-
-            [JsonProperty(RU ? "Использовать боеприпасы из снаряжения?" : "Use ammunition from equipment?", Order = BaseOrder + 10)]
-            public bool CanUseAmmoInventory;
-
-            [JsonProperty(RU ? "Характер бота при встрече с игроками - Агрессивный/Мирный/Оборонительный (Aggressive/Friendly/Defensive)" : "The bot's character when meeting players - Aggressive, Friendly, Defensive", Order = BaseOrder + 20)]
-            public FSM.IAttackState.PersonalityBot PersonalityVsPlayer;
-
-            [JsonProperty(RU ? "Характер бота при встрече с NPC - Агрессивный/Мирный/Оборонительный (Aggressive/Friendly/Defensive)" : "The bot's character when meeting npc - Aggressive, Friendly, Defensive", Order = BaseOrder + 30)]
-            public FSM.IAttackState.PersonalityBot PersonalityVsNpc;
-
-            [JsonProperty(RU ? "Характер бота при встрече с животными - Агрессивный/Мирный/Оборонительный (Aggressive/Friendly/Defensive)" : "The bot's character when meeting animal - Aggressive, Friendly, Defensive", Order = BaseOrder + 40)]
-            public FSM.IAttackState.PersonalityBot PersonalityVsAnimal;
-
-            [JsonProperty(RU ? "Настройки урона" : "Damage settings", Order = BaseOrder + 50)]
-            public SetupDamageBot DamageRateSetup;
-
-            public struct SetupDamageBot
-            {
-                [JsonProperty(RU ? "Множитель урона по игрокам" : "Damage multiplier for players")]
-                public float RateDamageToPlayer;
-
-                [JsonProperty(RU ? "Множитель урона по НПС" : "NPC damage multiplier")]
-                public float RateDamageToNPC;
-
-                [JsonProperty(RU ? "Множитель урона по животным" : "Damage multiplier for animals")]
-                public float RateDamageToAnimals;
-
-                [JsonProperty(RU ? "Множитель урона по курьеру от игроков" : "Courier damage multiplier from players")]
-                public float RateSelfDamageFromPlayer;
-
-                [JsonProperty(RU ? "Множитель урона по курьеру от НПС" : "Courier damage multiplier from NPCs")]
-                public float RateSelfDamageFromNPC;
-
-                [JsonProperty(RU ? "Множитель урона по курьеру от животных" : "Animal damage multiplier for the courier")]
-                public float RateSelfDamageFromAnimals;
-
-                public SetupDamageBot()
-                {
-                    RateDamageToPlayer = 1f;
-                    RateDamageToNPC = 1f;
-                    RateDamageToAnimals = 1f;
-                    RateSelfDamageFromPlayer = 1f;
-                    RateSelfDamageFromNPC = 1f;
-                    RateSelfDamageFromAnimals = 1f;
-                }
-            }
-        }
         public abstract class BaseConfigurationNPCInventory
         {
             [JsonIgnore]
@@ -1378,64 +1293,6 @@ namespace Oxide.Plugins
 
         }
 
-        public struct StashSetup
-        {
-            [JsonProperty(RU ? "Включить?" : "Enable?", Order = 0)]
-            public bool Enable;
-
-            [JsonProperty(RU ? "Закапывать?" : "Hide stash?", Order = 10)]
-            public bool CanHideStash;
-
-            [JsonProperty(RU ? "Максимум тайников (0 — без лимита)" : "Max stashes (0 — no limit)", Order = 20)]
-            public int MaxStash;
-
-            [JsonProperty(RU ? "Время жизни (0 — до рестарта)" : "Lifetime (0 — until restart)", Order = 30)]
-            public float TimerKill;
-
-            public StashSetup(bool enable, bool canHideStash, int maxStash, float timerKill)
-            {
-                Enable = enable;
-                CanHideStash = canHideStash;
-                MaxStash = maxStash;
-                TimerKill = timerKill;
-            }
-        }
-
-        public struct BoxSetup
-        {
-            [JsonProperty(RU ? "Включить?" : "Enable?", Order = 0)]
-            public bool Enable;
-
-            [JsonProperty(RU ? "Маленький ящик?" : "Use small box?", Order = 10)]
-            public bool UseSmallBox;
-
-            [JsonProperty(RU ? "Замок на ящик?" : "Lock the box?", Order = 20)]
-            public bool UseLock;
-
-            [JsonProperty(RU ? "Скин ящика" : "Box skin", Order = 30)]
-            public ulong Skin;
-
-            [JsonProperty(RU ? "Максимум ящиков (0 — без лимита)" : "Max boxes (0 — no limit)", Order = 40)]
-            public int MaxBox;
-
-            [JsonProperty(RU ? "Время жизни (0 — до рестарта)" : "Lifetime (0 — until restart)", Order = 50)]
-            public float TimerKill;
-
-            [JsonProperty(RU ? "Кастомный префаб (пусто — стандартный)" : "Custom prefab (empty — default)", Order = 60)]
-            public string UsePrefab;
-
-            public BoxSetup(bool enable, bool useSmallBox, ulong skin, int maxBox, float timerKill, string usePrefab = "")
-            {
-                Enable = enable;
-                UseSmallBox = useSmallBox;
-                UseLock = false;
-                Skin = skin;
-                MaxBox = maxBox;
-                TimerKill = timerKill;
-                UsePrefab = usePrefab;
-            }
-        }
-
         public struct Phrases
         {
             [JsonProperty(RU ? "Фразы" : "Phrases")]
@@ -1468,9 +1325,9 @@ namespace Oxide.Plugins
             {
                 ReleaseAll("controller unloaded");
 
-                foreach (VehicleControllerBase stray in UnityEngine.Object.FindObjectsByType<VehicleControllerBase>(FindObjectsSortMode.None))
+                foreach (VehicleControllerBase stray in Engine.Object.FindObjectsByType<VehicleControllerBase>(FindObjectsSortMode.None))
                     stray.Release("controller unloaded");
-                foreach (HeliGunner stray in UnityEngine.Object.FindObjectsByType<HeliGunner>(FindObjectsSortMode.None))
+                foreach (HeliGunner stray in Engine.Object.FindObjectsByType<HeliGunner>(FindObjectsSortMode.None))
                     stray.Release("controller unloaded");
 
                 _roadNodes.Clear();
@@ -1514,7 +1371,7 @@ namespace Oxide.Plugins
                 string error = created.Take(bot, vehicle);
                 if (error != null)
                 {
-                    UnityEngine.Object.Destroy(created);
+                    Engine.Object.Destroy(created);
                     return error;
                 }
                 pilot = created;
@@ -1530,7 +1387,7 @@ namespace Oxide.Plugins
                 string error = created.Take(bot, heli);
                 if (error != null)
                 {
-                    UnityEngine.Object.Destroy(created);
+                    Engine.Object.Destroy(created);
                     return error;
                 }
                 gunner = created;
@@ -1590,8 +1447,6 @@ namespace Oxide.Plugins
             }
 
             public static float TelemetryInterval = 0f;
-
-            public static bool TelemetryOn => TelemetryInterval > 0f;
 
             public static float DefaultArriveDistance = 8f;
 
@@ -1888,9 +1743,11 @@ namespace Oxide.Plugins
                     else if (vehicle is Snowmobile) p.Kind = VehicleKind.Snowmobile;
                     else if (vehicle is ModularCar || vehicle is BasicCar) p.Kind = VehicleKind.Car;
                     else p.Kind = VehicleKind.Other;
-                    p.CruiseSpeed = CruiseFor(p.Kind);
+                    p.CruiseSpeed = vehicle is Bike bike && bike.poweredBy == Bike.PoweredBy.Fuel ? MotorbikeCruise : CruiseFor(p.Kind);
                     return p;
                 }
+
+                private const float MotorbikeCruise = 11f;
 
                 public static float CruiseFor(VehicleKind kind)
                 {
@@ -1986,7 +1843,7 @@ namespace Oxide.Plugins
                 _roadNodes.Clear();
                 _roadGrid.Clear();
 
-                int roadCount = 0, steep = 0;
+                int roadCount = 0;
                 foreach (PathList list in TerrainMeta.Path.Roads)
                 {
                     if (list?.Path?.Points == null || list.Path.Points.Length < 2) continue;
@@ -2012,7 +1869,6 @@ namespace Oxide.Plugins
                         {
                             _roadNodes[prevIndex].IsEnd = true;
                             node.IsEnd = true;
-                            steep++;
                         }
                         else if (prevIndex >= 0)
                         {
@@ -2027,7 +1883,6 @@ namespace Oxide.Plugins
                     }
                 }
 
-                int junctions = 0, rejected = 0;
                 for (int i = 0; i < _roadNodes.Count; i++)
                 {
                     RoadNode a = _roadNodes[i];
@@ -2036,13 +1891,11 @@ namespace Oxide.Plugins
                         if (j <= i) continue;
                         if (_roadNodes[j].Road == a.Road || a.Links.Contains(j)) continue;
                         if (Vector3.Distance(a.Pos, _roadNodes[j].Pos) > RoadJunction) continue;
-                        if (!SegmentPassable(a.Pos, _roadNodes[j].Pos, out _)) { rejected++; continue; }
+                        if (!SegmentPassable(a.Pos, _roadNodes[j].Pos, out _)) continue;
                         a.Links.Add(j);
                         _roadNodes[j].Links.Add(i);
-                        junctions++;
                     }
                 }
-                int stitched = 0;
                 List<int> candidates = new List<int>();
                 for (int i = 0; i < _roadNodes.Count; i++)
                 {
@@ -2062,12 +1915,10 @@ namespace Oxide.Plugins
                     for (int k = 0; k < candidates.Count && k < 4; k++)
                     {
                         if (SegmentPassable(a.Pos, _roadNodes[candidates[k]].Pos, out _)) { best = candidates[k]; break; }
-                        rejected++;
                     }
                     if (best < 0) continue;
                     a.Links.Add(best);
                     _roadNodes[best].Links.Add(i);
-                    stitched++;
                 }
 
                 int components = 0, biggest = 0;
@@ -2268,6 +2119,11 @@ namespace Oxide.Plugins
             {
                 EnsureRoads();
                 List<Vector3> result = BuildRouteCore(from, to, byWater, draft, preference, roads, info);
+                if (!byWater)
+                {
+                    int cuts = CutHairpins(from, result);
+                    if (cuts > 0) info.How += $", hairpins cut {cuts}";
+                }
                 return result;
             }
 
@@ -2349,6 +2205,122 @@ namespace Oxide.Plugins
                 info.How = string.Format("by road, {0} nodes, cost {1:0}{2} (entry {3}, exit {4})",
                     road.Count, roadCost, bad > 0 ? $", impassable entry and exit segments {bad}" : "", toRoad, fromRoad);
                 return route;
+            }
+
+            private const float HairpinTurn = 120f;
+
+            private const float HairpinReach = 120f;
+
+            private const int HairpinChecks = 24;
+
+            private const int HairpinCutsMax = 8;
+
+            private const float HairpinSpan = 12f;
+
+            private struct HairpinCut
+            {
+                public int P, Q;
+                public float Length;
+            }
+
+            private static readonly List<HairpinCut> _hairpinCuts = new List<HairpinCut>();
+
+            private static int CutHairpins(Vector3 from, List<Vector3> route)
+            {
+                int cuts = 0;
+                for (int i = 0; i + 1 < route.Count && cuts < HairpinCutsMax; i++)
+                {
+                    float turn = TurnAt(from, route, i);
+                    if (turn <= HairpinTurn) continue;
+                    int resume = CutAround(from, route, i);
+                    if (resume == int.MinValue) continue;
+                    cuts++;
+                    i = Mathf.Max(resume, 0) - 1;
+                }
+                return cuts;
+            }
+
+            private static Vector3 RoutePoint(Vector3 from, List<Vector3> route, int index) => index < 0 ? from : route[index];
+
+            private static float TurnAt(Vector3 from, List<Vector3> route, int index)
+            {
+                Vector3 point = route[index], back = Vector3.zero, ahead = Vector3.zero;
+                for (int k = index - 1; k >= -1 && back.sqrMagnitude < 4f; k--)
+                {
+                    back = point - RoutePoint(from, route, k);
+                    back.y = 0f;
+                }
+                for (int k = index + 1; k < route.Count && ahead.sqrMagnitude < 4f; k++)
+                {
+                    ahead = route[k] - point;
+                    ahead.y = 0f;
+                }
+                return back.sqrMagnitude < 4f || ahead.sqrMagnitude < 4f ? 0f : Vector3.Angle(back, ahead);
+            }
+
+            private static float SpanTurn(Vector3 from, List<Vector3> route, int index)
+            {
+                Vector3 point = RoutePoint(from, route, index), back = point, ahead = point;
+                for (int k = index - 1; k >= -1; k--)
+                {
+                    back = RoutePoint(from, route, k);
+                    if ((back - point).sqrMagnitude >= HairpinSpan * HairpinSpan) break;
+                }
+                for (int k = index + 1; k < route.Count; k++)
+                {
+                    ahead = route[k];
+                    if ((ahead - point).sqrMagnitude >= HairpinSpan * HairpinSpan) break;
+                }
+                Vector3 a = point - back, b = ahead - point;
+                a.y = b.y = 0f;
+                return a.sqrMagnitude < 1f || b.sqrMagnitude < 1f ? 0f : Vector3.Angle(a, b);
+            }
+
+            private static readonly List<Vector3> _hairpinTry = new List<Vector3>();
+
+            private static bool NearStuckSpot(Vector3 a, Vector3 b)
+            {
+                if (_stuckSpots.Count == 0) return false;
+                int steps = Mathf.CeilToInt(Vector3.Distance(a, b) / (StuckSpotRadius * 0.5f));
+                for (int i = 0; i <= steps; i++)
+                    if (StuckPenaltyAt(Vector3.Lerp(a, b, i / (float)Mathf.Max(1, steps))) > 0f) return true;
+                return false;
+            }
+
+            private static int CutAround(Vector3 from, List<Vector3> route, int at)
+            {
+                _hairpinCuts.Clear();
+                float back = 0f;
+                for (int p = at - 1; p >= -1; p--)
+                {
+                    back += Vector3.Distance(RoutePoint(from, route, p), route[p + 1]);
+                    if (back > HairpinReach) break;
+                    float ahead = 0f;
+                    for (int q = at + 1; q < route.Count; q++)
+                    {
+                        ahead += Vector3.Distance(route[q - 1], route[q]);
+                        if (ahead > HairpinReach) break;
+                        _hairpinCuts.Add(new HairpinCut { P = p, Q = q, Length = Vector3.Distance(RoutePoint(from, route, p), route[q]) });
+                    }
+                }
+                _hairpinCuts.Sort((x, y) => x.Length.CompareTo(y.Length));
+                int checks = 0;
+                foreach (HairpinCut cut in _hairpinCuts)
+                {
+                    _hairpinTry.Clear();
+                    for (int i = 0; i < route.Count; i++)
+                        if (i <= cut.P || i >= cut.Q) _hairpinTry.Add(route[i]);
+                    int q = cut.P + 1;
+                    if (cut.P >= 0 && SpanTurn(from, _hairpinTry, cut.P) > HairpinTurn) continue;
+                    if (SpanTurn(from, _hairpinTry, q) > HairpinTurn) continue;
+                    Vector3 a = RoutePoint(from, route, cut.P), b = route[cut.Q];
+                    if (NearStuckSpot(a, b)) continue;
+                    if (++checks > HairpinChecks) break;
+                    if (!SegmentPassable(a, b, out _)) continue;
+                    route.RemoveRange(cut.P + 1, cut.Q - cut.P - 1);
+                    return cut.P;
+                }
+                return int.MinValue;
             }
 
             private static float LegCost(Vector3 from, List<Vector3> leg, out int impassable)
@@ -2433,10 +2405,10 @@ namespace Oxide.Plugins
                 for (int i = 0; i < _stuckSpots.Count; i++)
                 {
                     if (Vector3.Distance(_stuckSpots[i].Pos, pos) > StuckSpotRadius * 0.5f) continue;
-                    _stuckSpots[i] = new StuckSpot { Pos = pos, Until = UnityEngine.Time.time + StuckSpotMemory };
+                    _stuckSpots[i] = new StuckSpot { Pos = pos, Until = Time.time + StuckSpotMemory };
                     return;
                 }
-                _stuckSpots.Add(new StuckSpot { Pos = pos, Until = UnityEngine.Time.time + StuckSpotMemory });
+                _stuckSpots.Add(new StuckSpot { Pos = pos, Until = Time.time + StuckSpotMemory });
             }
 
             private static float StuckPenaltyAt(Vector3 pos)
@@ -2444,7 +2416,7 @@ namespace Oxide.Plugins
                 float penalty = 0f;
                 for (int i = _stuckSpots.Count - 1; i >= 0; i--)
                 {
-                    if (UnityEngine.Time.time >= _stuckSpots[i].Until) { _stuckSpots.RemoveAt(i); continue; }
+                    if (Time.time >= _stuckSpots[i].Until) { _stuckSpots.RemoveAt(i); continue; }
                     if (Vector3.Distance(_stuckSpots[i].Pos, pos) < StuckSpotRadius) penalty += StuckSpotPenalty;
                 }
                 return penalty;
@@ -2529,7 +2501,7 @@ namespace Oxide.Plugins
                 bool done = LandStep(search, started + (long)(budgetMs * System.Diagnostics.Stopwatch.Frequency / 1000d));
                 if (!done) return false;
                 for (int i = _landReady.Count - 1; i >= 0; i--)
-                    if (UnityEngine.Time.time - _landReady[i].DoneAt > LandReadyLife) _landReady.RemoveAt(i);
+                    if (Time.time - _landReady[i].DoneAt > LandReadyLife) _landReady.RemoveAt(i);
                 if (_landReady.Count >= LandReadyLimit) _landReady.RemoveAt(0);
                 _landReady.Add(search);
                 return true;
@@ -2545,7 +2517,7 @@ namespace Oxide.Plugins
             {
                 int sx = Mathf.FloorToInt(from.x / LandCell), sz = Mathf.FloorToInt(from.z / LandCell);
                 long goalKey = LandKey(Mathf.FloorToInt(to.x / LandCell), Mathf.FloorToInt(to.z / LandCell));
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 LandSearch best = null;
                 int bestShift = int.MaxValue;
                 for (int i = _landReady.Count - 1; i >= 0; i--)
@@ -2626,7 +2598,7 @@ namespace Oxide.Plugins
                                                  || (nextToGoal && (SegmentPassable(from, LandCentre(goalX, goalZ), out _) || SegmentPassable(from, to, out _)))))
                 {
                     s.Done = true;
-                    s.DoneAt = UnityEngine.Time.time;
+                    s.DoneAt = Time.time;
                     return;
                 }
                 s.Best[s.StartKey] = 0f;
@@ -2697,7 +2669,7 @@ namespace Oxide.Plugins
                 }
                 s.OutOfCells = s.Expanded >= LandNodeLimit;
                 s.Done = true;
-                s.DoneAt = UnityEngine.Time.time;
+                s.DoneAt = Time.time;
                 return true;
             }
 
@@ -2810,7 +2782,7 @@ namespace Oxide.Plugins
                 }
                 s.Smoothing = false;
                 s.Done = true;
-                s.DoneAt = UnityEngine.Time.time;
+                s.DoneAt = Time.time;
                 return true;
             }
 
@@ -2929,17 +2901,6 @@ namespace Oxide.Plugins
                         for (int i = 0; i < s.Band.Level.Length; i++) level = Mathf.Max(level, s.Band.Level[i]);
                     stats[3] = Mathf.RoundToInt(widths[s.Band != null ? level : widths.Length - 1]);
                 }
-            }
-
-            public static List<Vector3> LandRoute(Vector3 from, Vector3 to, List<Vector3> corridor, float[] widths, Func<Vector3, Vector3, bool> passable,
-                                                  out int expanded)
-            {
-                List<Vector3> result = new List<Vector3>();
-                int[] stats = new int[4];
-                IEnumerator steps = LandRouteSteps(from, to, float.PositiveInfinity, corridor, widths, passable, result, stats);
-                while (steps.MoveNext()) { }
-                expanded = stats[0];
-                return result;
             }
 
             private static long LandDeadline(long started, float budgetMs)
@@ -3281,7 +3242,7 @@ namespace Oxide.Plugins
                 _waterRows = rows;
                 int size = cols * rows;
                 if (_waterCells.Length < size) _waterCells = new byte[size];
-                else System.Array.Clear(_waterCells, 0, size);
+                else Array.Clear(_waterCells, 0, size);
 
                 int startIdx = CellIndex(from, minX, minZ, cell, cols, rows);
                 int goalIdx = CellIndex(to, minX, minZ, cell, cols, rows);
@@ -3723,7 +3684,7 @@ namespace Oxide.Plugins
                     return SegmentPassableCore(from, to, out blockedAt);
 
                 long key = PassKey(from, to);
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 Dictionary<long, PassMemory> passCache = PassCacheFor(_pass);
                 if (passCache.TryGetValue(key, out PassMemory memory) && now < memory.Until)
                 {
@@ -3739,11 +3700,11 @@ namespace Oxide.Plugins
 
             public static string ExplainSegment(Vector3 from, Vector3 to)
             {
-                System.Text.StringBuilder why = new System.Text.StringBuilder();
+                StringBuilder why = new StringBuilder();
                 return SegmentPassableCore(from, to, out _, why) ? null : why.ToString();
             }
 
-            private static bool SegmentPassableCore(Vector3 from, Vector3 to, out Vector3 blockedAt, System.Text.StringBuilder why = null)
+            private static bool SegmentPassableCore(Vector3 from, Vector3 to, out Vector3 blockedAt, StringBuilder why = null)
             {
                 blockedAt = to;
                 float total = Vector3.Distance(from, to);
@@ -4074,7 +4035,7 @@ namespace Oxide.Plugins
                     _pilots[_botId] = this;
                     _attached = true;
 
-                    _startedAt = UnityEngine.Time.time;
+                    _startedAt = Time.time;
                     _mountedAt = _startedAt;
                     _lastPos = vehicle.transform.position;
                     _stuckSince = _startedAt;
@@ -4190,7 +4151,7 @@ namespace Oxide.Plugins
                     Arrived = false;
                     RouteVersion++;
                     _progressBest = float.MaxValue;
-                    _progressAt = UnityEngine.Time.time;
+                    _progressAt = Time.time;
                 }
 
                 public void Follow(BaseEntity target, float keepDistance = 0f, float directRange = 0f)
@@ -4257,7 +4218,7 @@ namespace Oxide.Plugins
                     Vector3 target = _follow.transform.position;
                     Vector3 flat = target - pos;
                     flat.y = 0f;
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     float directRange = _followDirect > 0f ? _followDirect : FollowDirectRange;
                     bool always = FollowAlwaysStraight;
                     bool straight = always || flat.magnitude <= directRange;
@@ -4381,9 +4342,9 @@ namespace Oxide.Plugins
                 {
                     RouteVersion++;
                     _progressBest = float.MaxValue;
-                    _progressAt = UnityEngine.Time.time;
-                    _stuckSince = UnityEngine.Time.time;
-                    _startedAt = UnityEngine.Time.time;
+                    _progressAt = Time.time;
+                    _stuckSince = Time.time;
+                    _startedAt = Time.time;
                     _nextFanAt = 0f;
                 }
 
@@ -4451,14 +4412,14 @@ namespace Oxide.Plugins
                         _pendingDrive = false;
                         FinishDriveTo(_pendingDriveTo);
                     }
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     float interval = DriveInterval;
                     if (interval > 0f)
                     {
                         if (now < _nextDriveAt) return;
                         _nextDriveAt = _nextDriveAt + interval > now ? _nextDriveAt + interval : now + interval;
                     }
-                    TickDelta = _lastDriveAt > 0f ? now - _lastDriveAt : UnityEngine.Time.deltaTime;
+                    TickDelta = _lastDriveAt > 0f ? now - _lastDriveAt : Time.deltaTime;
                     _lastDriveAt = now;
 
                     if (!_tickedOnce)
@@ -4478,19 +4439,19 @@ namespace Oxide.Plugins
                         Release($"moved to another seat ({other?.ShortPrefabName ?? "-"} of {other?.VehicleParent()?.ShortPrefabName ?? "-"}, was {_seat?.ShortPrefabName ?? "-"})");
                         return;
                     }
-                    if (!_bot.isMounted && UnityEngine.Time.time - _mountedAt < MountGrace) return;
+                    if (!_bot.isMounted && Time.time - _mountedAt < MountGrace) return;
                     if (!_bot.isMounted)
                     {
-                        if (_remountAttempts < MaxRemounts && UnityEngine.Time.time >= _nextRemount
+                        if (_remountAttempts < MaxRemounts && Time.time >= _nextRemount
                             && _seat != null && !_seat.AnyMounted() && !_vehicle.IsDestroyed
                             && Vector3.Distance(_bot.transform.position, _vehicle.transform.position) < 6f)
                         {
                             _remountAttempts++;
-                            _nextRemount = UnityEngine.Time.time + 1.5f;
+                            _nextRemount = Time.time + 1.5f;
                             _seat.MountPlayer(_bot);
                             if (_bot.GetMounted() == _seat)
                             {
-                                _mountedAt = UnityEngine.Time.time;
+                                _mountedAt = Time.time;
                                 Note(string.Format("{0}: knocked off by impact - remounted (attempt {1})",
                                     Debug.Id(_bot), _remountAttempts));
                                 return;
@@ -4529,7 +4490,7 @@ namespace Oxide.Plugins
                     {
                         Vector3 toWaypoint = _waypoint - pos;
                         toWaypoint.y = 0f;
-                        if (toWaypoint.magnitude < WaypointReach || UnityEngine.Time.time > _waypointUntil) _hasWaypoint = false;
+                        if (toWaypoint.magnitude < WaypointReach || Time.time > _waypointUntil) _hasWaypoint = false;
                         else aim = _waypoint;
                     }
                     AimAt = aim;
@@ -4537,10 +4498,10 @@ namespace Oxide.Plugins
                     Vector3 flatToTarget = aim - pos;
                     flatToTarget.y = 0f;
 
-                    if (AvoidsObstacles && _route.Count > 1 && !_hasWaypoint && !_routeGiven && UnityEngine.Time.time >= _nextReroute
+                    if (AvoidsObstacles && _route.Count > 1 && !_hasWaypoint && !_routeGiven && Time.time >= _nextReroute
                         && DistanceToRoute(pos) > RerouteDistance)
                     {
-                        _nextReroute = UnityEngine.Time.time + 8f;
+                        _nextReroute = Time.time + 8f;
                         Vector3 finalGoal = _route[_route.Count - 1];
                         Note(string.Format("{0}: left the route - rebuilding", Debug.Id(_bot)));
                         DriveTo(finalGoal, _tripArrive, _tripBrake);
@@ -4551,14 +4512,14 @@ namespace Oxide.Plugins
                     if (remaining < _progressBest - ProgressStep)
                     {
                         _progressBest = remaining;
-                        _progressAt = UnityEngine.Time.time;
+                        _progressAt = Time.time;
                     }
-                    else if (AvoidsObstacles && _route.Count > 0 && !_routeGiven && UnityEngine.Time.time - _progressAt > ProgressTimeout
-                             && UnityEngine.Time.time >= _nextReroute)
+                    else if (AvoidsObstacles && _route.Count > 0 && !_routeGiven && Time.time - _progressAt > ProgressTimeout
+                             && Time.time >= _nextReroute)
                     {
-                        _nextReroute = UnityEngine.Time.time + 8f;
+                        _nextReroute = Time.time + 8f;
                         Note(string.Format("{0}: no progress toward target for {1:0} s (closest distance {2:0} m) - rebuilding route",
-                            Debug.Id(_bot), UnityEngine.Time.time - _progressAt, _progressBest));
+                            Debug.Id(_bot), Time.time - _progressAt, _progressBest));
                         DriveTo(_route[_route.Count - 1], _tripArrive, _tripBrake);
                         return;
                     }
@@ -4573,15 +4534,15 @@ namespace Oxide.Plugins
                                 ApplyInput(speed > BrakeSpeedThreshold ? -1f : 0f, 0f, false);
                                 TargetSpeed = 0f;
                             }
-                            _stuckSince = UnityEngine.Time.time;
-                            _progressAt = UnityEngine.Time.time;
+                            _stuckSince = Time.time;
+                            _progressAt = Time.time;
                             return;
                         }
                     }
                     else if (distance <= (_tripArrive > 0f ? _tripArrive : ArriveDistance))
                     {
                         Note(string.Format("{0}: arrived, distance to target {1:0.0} m, travel time {2:0} s",
-                            Debug.Id(_bot), distance, UnityEngine.Time.time - _startedAt));
+                            Debug.Id(_bot), distance, Time.time - _startedAt));
                         Arrived = true;
                         Halt();
                         return;
@@ -4603,12 +4564,12 @@ namespace Oxide.Plugins
                     }
                     float clear = _chosenClear;
 
-                    if (AvoidsObstacles && UnityEngine.Time.time < _reverseUntil)
+                    if (AvoidsObstacles && Time.time < _reverseUntil)
                     {
                         if (RearBlocked(forward, speed))
                         {
                             Note(string.Format("{0}: obstacle behind {1} at {2:0.0} m - reverse aborted", Debug.Id(_bot), _rearWhat, _rearClear));
-                            _reverseUntil = UnityEngine.Time.time;
+                            _reverseUntil = Time.time;
                             OnReverseAborted();
                             ApplyInput(0f, 0f, false);
                             return;
@@ -4616,7 +4577,7 @@ namespace Oxide.Plugins
                         if (ArcSweep && !ReverseArcOpen(speed))
                         {
                             Note(string.Format("{0}: obstacle {1} on the reverse arc at {2:0.0} m - reverse aborted", Debug.Id(_bot), _arcWhat, _arcClear));
-                            _reverseUntil = UnityEngine.Time.time;
+                            _reverseUntil = Time.time;
                             OnReverseAborted();
                             ApplyInput(0f, 0f, false);
                             return;
@@ -4630,46 +4591,46 @@ namespace Oxide.Plugins
                     if (Mathf.Abs(headingError) < 60f) _turnSteps = 0;
                     float turnFrom = _turnSteps > 0 ? 75f : 120f;
                     if (ThreePointTurn && AvoidsObstacles && Mathf.Abs(headingError) > turnFrom && Mathf.Abs(speed) < 3f
-                        && UnityEngine.Time.time >= _nextTurnAt && _turnSteps < 4)
+                        && Time.time >= _nextTurnAt && _turnSteps < 4)
                     {
                         float room = Sense(-forward.normalized, 8f).Clear;
                         if (room > 3f)
                         {
                             _turnSteps++;
-                            _reverseUntil = UnityEngine.Time.time + TurnReverseTime;
+                            _reverseUntil = Time.time + TurnReverseTime;
                             _reverseSteer = -Mathf.Sign(headingError);
                             _nextTurnAt = _reverseUntil + 2.5f;
-                            _stuckSince = UnityEngine.Time.time;
+                            _stuckSince = Time.time;
                             Note(string.Format("{0}: target behind ({1:+0;-0} deg) - turning in stages, stage {2}, rear clearance {3:0.0} m",
                                 Debug.Id(_bot), headingError, _turnSteps, room));
                             OnReverseStarted(true);
                             return;
                         }
                     }
-                    if (AvoidsObstacles && Mathf.Abs(speed) < 0.4f && UnityEngine.Time.time - _stuckSince > StuckBeforeReverse)
+                    if (AvoidsObstacles && Mathf.Abs(speed) < 0.4f && Time.time - _stuckSince > StuckBeforeReverse)
                     {
                         if (_chosenClear < _profile.HalfLength + 4f && IsMoving(_chosenVehicle))
                         {
                             ApplyInput(0f, 0f, false);
-                            _stuckSince = UnityEngine.Time.time;
-                            if (UnityEngine.Time.time >= _nextWaitNote)
+                            _stuckSince = Time.time;
+                            if (Time.time >= _nextWaitNote)
                             {
-                                _nextWaitNote = UnityEngine.Time.time + 10f;
+                                _nextWaitNote = Time.time + 10f;
                                 Note(string.Format("{0}: waiting for {1} to pass", Debug.Id(_bot), _chosenVehicle.ShortPrefabName));
                             }
                             return;
                         }
                         _escapeAttempts++;
 
-                        if (_escapeAttempts >= 2 && UnityEngine.Time.time >= _escapeRouteUntil && !KeepToRoad)
+                        if (_escapeAttempts >= 2 && Time.time >= _escapeRouteUntil && !KeepToRoad)
                         {
                             Vector3 open = FindOpenDirection();
                             if (open != Vector3.zero)
                             {
-                                _escapeRouteUntil = UnityEngine.Time.time + 12f;
+                                _escapeRouteUntil = Time.time + 12f;
                                 SetWaypoint(open);
                                 _escapeAttempts = 0;
-                                _stuckSince = UnityEngine.Time.time;
+                                _stuckSince = Time.time;
                                 Note(string.Format("{0}: wedged - moving toward open space via {1}",
                                     Debug.Id(_bot), open));
                                 return;
@@ -4684,7 +4645,7 @@ namespace Oxide.Plugins
                             {
                                 SetWaypoint(side);
                                 _escapeAttempts = 0;
-                                _stuckSince = UnityEngine.Time.time;
+                                _stuckSince = Time.time;
                                 Note(string.Format("{0}: detouring around obstacle via {1}",
                                     Debug.Id(_bot), side));
                                 return;
@@ -4699,7 +4660,7 @@ namespace Oxide.Plugins
                                     Debug.Id(_bot), _escapeAttempts - 1));
                                 _escapeAttempts = 0;
                                 _detourTried = false;
-                                _stuckSince = UnityEngine.Time.time;
+                                _stuckSince = Time.time;
                                 return;
                             }
                             Note(string.Format("{0}: failed to escape after {1} attempts - abandoning vehicle",
@@ -4719,10 +4680,10 @@ namespace Oxide.Plugins
                         RememberBlocked(_vehicle.transform.forward);
                         RememberStuckSpot(_vehicle.transform.position + _vehicle.transform.forward * 4f);
 
-                        _reverseUntil = UnityEngine.Time.time + ReverseDuration;
+                        _reverseUntil = Time.time + ReverseDuration;
                         _reverseSteer = ChooseReverse();
                         if (ThreePointTurn && Mathf.Abs(headingError) > 100f) _reverseSteer = -Mathf.Sign(headingError);
-                        _stuckSince = UnityEngine.Time.time;
+                        _stuckSince = Time.time;
                         Note(string.Format("{0}: blocked by {1} at {2:0.0} m - reversing (attempt {3}), then detour {4:+0;-0} deg",
                             Debug.Id(_bot), _senseHit, clear, _escapeAttempts, _chosenOffset)
                             + string.Format(", rear clearance {0:0.0} m", _reverseClear));
@@ -4848,7 +4809,7 @@ namespace Oxide.Plugins
                 {
                     _waypoint = point;
                     _hasWaypoint = true;
-                    _waypointUntil = UnityEngine.Time.time + 15f;
+                    _waypointUntil = Time.time + 15f;
                 }
 
                 protected int _escapeAttempts;
@@ -4922,8 +4883,8 @@ namespace Oxide.Plugins
 
                 private float GroundLevel(float terrainHere)
                 {
-                    if (_groundLevelFrame == UnityEngine.Time.frameCount) return _groundLevel;
-                    _groundLevelFrame = UnityEngine.Time.frameCount;
+                    if (_groundLevelFrame == Time.frameCount) return _groundLevel;
+                    _groundLevelFrame = Time.frameCount;
                     _groundLevel = terrainHere;
                     Vector3 pos = _vehicle.transform.position;
                     if (Physics.Raycast(pos + Vector3.up * 1.5f, Vector3.down, out RaycastHit hit, 4f, DeckMask,
@@ -4950,7 +4911,7 @@ namespace Oxide.Plugins
 
                 private const float FloorScanReach = 16f;
 
-                private static int _senseMask, _floorMask, _vehicleMask, _contactMask, _touchMask;
+                private static int _senseMask, _floorMask, _vehicleMask, _contactMask;
                 private static int SenseMask => _senseMask != 0 ? _senseMask
                     : _senseMask = LayerMask.GetMask("Terrain", "World", "Construction", "Deployed", "Default", "Tree", "Transparent");
                 private static int FloorMask => _floorMask != 0 ? _floorMask
@@ -4959,8 +4920,6 @@ namespace Oxide.Plugins
                     : _vehicleMask = LayerMask.GetMask("Vehicle Large", "Vehicle Detailed", "Vehicle World");
                 private static int ContactMask => _contactMask != 0 ? _contactMask
                     : _contactMask = LayerMask.GetMask("Terrain", "World", "Construction", "Deployed", "Default");
-                private static int TouchMask => _touchMask != 0 ? _touchMask
-                    : _touchMask = LayerMask.GetMask("World", "Construction", "Deployed", "Default", "Tree", "Transparent", "Vehicle Large", "Vehicle Detailed");
 
                 private static readonly RaycastHit[] _senseHits = new RaycastHit[64];
 
@@ -5237,12 +5196,12 @@ namespace Oxide.Plugins
 
                     float radius = reach + 4f;
                     Vector3 here = _vehicle.transform.position;
-                    if (UnityEngine.Time.time >= _nearVehiclesUntil || _nearVehiclesRadius < radius + Vector3.Distance(here, _nearVehiclesAt))
+                    if (Time.time >= _nearVehiclesUntil || _nearVehiclesRadius < radius + Vector3.Distance(here, _nearVehiclesAt))
                     {
                         _nearVehicles.Clear();
                         _nearVehiclesRadius = Mathf.Max(radius, 34f) + Mathf.Max(8f, 2f * Mathf.Abs(GetSpeed()) * NearVehiclesRefresh);
                         _nearVehiclesAt = here;
-                        _nearVehiclesUntil = UnityEngine.Time.time + NearVehiclesRefresh;
+                        _nearVehiclesUntil = Time.time + NearVehiclesRefresh;
                         Vis.Entities(here, _nearVehiclesRadius, _nearVehicles, VehicleMask, QueryTriggerInteraction.Ignore);
                     }
                     for (int i = 0; i < _nearVehicles.Count; i++)
@@ -5295,7 +5254,7 @@ namespace Oxide.Plugins
                 {
                     center = extents = Vector3.zero;
                     if (balloon.net == null) return false;
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     ulong id = balloon.net.ID.Value;
                     if (!_balloonShapes.TryGetValue(id, out BalloonShape shape) || now - shape.At >= BalloonShapeRefresh)
                     {
@@ -5375,7 +5334,7 @@ namespace Oxide.Plugins
                     if (_vehicle == null) return;
                     _ownBody = _vehicle.GetComponent<Rigidbody>();
                     _ownRoots.Add(_vehicle.transform.root);
-                    _nextOwnRefresh = UnityEngine.Time.time + 5f;
+                    _nextOwnRefresh = Time.time + 5f;
 
                     foreach (Collider c in _vehicle.GetComponentsInChildren<Collider>()) _ownColliders.Add(c);
                     if (_vehicle is ModularCar car)
@@ -5401,7 +5360,7 @@ namespace Oxide.Plugins
                     if (_ownBody != null && collider.attachedRigidbody == _ownBody) return true;
                     if (_ownRoots.Contains(collider.transform.root)) return true;
 
-                    if (UnityEngine.Time.time >= _nextOwnRefresh)
+                    if (Time.time >= _nextOwnRefresh)
                     {
                         CollectOwnColliders();
                         return _ownColliders.Contains(collider) || _ownRoots.Contains(collider.transform.root);
@@ -5448,13 +5407,13 @@ namespace Oxide.Plugins
                 protected void RememberBlocked(Vector3 dir)
                 {
                     if (dir.sqrMagnitude < 0.001f) return;
-                    _blockedSectors[SectorOf(dir)] = UnityEngine.Time.time + BlockMemory;
+                    _blockedSectors[SectorOf(dir)] = Time.time + BlockMemory;
                 }
 
                 protected bool IsBlocked(Vector3 dir)
                 {
                     if (!_blockedSectors.TryGetValue(SectorOf(dir), out float until)) return false;
-                    if (UnityEngine.Time.time >= until)
+                    if (Time.time >= until)
                     {
                         _blockedSectors.Remove(SectorOf(dir));
                         return false;
@@ -5466,8 +5425,8 @@ namespace Oxide.Plugins
 
                 private float ChooseHeading(float headingErrorToTarget, float speed)
                 {
-                    if (UnityEngine.Time.time < _nextFanAt) return headingErrorToTarget + _chosenOffset;
-                    _nextFanAt = UnityEngine.Time.time + FanInterval;
+                    if (Time.time < _nextFanAt) return headingErrorToTarget + _chosenOffset;
+                    _nextFanAt = Time.time + FanInterval;
 
                     float reach = Mathf.Clamp(speed * speed / 6f + SenseExtra + 6f, 8f, 30f);
                     Vector3 forward = _vehicle.transform.forward;
@@ -5579,7 +5538,7 @@ namespace Oxide.Plugins
 
                 private bool RearBlocked(Vector3 forward, float speed)
                 {
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     bool fresh = _rearFor != _reverseUntil;
                     if (!fresh && now < _rearCheckAt) return _rearBlocked;
                     _rearCheckAt = now + 0.2f;
@@ -5735,7 +5694,7 @@ namespace Oxide.Plugins
 
                 private bool ReverseArcOpen(float speed)
                 {
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     bool fresh = _arcFor != _reverseUntil;
                     if (!fresh && now < _arcCheckAt) return _arcOpen;
                     _arcCheckAt = now + 0.2f;
@@ -5768,7 +5727,7 @@ namespace Oxide.Plugins
                 private float ForwardArcSteer(float steer, float speed, float headingError, Vector3 forward, out bool stop)
                 {
                     stop = false;
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     float need = 0.6f + Mathf.Max(0f, speed) * 0.8f;
                     float fraction = steer / SteerMaxPerFrame;
                     if (now >= _arcForwardAt)
@@ -5812,7 +5771,7 @@ namespace Oxide.Plugins
                 private BaseVehicle _finalVehicle;
                 private bool FinalApproachBlocked(Vector3 forward, Vector3 flatToTarget, float headingError, float distance, float speed)
                 {
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     if (now >= _finalSenseAt)
                     {
                         _finalSenseAt = now + FanInterval;
@@ -5878,9 +5837,9 @@ namespace Oxide.Plugins
                 {
                     float lookAhead = AimLookAhead(speed);
                     if (!AimClearPath || _route.Count == 0) return AimAlong(pos, lookAhead);
-                    if (UnityEngine.Time.time >= _aimCheckAt)
+                    if (Time.time >= _aimCheckAt)
                     {
-                        _aimCheckAt = UnityEngine.Time.time + AimCheckInterval;
+                        _aimCheckAt = Time.time + AimCheckInterval;
                         _aimShare = AimShares[AimShares.Length - 1];
                         for (int i = 0; i < AimShares.Length; i++)
                         {
@@ -6058,7 +6017,7 @@ namespace Oxide.Plugins
                     if (wasMounted && _seat != null && !_seat.AnyMounted())
                     {
                         _seat.MountPlayer(_bot);
-                        _mountedAt = UnityEngine.Time.time;
+                        _mountedAt = Time.time;
                         return _bot.GetMounted() == _seat;
                     }
                     return true;
@@ -6117,15 +6076,15 @@ namespace Oxide.Plugins
                     if (Vector3.Distance(pos, _lastPos) > 1f)
                     {
                         _lastPos = pos;
-                        _stuckSince = UnityEngine.Time.time;
+                        _stuckSince = Time.time;
                         _escapeAttempts = 0;
                         _detourTried = false;
                         _remountAttempts = 0;
                         return;
                     }
-                    if (UnityEngine.Time.time - _stuckSince > 6f)
+                    if (Time.time - _stuckSince > 6f)
                     {
-                        _stuckSince = UnityEngine.Time.time;
+                        _stuckSince = Time.time;
                     }
                 }
 
@@ -6239,8 +6198,8 @@ namespace Oxide.Plugins
                 protected override bool PreDriveTick()
                 {
                     if (_vehicle == null) return true;
-                    if (UnityEngine.Time.time < _nextGroundNote) return true;
-                    _nextGroundNote = UnityEngine.Time.time + 2f;
+                    if (Time.time < _nextGroundNote) return true;
+                    _nextGroundNote = Time.time + 2f;
 
                     int contacts = GroundContacts();
 
@@ -6259,13 +6218,13 @@ namespace Oxide.Plugins
 
                     if (contacts <= 1 && Mathf.Abs(GetSpeed()) < 0.5f)
                     {
-                        _hangingSince = _hangingSince > 0f ? _hangingSince : UnityEngine.Time.time;
+                        _hangingSince = _hangingSince > 0f ? _hangingSince : Time.time;
                         RememberBlocked(_vehicle.transform.forward);
                         bool pushed = PushVehicle(2);
                         Note(string.Format("{0}: chassis grounded (supports {1}/4) - {2}",
                             Debug.Id(_bot), contacts, pushed ? "pushing" : "failed to push"));
 
-                        if (UnityEngine.Time.time - _hangingSince > 5f)
+                        if (Time.time - _hangingSince > 5f)
                         {
                             _hangingSince = 0f;
                             if (UprightVehicle())
@@ -6426,12 +6385,12 @@ namespace Oxide.Plugins
 
                 private void UpdateGait()
                 {
-                    if (UnityEngine.Time.time < _nextGaitChange) return;
+                    if (Time.time < _nextGaitChange) return;
                     RidableHorse.GaitType want = WantedGait();
                     if (_horse.currentGait < want) _horse.IncrementGait(false);
                     else if (_horse.currentGait > want) _horse.RetrogradeGait();
                     else return;
-                    _nextGaitChange = UnityEngine.Time.time + GaitChangeInterval;
+                    _nextGaitChange = Time.time + GaitChangeInterval;
                 }
 
                 private RidableHorse.GaitType WantedGait()
@@ -6544,8 +6503,8 @@ namespace Oxide.Plugins
 
                 protected float LaneHeading(float fanHeading)
                 {
-                    if (_laneFrame == UnityEngine.Time.frameCount) return _laneDirect ? _laneHeading : fanHeading;
-                    _laneFrame = UnityEngine.Time.frameCount;
+                    if (_laneFrame == Time.frameCount) return _laneDirect ? _laneHeading : fanHeading;
+                    _laneFrame = Time.frameCount;
                     _laneDirect = false;
                     _laneSegment = -1;
                     if (_vehicle == null || _profile == null || !AvoidsObstacles || DistanceToEnd < FinalApproach) return fanHeading;
@@ -6560,7 +6519,7 @@ namespace Oxide.Plugins
                     float error = Vector3.SignedAngle(forward, to, Vector3.up);
                     if (Mathf.Abs(error) > FanHalfAngle && FollowTarget != null) return fanHeading;
                     float look = Mathf.Clamp(error, -FanHalfAngle, FanHalfAngle);
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     if (now >= _laneSenseAt)
                     {
                         _laneSenseAt = now + FanInterval;
@@ -6770,9 +6729,9 @@ namespace Oxide.Plugins
 
                 protected override bool PreDriveTick()
                 {
-                    if (_motorBoat != null && UnityEngine.Time.time >= _nextEngineCheck)
+                    if (_motorBoat != null && Time.time >= _nextEngineCheck)
                     {
-                        _nextEngineCheck = UnityEngine.Time.time + 1f;
+                        _nextEngineCheck = Time.time + 1f;
                         _motorBoat.DriverHeartbeat();
                         if (!_motorBoat.HasFlag(BaseEntity.Flags.On)) _motorBoat.EngineToggle(true);
                     }
@@ -6792,7 +6751,7 @@ namespace Oxide.Plugins
                 {
                     Rigidbody body = _vehicle.rigidBody;
                     Buoyancy buoyancy = _motorBoat.buoyancy;
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     Vector3 position = _vehicle.transform.position;
                     if (_nudges > 0 && (now - _lastNudgeAt > HungEpisodeTime
                                         || new Vector2(position.x - _hungAt.x, position.z - _hungAt.z).magnitude > HungEpisodeMove))
@@ -6849,7 +6808,7 @@ namespace Oxide.Plugins
                 private int _debrisNudges;
                 private void WatchDebris()
                 {
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     if (now < _debrisNextCheck) return;
                     _debrisNextCheck = now + DebrisCheckEvery;
                     if (Mathf.Abs(DesiredThrottle) >= 0.5f) _debrisGasAt = now;
@@ -7048,7 +7007,7 @@ namespace Oxide.Plugins
                     if (GetSpeed() > 0.6f) { _shallowCount = 0; _unshallowing = false; return true; }
 
                     float depth = WaterLevel.GetOverallWaterDepth(pos, waves: false, volumes: true);
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
 
                     if (_unshallowing)
                     {
@@ -7166,7 +7125,7 @@ namespace Oxide.Plugins
                 private void TickLanding()
                 {
                     if (!_landAtEnd || Landed) return;
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     if (!_landing)
                     {
                         if (!Arrived) return;
@@ -7266,13 +7225,13 @@ namespace Oxide.Plugins
                 protected float RollTo(float wantBank)
                 {
                     float bank = Bank;
-                    if (_bankFrame != UnityEngine.Time.frameCount)
+                    if (_bankFrame != Time.frameCount)
                     {
-                        float dt = Mathf.Max(0.005f, UnityEngine.Time.deltaTime);
+                        float dt = Mathf.Max(0.005f, Time.deltaTime);
                         float rate = _bankFrame < 0 ? 0f : (bank - _prevBank) / dt;
                         _bankRate = Mathf.Lerp(_bankRate, rate, 0.3f);
                         _prevBank = bank;
-                        _bankFrame = UnityEngine.Time.frameCount;
+                        _bankFrame = Time.frameCount;
                     }
                     float error = bank - wantBank;
                     if (Mathf.Abs(error) < 0.02f && Mathf.Abs(_bankRate) < 0.05f) return 0f;
@@ -7367,7 +7326,7 @@ namespace Oxide.Plugins
 
                 protected override float SteerFor(float headingError, float speed)
                 {
-                    _yawFrame = UnityEngine.Time.frameCount;
+                    _yawFrame = Time.frameCount;
                     _yawCommand = YawCommand(headingError);
                     return _yawCommand * SteerMaxPerFrame;
                 }
@@ -7429,7 +7388,7 @@ namespace Oxide.Plugins
                         _followVel = Vector3.zero;
                         return Vector3.zero;
                     }
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     Vector3 pos = target.transform.position;
                     if (!ReferenceEquals(target, _followVelOf))
                     {
@@ -7486,7 +7445,7 @@ namespace Oxide.Plugins
                     move += FollowVelocity() + FollowDrift(pos, target);
                     TargetSpeed = Vector3.Dot(move, forward);
                     _wantSide = Vector3.Dot(move, right);
-                    _wantSideFrame = UnityEngine.Time.frameCount;
+                    _wantSideFrame = Time.frameCount;
                     ApplyInput(0f, steer, false);
                     return true;
                 }
@@ -7507,7 +7466,7 @@ namespace Oxide.Plugins
                 {
                     if (_vehicle == null) { PushPlayerInput(0, Vector3.zero); return; }
 
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     float dt = Mathf.Clamp(now - _lastAirAt, 0.005f, 0.25f);
                     _lastAirAt = now;
                     _airDt = dt;
@@ -7528,7 +7487,7 @@ namespace Oxide.Plugins
                     }
                     else _yawKick += (40f - _yawKick) * Mathf.Min(1f, dt / 20f);
                     _prevYawRate = yawRate;
-                    float yaw = _yawFrame == UnityEngine.Time.frameCount ? _yawCommand : HoverYaw(pos);
+                    float yaw = _yawFrame == Time.frameCount ? _yawCommand : HoverYaw(pos);
                     if (_altitude < 3f) yaw = 0f;
                     float press = Mathf.Max(YawButton, Mathf.Min(0.7f, 0.6f * _yawKick * dt * YawGain()));
                     float release = press * 0.5f;
@@ -7562,7 +7521,7 @@ namespace Oxide.Plugins
                         tiltRate = PitchOverrideRate;
                     }
                     _tilt = Mathf.MoveTowards(_tilt, wantTilt, tiltRate * dt);
-                    float wantSide = _wantSideFrame == UnityEngine.Time.frameCount ? _wantSide : 0f;
+                    float wantSide = _wantSideFrame == Time.frameCount ? _wantSide : 0f;
                     float wantBank = Mathf.Clamp((side - wantSide) * SideSlipBank - (SideFeedForward ? BankForSideSpeed(wantSide) : 0f), -MaxSideBank, MaxSideBank);
 
                     PushPlayerInput(buttons, new Vector3(RollTo(wantBank), PitchFor(_tilt), 0f));
@@ -7703,7 +7662,7 @@ namespace Oxide.Plugins
                 private const float ObstacleHold = 3f;
                 private float ObstacleTop(Vector3 pos, Vector3 dir)
                 {
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     if (now >= _obstacleRoll)
                     {
                         _obstacleTop = now < _obstacleRoll + ObstacleHold ? _obstacleNow : float.MinValue;
@@ -7927,7 +7886,7 @@ namespace Oxide.Plugins
                     if (!Tried(current)) _orbitTried.Add(current);
                     if (float.IsNaN(_orbitBase)) _orbitBase = current;
                     _orbitTry++;
-                    _orbitUntil = UnityEngine.Time.time + RocketOrbitTime;
+                    _orbitUntil = Time.time + RocketOrbitTime;
                     if (PickOrbitBearing(pos, current, out float bearing))
                     {
                         _orbitBearing = bearing;
@@ -8027,19 +7986,19 @@ namespace Oxide.Plugins
 
                 protected override Vector3 FollowDrift(Vector3 pos, Vector3 target)
                 {
-                    if (float.IsNaN(_orbitBearing) || !_hasFireTarget || _attack == null || UnityEngine.Time.time >= _orbitUntil) return Vector3.zero;
+                    if (float.IsNaN(_orbitBearing) || !_hasFireTarget || _attack == null || Time.time >= _orbitUntil) return Vector3.zero;
                     Vector3 from = pos - _fireAt;
                     from.y = 0f;
                     float radius = from.magnitude;
                     if (radius < 10f) return Vector3.zero;
                     float delta = Mathf.DeltaAngle(Mathf.Atan2(from.x, from.z) * Mathf.Rad2Deg, _orbitBearing);
                     if (Mathf.Abs(delta) < 3f) return Vector3.zero;
-                    _orbitDriftFrame = UnityEngine.Time.frameCount;
+                    _orbitDriftFrame = Time.frameCount;
                     Vector3 tangent = Vector3.Cross(Vector3.up, from / radius);
                     return tangent * Mathf.Clamp(delta * Mathf.Deg2Rad * radius * 0.4f, -RocketOrbitSpeed, RocketOrbitSpeed);
                 }
 
-                private bool OrbitDrifting => _orbitDriftFrame == UnityEngine.Time.frameCount;
+                private bool OrbitDrifting => _orbitDriftFrame == Time.frameCount;
                 protected override bool SideFeedForward => OrbitDrifting || base.SideFeedForward;
                 protected override float MaxSideBank => OrbitDrifting ? Mathf.Max(base.MaxSideBank, RocketOrbitBank) : base.MaxSideBank;
 
@@ -8058,9 +8017,9 @@ namespace Oxide.Plugins
                     if (keep <= 0f || !_hasFireTarget || !_rocketsReady || _attack == null) return keep;
                     float height = _attack.transform.position.y - _fireAt.y;
                     if (height <= 0f) return keep;
-                    if (_keepFrame != UnityEngine.Time.frameCount || height != _keepHeight)
+                    if (_keepFrame != Time.frameCount || height != _keepHeight)
                     {
-                        _keepFrame = UnityEngine.Time.frameCount;
+                        _keepFrame = Time.frameCount;
                         _keepHeight = height;
                         _keepNeed = StandoffFor(height);
                     }
@@ -8140,7 +8099,7 @@ namespace Oxide.Plugins
 
                 private void TryFlares()
                 {
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     if (now < _nextFlare || now < _nextSamScan) return;
                     _nextSamScan = now + SamScanInterval;
 
@@ -8162,7 +8121,7 @@ namespace Oxide.Plugins
                     Pool.FreeUnmanaged(ref sams);
                     if (hunter == null) return;
 
-                    _nextFlare = UnityEngine.Time.time + FlareCooldown;
+                    _nextFlare = Time.time + FlareCooldown;
                     if (_attack.GetRockets() != null && _attack.GetRockets().TryFireFlare())
                         Note(string.Format("{0}: tracked by SAM site {1} at {2:0} m - deployed flare",
                             Debug.Id(_bot), hunter.ShortPrefabName, Vector3.Distance(hunter.transform.position, pos)));
@@ -8171,7 +8130,7 @@ namespace Oxide.Plugins
                 protected override bool PitchOverride(Vector3 velocity, out float noseDown)
                 {
                     bool diving = _rocketAiming;
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     float dt = Mathf.Clamp(now - _pitchAt, 0f, 0.25f);
                     _pitchAt = now;
                     _recovering = false;
@@ -8280,8 +8239,8 @@ namespace Oxide.Plugins
 
                 private void TryRockets()
                 {
-                    if (!_hasFireTarget || UnityEngine.Time.time < _nextProjection) return;
-                    _nextProjection = UnityEngine.Time.time + 0.1f;
+                    if (!_hasFireTarget || Time.time < _nextProjection) return;
+                    _nextProjection = Time.time + 0.1f;
 
                     AttackHelicopterRockets rockets = _attack.GetRockets();
                     if (rockets == null) return;
@@ -8304,18 +8263,18 @@ namespace Oxide.Plugins
                     if (_rocketAiming && miss > RocketHitRadius && Mathf.Abs(RocketAimNose(rockets) - NoseDown) < 1f
                         && Vector3.Distance(hit, pos) < distance - RocketHitRadius && hit.y - TerrainMeta.HeightMap.GetHeight(hit) > 2f)
                         _diveLineBlocked = true;
-                    if (miss > RocketHitRadius || UnityEngine.Time.time < _nextRocket || !rockets.CanFireRocket) return;
+                    if (miss > RocketHitRadius || Time.time < _nextRocket || !rockets.CanFireRocket) return;
                     if (_rocketAiming && miss > RocketTightRadius && (float.IsNaN(prevMiss) || miss < prevMiss - RocketSettleStep)
-                        && !DiveEnding(UnityEngine.Time.time)) return;
+                        && !DiveEnding(Time.time)) return;
                     if (Vector3.Distance(hit, pos) < RocketMinRange) return;
-                    if (!RocketLineClear(rockets, hit))
+                    if (!RocketLineClear(rockets))
                     {
                         if (_rocketAiming) _diveLineBlocked = true;
                         return;
                     }
 
-                    _nextRocket = UnityEngine.Time.time + RocketCooldown;
-                    _diveBlockedUntil = UnityEngine.Time.time + RocketDivePause;
+                    _nextRocket = Time.time + RocketCooldown;
+                    _diveBlockedUntil = Time.time + RocketDivePause;
                     if (rockets.TryFireRocket(_bot))
                     {
                         _diveFired = true;
@@ -8337,7 +8296,7 @@ namespace Oxide.Plugins
                 private static readonly int RocketLineMask = LayerMask.GetMask("Terrain", "World", "Construction", "Deployed", "Default", "Tree");
                 private float _nextLineNote;
 
-                private bool RocketLineClear(AttackHelicopterRockets rockets, Vector3 hit)
+                private bool RocketLineClear(AttackHelicopterRockets rockets)
                 {
                     Transform[] muzzles = rockets.rocketMuzzlePositions;
                     if (muzzles == null || muzzles.Length < 2 || muzzles[0] == null || muzzles[1] == null
@@ -8349,9 +8308,9 @@ namespace Oxide.Plugins
                         rockets.leftSide = !rockets.leftSide;
                         return true;
                     }
-                    if (UnityEngine.Time.time >= _nextLineNote)
+                    if (Time.time >= _nextLineNote)
                     {
-                        _nextLineNote = UnityEngine.Time.time + 5f;
+                        _nextLineNote = Time.time + 5f;
                         Note(string.Format("{0}: rocket line of fire blocked ({1}) - not firing", Debug.Id(_bot), block.collider != null
                             ? string.Format("{0} at {1:0} m", block.collider.name, Vector3.Distance(block.point, muzzles[next].position)) : "off target"));
                     }
@@ -8656,8 +8615,8 @@ namespace Oxide.Plugins
 
                     if (pos.y - bottom < BottomClearance)
                     {
-                        if (_agroundSince <= 0f) { _agroundSince = UnityEngine.Time.time; _pushTried = false; }
-                        float aground = UnityEngine.Time.time - _agroundSince;
+                        if (_agroundSince <= 0f) { _agroundSince = Time.time; _pushTried = false; }
+                        float aground = Time.time - _agroundSince;
 
                         if (aground > 10f && !_pushTried)
                         {
@@ -8684,9 +8643,9 @@ namespace Oxide.Plugins
                             buttons |= Mathf.Abs(heading) < 60f ? (int)BUTTON.FORWARD : (int)BUTTON.BACKWARD;
                             PushPlayerInput(buttons, Vector3.zero);
 
-                            if (UnityEngine.Time.time >= _nextSubNote)
+                            if (Time.time >= _nextSubNote)
                             {
-                                _nextSubNote = UnityEngine.Time.time + 2f;
+                                _nextSubNote = Time.time + 2f;
                                 Note(string.Format("{0}: seabed clearance only {1:0.0} m - moving deeper",
                                     Debug.Id(_bot), pos.y - bottom));
                             }
@@ -8841,8 +8800,8 @@ namespace Oxide.Plugins
                     if (Mathf.Abs(_train.GetTrackSpeed()) < 0.3f
                         && _train.CurThrottleSetting != TrainEngine.EngineSpeeds.Zero)
                     {
-                        if (_stoodSince <= 0f) _stoodSince = UnityEngine.Time.time;
-                        float stood = UnityEngine.Time.time - _stoodSince;
+                        if (_stoodSince <= 0f) _stoodSince = Time.time;
+                        float stood = Time.time - _stoodSince;
                         if (stood > BlockedGiveUp)
                         {
                             _stoodSince = 0f;
@@ -8852,10 +8811,10 @@ namespace Oxide.Plugins
                     }
                     else _stoodSince = 0f;
 
-                    if (_leverPressed && UnityEngine.Time.time >= _leverUntil)
+                    if (_leverPressed && Time.time >= _leverUntil)
                     {
                         _leverPressed = false;
-                        _leverUntil = UnityEngine.Time.time + LeverPressTime;
+                        _leverUntil = Time.time + LeverPressTime;
                         PushPlayerInput(SideButton(), Vector3.zero);
                         return false;
                     }
@@ -8869,7 +8828,7 @@ namespace Oxide.Plugins
                     _side = SideForRoute();
                     int buttons = SideButton();
 
-                    if (UnityEngine.Time.time < _leverUntil && !_leverPressed)
+                    if (Time.time < _leverUntil && !_leverPressed)
                     {
                         PushPlayerInput(buttons, Vector3.zero);
                         return;
@@ -8883,7 +8842,7 @@ namespace Oxide.Plugins
                     if (want != now)
                     {
                         _leverPressed = true;
-                        _leverUntil = UnityEngine.Time.time + LeverPressTime;
+                        _leverUntil = Time.time + LeverPressTime;
                     }
 
                     PushPlayerInput(buttons, Vector3.zero);
@@ -9136,7 +9095,7 @@ namespace Oxide.Plugins
                     if (engine == null) continue;
                     engines++;
 
-                    Rust.Modular.EngineStorage storage = engine.GetContainer() as Rust.Modular.EngineStorage;
+                    EngineStorage storage = engine.GetContainer() as EngineStorage;
                     if (storage?.inventory == null || storage.slotTypes == null) continue;
 
                     for (int i = 0; i < storage.inventory.capacity && i < storage.slotTypes.Length; i++)
@@ -9164,16 +9123,16 @@ namespace Oxide.Plugins
                     : $"engine assembled ({filled} parts)";
             }
 
-            private static ItemDefinition FindEnginePart(Rust.Modular.EngineStorage.EngineItemTypes type)
+            private static ItemDefinition FindEnginePart(EngineStorage.EngineItemTypes type)
             {
                 string name;
                 switch (type)
                 {
-                    case Rust.Modular.EngineStorage.EngineItemTypes.Crankshaft: name = "crankshaft"; break;
-                    case Rust.Modular.EngineStorage.EngineItemTypes.Carburetor: name = "carburetor"; break;
-                    case Rust.Modular.EngineStorage.EngineItemTypes.SparkPlug:  name = "sparkplug";  break;
-                    case Rust.Modular.EngineStorage.EngineItemTypes.Piston:     name = "piston";     break;
-                    case Rust.Modular.EngineStorage.EngineItemTypes.Valve:      name = "valve";      break;
+                    case EngineStorage.EngineItemTypes.Crankshaft: name = "crankshaft"; break;
+                    case EngineStorage.EngineItemTypes.Carburetor: name = "carburetor"; break;
+                    case EngineStorage.EngineItemTypes.SparkPlug:  name = "sparkplug";  break;
+                    case EngineStorage.EngineItemTypes.Piston:     name = "piston";     break;
+                    case EngineStorage.EngineItemTypes.Valve:      name = "valve";      break;
                     default: return null;
                 }
                 for (int tier = 3; tier >= 1; tier--)
@@ -9197,7 +9156,6 @@ namespace Oxide.Plugins
 
                 int flareCount = rockets.flareItemDef != null ? AddAmmo(rockets.inventory, rockets.flareItemDef, 6) : 0;
 
-                int turretAmmo = 0;
                 string weaponName = "none";
                 AttackHelicopterTurret turret = heli.GetTurret();
                 if (turret?.inventory != null)
@@ -9386,8 +9344,7 @@ namespace Oxide.Plugins
                 _railSplines.Clear();
                 _railBounds.Clear();
 
-                int links = 0, forks = 0;
-                foreach (TrainTrackSpline spline in UnityEngine.Object.FindObjectsByType<TrainTrackSpline>(FindObjectsSortMode.InstanceID))
+                foreach (TrainTrackSpline spline in Engine.Object.FindObjectsByType<TrainTrackSpline>(FindObjectsSortMode.InstanceID))
                 {
                     if (spline == null || spline.points == null || spline.points.Length < 2) continue;
                     RailLinks item = new RailLinks();
@@ -9395,8 +9352,6 @@ namespace Oxide.Plugins
                     item.Length = data != null ? data.Length : 0f;
                     CollectTracks(spline.nextTracks, item.Next);
                     CollectTracks(spline.prevTracks, item.Prev);
-                    links += item.Next.Count + item.Prev.Count;
-                    if (item.Next.Count > 1 || item.Prev.Count > 1) forks++;
                     _railGraph[spline] = item;
                     _railSplines.Add(spline);
 
@@ -9491,7 +9446,7 @@ namespace Oxide.Plugins
 
             #endregion
 
-            #region Состояние «еду»
+            #region Состояние "еду"
 
             public class DriveState : FSM.RouterState
             {
@@ -9559,7 +9514,7 @@ namespace Oxide.Plugins
                     if (_phase != Phase.Drive || _pilot == null || _pilot is AirVehicleController) return true;
                     if (_haltedAt < 0f)
                     {
-                        _haltedAt = UnityEngine.Time.time;
+                        _haltedAt = Time.time;
                         _pilot.Halt();
                         Note(string.Format("{0}: stopping the vehicle to leave it", Debug.Id(Owner)));
                     }
@@ -9618,11 +9573,11 @@ namespace Oxide.Plugins
 
                 private BaseVehicle PickVehicle()
                 {
-                    if (UnityEngine.Time.time < _pickedUntil
+                    if (Time.time < _pickedUntil
                         && (_pickedNone || _picked != null && !_picked.IsDestroyed && HasFreeDriverSeat(_picked, Owner))) return _picked;
                     _picked = ReachableVehicle();
                     _pickedNone = _picked == null;
-                    _pickedUntil = UnityEngine.Time.time + PickHold;
+                    _pickedUntil = Time.time + PickHold;
                     return _picked;
                 }
 
@@ -9809,7 +9764,7 @@ namespace Oxide.Plugins
                         return ResponseFromUpdateState.Failure;
                     }
 
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     if (FlatDistance(Owner.transform.position, _approach) <= EntryReach)
                     {
                         Stop();
@@ -9905,11 +9860,11 @@ namespace Oxide.Plugins
                 private ResponseFromUpdateState TickAir(AirVehicleController air)
                 {
                     if (air.Landed) return EndTrip("landed");
-                    if (UnityEngine.Time.time - _phaseSince <= _timeLimit) return ResponseFromUpdateState.NONE;
+                    if (Time.time - _phaseSince <= _timeLimit) return ResponseFromUpdateState.NONE;
                     if (!_landingOnTimeout)
                     {
                         _landingOnTimeout = true;
-                        _phaseSince = UnityEngine.Time.time;
+                        _phaseSince = Time.time;
                         Note(string.Format("{0}: trip exceeded {1:0} s - landing where we are", Debug.Id(Owner), _timeLimit));
                         LandNear(air, Owner.transform.position);
                         return ResponseFromUpdateState.NONE;
@@ -9925,7 +9880,7 @@ namespace Oxide.Plugins
                     return velocity.magnitude < StoppedSpeed;
                 }
 
-                private bool ReadyToLeave() => Stopped() || UnityEngine.Time.time - _haltedAt >= LeaveWait;
+                private bool ReadyToLeave() => Stopped() || Time.time - _haltedAt >= LeaveWait;
 
                 private ResponseFromUpdateState TickDrive()
                 {
@@ -9933,7 +9888,7 @@ namespace Oxide.Plugins
                     if (_pilot is AirVehicleController air) return TickAir(air);
                     if (_pilot.Arrived)
                     {
-                        if (_haltedAt < 0f) _haltedAt = UnityEngine.Time.time;
+                        if (_haltedAt < 0f) _haltedAt = Time.time;
                         if (!ReadyToLeave()) return ResponseFromUpdateState.NONE;
                         return EndTrip("arrived");
                     }
@@ -9944,13 +9899,13 @@ namespace Oxide.Plugins
                         if (_bestLeft < float.MaxValue) _bestLeft = RemainingPath();
                     }
                     if (Stalled(RemainingPath())) return EndTrip($"no progress along the route for {NoProgressGiveUp:0} s");
-                    if (UnityEngine.Time.time - _phaseSince > _timeLimit) return EndTrip($"trip exceeded {_timeLimit:0} s");
+                    if (Time.time - _phaseSince > _timeLimit) return EndTrip($"trip exceeded {_timeLimit:0} s");
                     return ResponseFromUpdateState.NONE;
                 }
 
                 private bool Stalled(float left)
                 {
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     if (left < _bestLeft - ProgressStep)
                     {
                         _bestLeft = left;
@@ -9985,7 +9940,7 @@ namespace Oxide.Plugins
                 private void SetPhase(Phase phase)
                 {
                     _phase = phase;
-                    _phaseSince = UnityEngine.Time.time;
+                    _phaseSince = Time.time;
                     _bestLeft = float.MaxValue;
                     _finalStepSince = -1f;
                     _haltedAt = -1f;
@@ -10063,9 +10018,9 @@ namespace Oxide.Plugins
                         if (AimsForwardWhenIdle) AimForward();
                         return ResponseFromUpdateState.NONE;
                     }
-                    if (UnityEngine.Time.time >= _nextSearch)
+                    if (Time.time >= _nextSearch)
                     {
-                        _nextSearch = UnityEngine.Time.time + 0.5f;
+                        _nextSearch = Time.time + 0.5f;
                         _target = FindSeatedTarget();
                         if (_target != null) OnSeatedEngage(_target);
                     }
@@ -10107,7 +10062,7 @@ namespace Oxide.Plugins
                     if (toTarget.sqrMagnitude < 0.01f || toTarget.sqrMagnitude > range * range) return;
                     Vector3 direction = toTarget.normalized;
                     gun.aimDir = Vector3.RotateTowards(gun.aimDir, AimConeUtil.GetModifiedAimConeDirection(gun.aiAccuracy, direction), MathF.PI * 7f / 240f, 0f);
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     if (now - _burstAt > PTBoatTurret.ai_burst_length + PTBoatTurret.ai_time_between_bursts && ClearShot(muzzle, aim, gun)) _burstAt = now;
                     if (now < _burstAt + PTBoatTurret.ai_burst_length && now - _shotAt >= PTBoatTurret.ai_fire_rate
                         && Vector3.Dot(gun.muzzle.forward, direction) >= 0.9f)
@@ -10169,7 +10124,6 @@ namespace Oxide.Plugins
                 private Parachute _parachute;
                 private ulong _skin;
                 private int _jumps;
-                private float _jumpedAt;
                 private bool _landing;
                 private bool _settle;
                 private Func<bool> _useNavMesh;
@@ -10240,7 +10194,6 @@ namespace Oxide.Plugins
                     if (_bot.isMounted)
                     {
                         _parachute = parachute;
-                        _jumpedAt = UnityEngine.Time.time;
                         IgnoreBotParachutes(parachute);
                         _bot.SendNetworkUpdate();
                         if (!_bot.IsInvoking(CheckChuteLanding)) _bot.InvokeRepeating(CheckChuteLanding, ChuteLandStep, ChuteLandStep);
@@ -10344,7 +10297,6 @@ namespace Oxide.Plugins
                     _settle = false;
                     if (_jumps == 1 && height > 15f)
                     {
-                        float flown = UnityEngine.Time.time - _jumpedAt;
                         if (rejump != null) rejump();
                         else DoJump(_skin, null, null, false, _useNavMesh);
                         if (IsParachuting) return;
@@ -10441,7 +10393,7 @@ namespace Oxide.Plugins
                     Steer();
                     if (_chuteLandMask == 0) _chuteLandMask = LayerMask.GetMask("Terrain", "World", "Construction", "Tree");
                     Vector3 position = _bot.transform.position;
-                    bool near = Physics.SphereCast(position + Vector3.up, 0.5f, Vector3.down, out RaycastHit below, 0.5f + ChuteLandHeight,
+                    bool near = Physics.SphereCast(position + Vector3.up, 0.5f, Vector3.down, out _, 0.5f + ChuteLandHeight,
                         _chuteLandMask, QueryTriggerInteraction.Ignore);
                     if (!near && _parachute != null && _parachute.rigidBody != null)
                     {
@@ -10449,7 +10401,7 @@ namespace Oxide.Plugins
                         drift.y = 0f;
                         float run = drift.magnitude * ChuteLandStep * 2f + 0.5f;
                         if (drift.sqrMagnitude > 0.25f)
-                            near = Physics.Raycast(position + Vector3.up * 0.3f, drift.normalized, out below, run, _chuteLandMask, QueryTriggerInteraction.Ignore);
+                            near = Physics.Raycast(position + Vector3.up * 0.3f, drift.normalized, out _, run, _chuteLandMask, QueryTriggerInteraction.Ignore);
                     }
                     if (!near) return;
                     Vector3 ground = CoreEx.GroundPosition(position);
@@ -10547,7 +10499,7 @@ namespace Oxide.Plugins
                 public Vector3 RocketLead(AttackHelicopter heli, AttackHelicopterRockets rockets, BasePlayer target)
                 {
                     Vector3 position = target.transform.position;
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     if (_leadTarget != target || now - _leadAt > 2f) _leadVelocity = Vector3.zero;
                     else if (now - _leadAt >= 0.2f)
                     {
@@ -10680,6 +10632,8 @@ namespace Oxide.Plugins
 
             public bool AlwaysAvoidSafeZones;
 
+            public float AttendedUntil;
+
             public bool AvoidSafeZonesNow => AlwaysAvoidSafeZones || IsHostile();
 
             public bool MonumentTurretsShootWhenHostile => (ConfigNPC?.RateSelfDamageFromTurrets() ?? 1f) > 0f;
@@ -10692,7 +10646,7 @@ namespace Oxide.Plugins
             private int _safeZoneLogSkipped;
             public bool ShouldLogSafeZone(out int skipped)
             {
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 if (now < _nextSafeZoneLog)
                 {
                     _safeZoneLogSkipped++;
@@ -10709,11 +10663,11 @@ namespace Oxide.Plugins
                 : "always avoids safe zones";
 
             private readonly Dictionary<BaseEntity, float> _targetBlacklist = new();
-            public void BlacklistTarget(BaseEntity entity, float ttl) { if (entity != null) _targetBlacklist[entity] = UnityEngine.Time.time + Mathf.Max(0f, ttl); }
+            public void BlacklistTarget(BaseEntity entity, float ttl) { if (entity != null) _targetBlacklist[entity] = Time.time + Mathf.Max(0f, ttl); }
             public bool IsTargetBlacklisted(BaseEntity entity)
             {
                 if (entity == null || !_targetBlacklist.TryGetValue(entity, out float expiry)) return false;
-                if (UnityEngine.Time.time >= expiry) { _targetBlacklist.Remove(entity); return false; }
+                if (Time.time >= expiry) { _targetBlacklist.Remove(entity); return false; }
                 return true;
             }
 
@@ -10737,14 +10691,14 @@ namespace Oxide.Plugins
             public void MarkDoorBlocked(NetworkableId doorId)
             {
                 if (_blockedDoors == null) _blockedDoors = new Dictionary<NetworkableId, float>();
-                _blockedDoors[doorId] = UnityEngine.Time.realtimeSinceStartup + DoorBlockedTtl;
+                _blockedDoors[doorId] = Time.realtimeSinceStartup + DoorBlockedTtl;
             }
 
             public bool IsDoorBlocked(NetworkableId doorId)
             {
                 if (_blockedDoors == null) return false;
                 if (!_blockedDoors.TryGetValue(doorId, out float until)) return false;
-                if (UnityEngine.Time.realtimeSinceStartup >= until)
+                if (Time.realtimeSinceStartup >= until)
                 {
                     _blockedDoors.Remove(doorId);
                     return false;
@@ -10753,7 +10707,7 @@ namespace Oxide.Plugins
             }
             protected virtual float DestroyPercent => 0f;
             protected virtual bool CopyInventoryToCorpse => true;
-            protected string CorpsePath => "assets/rust.ai/agents/NPCPlayer/pet/frankensteinpet_corpse.prefab";
+            protected string CorpsePath => "assets/rust.ai/agents/npcplayer/pet/frankensteinpet_corpse.prefab";
             protected virtual bool ShouldCorpseTakeChildren => false;
 
             public virtual NavigationSpeed speedNavigatorNormal =>
@@ -10764,6 +10718,12 @@ namespace Oxide.Plugins
 
             public BaseVehicle LastDismountVehicle { get; private set; }
             public float LastDismountTime { get; private set; } = -999f;
+
+            public float FiringUntil { get; private set; } = -999f;
+            private const float FiringHold = 2f;
+            public void NoteFiring() => FiringUntil = Time.time + FiringHold;
+            public void StopFiring() => FiringUntil = -999f;
+
             public override void DismountObject()
             {
                 BaseVehicle vehicle = GetMountedVehicle();
@@ -10771,7 +10731,7 @@ namespace Oxide.Plugins
                 if (vehicle != null && !(vehicle is Parachute))
                 {
                     LastDismountVehicle = vehicle;
-                    LastDismountTime = UnityEngine.Time.time;
+                    LastDismountTime = Time.time;
                     Invoke(LandAfterDismount, 0f);
                 }
                 base.DismountObject();
@@ -10840,15 +10800,15 @@ namespace Oxide.Plugins
 
             public override float GetNetworkTime()
             {
-                if (UnityEngine.Time.time - _lastMoveTime <= Mathf.Max(DeltaTickMove, PositionTickRate) * 2f) return _lastMoveTime;
-                if (UnityEngine.Time.realtimeSinceStartup - _lastPositionUpdateTime > PositionTickRate * 2f)
-                    return UnityEngine.Time.time;
+                if (Time.time - _lastMoveTime <= Mathf.Max(DeltaTickMove, PositionTickRate) * 2f) return _lastMoveTime;
+                if (Time.realtimeSinceStartup - _lastPositionUpdateTime > PositionTickRate * 2f)
+                    return Time.time;
                 return _lastPositionUpdateTime;
             }
 
             private float _lastMoveTime = float.NegativeInfinity;
 
-            public void MarkMoved() => _lastMoveTime = UnityEngine.Time.time;
+            public void MarkMoved() => _lastMoveTime = Time.time;
             public bool Ducked
             {
                 get
@@ -10977,7 +10937,7 @@ namespace Oxide.Plugins
                 string name;
                 try
                 {
-                    name = RandomUsernames.Get(UnityEngine.Random.Range(0, 1000));
+                    name = RandomUsernames.Get(Random.Range(0, 1000));
                 }
                 catch (Exception ex)
                 {
@@ -11028,7 +10988,7 @@ namespace Oxide.Plugins
                 if(canUpdate) SendNetworkUpdateImmediate();
             }
             public bool WeaponFire(AttackEntity weapon, float damageScale) => WeaponFire(weapon, damageScale, null);
-            public bool WeaponFire(AttackEntity weapon, float damageScale, Action<BaseCombatEntity, bool> onHit)
+            public bool WeaponFire(AttackEntity weapon, float damageScale, Action<BaseCombatEntity, bool, Vector3> onHit)
             {
                 if(!modelState.aiming)
                 {
@@ -11114,7 +11074,7 @@ namespace Oxide.Plugins
             private float _lastSwimTime;
             private const float SwimExitGrace = 1.5f;
 
-            public bool IsInWater => IsSwimming() || UnityEngine.Time.time - _lastSwimTime < SwimExitGrace;
+            public bool IsInWater => IsSwimming() || Time.time - _lastSwimTime < SwimExitGrace;
 
             public void SetLookAngles(Vector3 direction)
             {
@@ -11145,7 +11105,7 @@ namespace Oxide.Plugins
                 viewAngles = look.eulerAngles;
                 if (hasYaw) ServerRotation = Quaternion.Euler(0f, viewAngles.y, 0f);
                 if (viewAngles != previousAngles) base.transform.hasChanged = true;
-                _lastPositionUpdateTime = UnityEngine.Time.time;
+                _lastPositionUpdateTime = Time.time;
             }
 
             public bool IsNpcSleeping => HasPlayerFlag(PlayerFlags.Sleeping);
@@ -11181,7 +11141,7 @@ namespace Oxide.Plugins
 
             public float WaterFactorNoWaves()
             {
-                CapsuleCollider cc = playerCollider;
+                CapsuleCollider cc = GetComponent<CapsuleCollider>();
                 if(cc == null) return WaterFactor();
                 Vector3 center = cc.transform.TransformPoint(cc.center);
                 float radius = cc.radius;
@@ -11211,7 +11171,7 @@ namespace Oxide.Plugins
                     update = true;
                 }
 
-                if(IsSwimming()) _lastSwimTime = UnityEngine.Time.time;
+                if(IsSwimming()) _lastSwimTime = Time.time;
                 bool swimmingNow = IsInWater;
                 if(swimmingNow != _wasSwimmingGame)
                 {
@@ -11405,10 +11365,10 @@ namespace Oxide.Plugins
                 return null;
                 static float GetFloatBasedOnUserID(ulong steamid, ulong seed)
                 {
-                    UnityEngine.Random.State state = UnityEngine.Random.state;
-                    UnityEngine.Random.InitState((int)(seed + steamid));
-                    float result = UnityEngine.Random.Range(0f, 1f);
-                    UnityEngine.Random.state = state;
+                    Random.State state = Random.state;
+                    Random.InitState((int)(seed + steamid));
+                    float result = Random.Range(0f, 1f);
+                    Random.state = state;
                     return result;
                 }
             }
@@ -11418,6 +11378,7 @@ namespace Oxide.Plugins
             protected virtual void ClearContainerIfDead(ItemContainer container)
             {
             }
+            public virtual float AimConeScale => 1f;
             public virtual void SetAimDirection(Vector3 newAim)
             {
                 if(!this.IsValid()) return;
@@ -11499,7 +11460,7 @@ namespace Oxide.Plugins
                 return seat == vehicle || seat.HasEntityInParents(vehicle);
             }
 
-            private bool WeaponFire(BaseProjectile weapon, float damageModifier, Action<BaseCombatEntity, bool> onHit)
+            private bool WeaponFire(BaseProjectile weapon, float damageModifier, Action<BaseCombatEntity, bool, Vector3> onHit)
             {
                 if (!weapon.IsValid() || weapon.HasAttackCooldown())
                 {
@@ -11539,9 +11500,10 @@ namespace Oxide.Plugins
                     inputVec = eyes.BodyForward();
                 }
 
+                float aimCone = (flag2 ? weapon.GetAimCone() + weapon.GetAIAimcone() : weapon.GetAimCone()) * AimConeScale;
                 for (int i = 0; i < ammoInfo.numProjectiles; i++)
                 {
-                    Vector3 vector2 = (!flag2) ? AimConeUtil.GetModifiedAimConeDirection(ammoInfo.projectileSpread + weapon.GetAimCone(), inputVec) : AimConeUtil.GetModifiedAimConeDirection(ammoInfo.projectileSpread + weapon.GetAimCone() + weapon.GetAIAimcone(), inputVec);
+                    Vector3 vector2 = AimConeUtil.GetModifiedAimConeDirection(ammoInfo.projectileSpread + aimCone, inputVec);
                     float radius = weapon.GetOverrideProjectileThickness(component);
                     List<RaycastHit> obj = Pool.Get<List<RaycastHit>>();
                     Ray ray = new Ray(vector, vector2);
@@ -11628,14 +11590,14 @@ namespace Oxide.Plugins
                 }
                 return true;
 
-                static void ProcessHit(HitInfo hitInfo, ItemModProjectile itemModProjectile, Action<BaseCombatEntity, bool> onHit)
+                static void ProcessHit(HitInfo hitInfo, ItemModProjectile itemModProjectile, Action<BaseCombatEntity, bool, Vector3> onHit)
                 {
                     if (hitInfo.Weapon.IsValid() && hitInfo.HitEntity.IsValid())
                     {
                         BaseCombatEntity target = (BaseCombatEntity)hitInfo.HitEntity;
                         float healthBefore = target.Health();
                         hitInfo.HitEntity.OnAttacked(hitInfo);
-                        onHit?.Invoke(target, target.Health() < healthBefore);
+                        onHit?.Invoke(target, target.Health() < healthBefore, hitInfo.HitPositionWorld);
                         itemModProjectile.ServerProjectileHit(hitInfo);
                         itemModProjectile.ServerProjectileHitEntity(hitInfo);
                         Shield shield = hitInfo.HitEntity as Shield;
@@ -11665,6 +11627,7 @@ namespace Oxide.Plugins
                     yield return CoroutineEx.waitForSeconds(DeltaTickAi);
                     BaseConfigurationNPC.InitContainer(ConfigNPC.GetMainConfig(), inventory.containerMain);
                     yield return CoroutineEx.waitForSeconds(DeltaTickAi);
+                    SendNetworkUpdate();
                 }
                 OnContainersInitialized();
             }
@@ -11701,7 +11664,7 @@ namespace Oxide.Plugins
                     customPlayer.ConfigNPC = config;
                     customPlayer.enableSaving = false;
                     customPlayer.canTriggerParent = false;
-                    customPlayer.userID.Set(userId);
+                    customPlayer.userID = userId;
                     customPlayer.UserIDString = userId.ToString();
                     UserIdPool.Instance?.SetOwner(userId, customPlayer);
                     customPlayer.gameObject.AwakeFromInstantiate();
@@ -11848,7 +11811,7 @@ namespace Oxide.Plugins
                 try
                 {
                     int mask = layerFindNearestEntities;
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     if(now >= _nextWorldLayersScan) _nextWorldLayersScan = now + WorldLayersScanInterval;
                     else mask &= MovingLayers;
                     Vector3 position = transform.position;
@@ -11923,6 +11886,13 @@ namespace Oxide.Plugins
             public virtual void OnAttackEnemy(BaseCombatEntity enemy)
             {
                 if(aggressiveEntities != null && enemy != null) aggressiveEntities.Add(enemy);
+            }
+            public bool AlarmCall { get; private set; }
+            public void OnAlarm(BaseCombatEntity enemy)
+            {
+                AlarmCall = true;
+                try { OnAttackEnemy(enemy); }
+                finally { AlarmCall = false; }
             }
             public bool IsAggressiveFrom(BaseCombatEntity enemy)
             {
@@ -12025,7 +11995,7 @@ namespace Oxide.Plugins
             void Pool.IPooled.LeavePool()
             {
                 isPool = false;
-                lastUpdate = UnityEngine.Time.realtimeSinceStartup;
+                lastUpdate = Time.realtimeSinceStartup;
             }
 
             void IFSM.ActivateState(IStatePlayerNpc state)
@@ -12091,12 +12061,12 @@ namespace Oxide.Plugins
             private float _crawlPickAt;
             private void TickCrawl()
             {
-                if(!Owner.IsCrawling() || Owner.IsSwimming())
+                if(!Owner.IsCrawling() || Owner.IsSwimming() || Time.time < Owner.AttendedUntil)
                 {
                     if(_crawling) StopCrawl();
                     return;
                 }
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 if(now < _crawlPickAt) return;
                 _crawlPickAt = now + CrawlRepick;
                 INavigator navigator = Owner.GetComponent<INavigator>();
@@ -12116,7 +12086,7 @@ namespace Oxide.Plugins
                 BaseEntity threat = Owner.lastAttacker;
                 bool hasThreat = threat != null && !threat.IsDestroyed && threat != Owner
                                  && Vector3.Distance(threat.transform.position, from) < CrawlThreatRange;
-                Vector3 away = hasThreat ? from - threat.transform.position : UnityEngine.Random.insideUnitSphere;
+                Vector3 away = hasThreat ? from - threat.transform.position : Random.insideUnitSphere;
                 away.y = 0f;
                 if(away.sqrMagnitude < 0.01f) away = Owner.transform.forward;
                 away.Normalize();
@@ -12149,7 +12119,7 @@ namespace Oxide.Plugins
                 if(currentState is not BaseStatePlayerNpc state || !state.YieldsToTurretEscape) return;
                 if(_owner.brain == null || _owner.brain.StateMachine != this) return;
                 if(_owner.isMounted) return;
-                if(_turretEscapeState != null && UnityEngine.Time.time < _turretEscapeState.RetryAfter) return;
+                if(_turretEscapeState != null && Time.time < _turretEscapeState.RetryAfter) return;
                 if(!_owner.IsExposedToMonumentTurret) return;
                 if(_turretEscapeState == null)
                 {
@@ -12252,7 +12222,7 @@ namespace Oxide.Plugins
                     ResetStuck();
                     _variant++;
                     if (PickExit()) return ResponseFromUpdateState.NONE;
-                    RetryAfter = UnityEngine.Time.time + RetryDelay;
+                    RetryAfter = Time.time + RetryDelay;
                     return ResponseFromUpdateState.Failure;
                 }
 
@@ -12397,6 +12367,7 @@ namespace Oxide.Plugins
                         StopAttack();
                         return;
                     }
+                    if(ranged) Owner.NoteFiring();
                     bool atHead = ranged && AimAtHead;
                     if(canAimDirection) Owner.SetAimDirection(((atHead ? CurrentEnemy.HeadPoint : CurrentEnemy.CenterPoint) - Owner.eyes.position).normalized);
                     if(!IsWeaponDrawn()) return;
@@ -12414,11 +12385,11 @@ namespace Oxide.Plugins
                     if(_drawWeapon != CurrentWeapon.Weapon || !Owner.modelState.aiming)
                     {
                         _drawWeapon = CurrentWeapon.Weapon;
-                        _drawStartTime = UnityEngine.Time.time;
+                        _drawStartTime = Time.time;
                         Owner.StateWeaponFire(true);
                         return false;
                     }
-                    return UnityEngine.Time.time - _drawStartTime >= drawTime;
+                    return Time.time - _drawStartTime >= drawTime;
                 }
                 public bool ServerUseWeapon(float rateDamage = 1f)
                 {
@@ -12433,8 +12404,8 @@ namespace Oxide.Plugins
                     return true;
                 }
                 protected virtual void OnAttackDelivered() { }
-                protected virtual void OnHitLanded(BaseCombatEntity target, bool hurt) { }
-                private Action<BaseCombatEntity, bool> _onHitLanded;
+                protected virtual void OnHitLanded(BaseCombatEntity target, bool hurt, Vector3 point) { }
+                private Action<BaseCombatEntity, bool, Vector3> _onHitLanded;
                 protected virtual bool CanContinueFire() => true;
                 protected abstract float GetDamageScaleToEnemy();
                 private void AttackMelee(float rateDamage)
@@ -12478,7 +12449,7 @@ namespace Oxide.Plugins
                     float healthBefore = target.Health();
                     currentMeleeTarget.OnAttacked(info);
                     OnAttackDelivered();
-                    OnHitLanded(target, target.Health() < healthBefore);
+                    OnHitLanded(target, target.Health() < healthBefore, target.CenterPoint());
                     HitInfo obj2 = Pool.Get<HitInfo>();
                     obj2.HitEntity = currentMeleeTarget;
                     obj2.HitPositionWorld = currentMeleeTarget.CenterPoint();
@@ -12503,7 +12474,7 @@ namespace Oxide.Plugins
                 public struct WeaponInfo
                 {
                     private const float min_distance_attack_melee = 0.25f;
-                    private const float max_distance_attack_melee = 2f;
+                    internal const float max_distance_attack_melee = 2f;
                     private const float min_distance_attack_weapon = 0.25f;
                     private const float max_distance_attack_weapon = 25f;
                     public static float DefaultRangedMaxDistance => max_distance_attack_weapon;
@@ -12586,7 +12557,7 @@ namespace Oxide.Plugins
                             {
                                 Weapon.ServerReload();
                             }
-                            if (Weapon is CompoundBowWeapon compoundBow) compoundBow.stringHoldTimeStart = UnityEngine.Time.time;
+                            if (Weapon is CompoundBowWeapon compoundBow) compoundBow.stringHoldTimeStart = Time.time;
                             reloadTimer = 0;
 
                             Weapon.UpdateShieldState(true);
@@ -12846,13 +12817,13 @@ namespace Oxide.Plugins
                     }
                     if (_warpWaitedFullTick)
                     {
-                        HandleRouterWarp("after state tick");
+                        HandleRouterWarp();
                         _pendingWarpAtTickStart = null;
                         _warpWaitedFullTick = false;
                     }
                 }
 
-                private void HandleRouterWarp(string source)
+                private void HandleRouterWarp()
                 {
                     if (modeRouter != IRouterState.ModeRouter.Moved || Navigator == null || Navigator.WarpCount == _warpsSeen) return;
                     _warpsSeen = Navigator.WarpCount;
@@ -12890,7 +12861,7 @@ namespace Oxide.Plugins
                                 ((IRouterState)this).OnStuck();
                                 return;
                             }
-                            HandleRouterWarp("router tick");
+                            HandleRouterWarp();
                             return;
 
                         default: return;
@@ -12901,7 +12872,6 @@ namespace Oxide.Plugins
                 {
                     _destination = position;
                     _speed = speed ?? Owner.speedNavigatorNormal;
-                    IRouterState.ModeRouter before = modeRouter;
                     if (ReachedPosition(_destination))
                     {
                         FinishCallback();
@@ -13321,9 +13291,9 @@ namespace Oxide.Plugins
 
             public BaseCombatEntity GetOrSearch()
             {
-                if (UnityEngine.Time.time < _nextSearchTime && (_target == null || _target.IsValid()))
+                if (Time.time < _nextSearchTime && (_target == null || _target.IsValid()))
                     return _target;
-                _nextSearchTime = UnityEngine.Time.time + _interval;
+                _nextSearchTime = Time.time + _interval;
                 return _target = _search();
             }
 
@@ -13349,6 +13319,13 @@ namespace Oxide.Plugins
             protected float _lastTargetHealth;
             private int _harmlessHits;
             private const int HarmlessHitsToAbandon = 10;
+            private int _blockedHits;
+            private const int BlockedHitsToMove = 3;
+            private Vector3 _fireBlockedPos;
+            private float _fireBlockedUntil;
+            private const float FireBlockedMemory = 10f;
+            private const float FireBlockedRadius = 1.5f;
+            private const float BlockedHitMargin = 0.5f;
             protected TimeSince _hearingTickTimer;
             protected float _nextWeaponSearchTime;
             protected const float WeaponSearchInterval = 1f;
@@ -13381,13 +13358,22 @@ namespace Oxide.Plugins
             public virtual float HearingRange => 40f;
             public const float HearingTickInterval = 0.5f;
             public const float SensorMaxAge = 5f;
-            public virtual Rust.Ai.Gen2.NpcNoiseIntensity HearingIntensityThreshold => Rust.Ai.Gen2.NpcNoiseIntensity.Medium;
+            public virtual NpcNoiseIntensity HearingIntensityThreshold => NpcNoiseIntensity.Medium;
             public virtual bool UseSensors => true;
             public virtual bool UseCover => true;
             public virtual bool UseFlee => true;
             public virtual bool UseSearch => true;
             public virtual bool CoverPriorityAboveFlee => false;
             public virtual bool UseReposition => true;
+            private bool FiresAtUprightCharacter => CurrentWeapon && !CurrentWeapon.IsMelee && CurrentEnemy.Enemy is BasePlayer player
+                && !player.IsWounded() && !player.IsSleeping() && !player.IsDucked();
+            public float MinFireDistance => FiresAtUprightCharacter ? Mathf.Max(CurrentWeapon.MinDistanceAttack(), BasePlayer.GetRadius())
+                : CurrentWeapon.MinDistanceAttack();
+            public bool EnemyInsideFireDistance => FiresAtUprightCharacter && CurrentEnemy.Distance(Owner) < MinFireDistance;
+            public bool EnemyMeleeInReach => CurrentWeapon && !CurrentWeapon.IsMelee && CurrentEnemy.Enemy is BasePlayer player && !player.IsWounded()
+                && player.GetHeldEntity() is BaseMelee melee
+                && CurrentEnemy.Distance(Owner) < Mathf.Max(melee.maxDistance, WeaponInfo.max_distance_attack_melee) + MeleeReachMargin;
+            public const float MeleeReachMargin = 0.5f;
             public const float RepositionIntervalMin = 2f;
             public const float RepositionIntervalMax = 4.5f;
             public const float RepositionDistanceMin = 4f;
@@ -13418,7 +13404,7 @@ namespace Oxide.Plugins
             private BaseCombatEntity _freshContactEnemy;
             private float _freshContactTime;
             public bool IsInFreshContact => CurrentEnemy.IsValid() && _freshContactEnemy == CurrentEnemy.Enemy
-                && UnityEngine.Time.time - _freshContactTime < FreshContactWindow;
+                && Time.time - _freshContactTime < FreshContactWindow;
             public string CombatStateName => string.IsNullOrEmpty(_combatFSM?.CurrentStateName) ? "-" : _combatFSM.CurrentStateName;
 
             protected override bool canAimDirection => true;
@@ -13464,6 +13450,7 @@ namespace Oxide.Plugins
                 _bestEnemyDistance = float.MaxValue;
                 _lastTargetHealth = CurrentEnemy.Enemy.IsValid() ? CurrentEnemy.Enemy.Health() : 0f;
                 _harmlessHits = 0;
+                ResetBlockedFire();
                 _wasSwimming = Owner.IsValid() && Owner.IsInWater;
                 if (WantsArmedCombat) CurrentWeapon = Owner.EquipWeapon(GetWeaponSlot(), false);
                 OnEnterBattle();
@@ -13478,7 +13465,7 @@ namespace Oxide.Plugins
                     WantsCrouch = false;
                     Owner.SetAimDirection(Owner.eyes.BodyForward());
                 }
-                ResetSensors();
+                if (!CurrentEnemy.IsValid()) ResetSensors();
                 OnLeaveBattle();
                 base.LeaveState();
             }
@@ -13566,7 +13553,7 @@ namespace Oxide.Plugins
                         _lastTargetHealth = curHp;
                         _hpProgressTimer = 0;
                     }
-                    else if (!WantsArmedCombat
+                    else if (!WantsArmedCombat || IsLineOfFireBlocked
                              || _combatFSM?.GetCurrentState() is CombatFSM.SearchEnemyState or CombatFSM.FleeState)
                     {
                         _hpProgressTimer = 0;
@@ -13586,12 +13573,12 @@ namespace Oxide.Plugins
                     _nextWeaponSearchTime = 0f;
                 }
                 if (WantsArmedCombat && (waterStateChanged || !CurrentWeapon || !CurrentWeapon.HasAmmo)
-                    && UnityEngine.Time.time >= _nextWeaponSearchTime)
+                    && Time.time >= _nextWeaponSearchTime)
                 {
-                    _nextWeaponSearchTime = UnityEngine.Time.time + WeaponSearchInterval;
+                    _nextWeaponSearchTime = Time.time + WeaponSearchInterval;
                     int slot = GetWeaponSlot();
                     CurrentWeapon = Owner.EquipWeapon(slot, false);
-                    if (!CurrentWeapon && swimmingNow) _nextWeaponSearchTime = UnityEngine.Time.time + WeaponSearchInterval * 10f;
+                    if (!CurrentWeapon && swimmingNow) _nextWeaponSearchTime = Time.time + WeaponSearchInterval * 10f;
                 }
                 if (UseSensors)
                 {
@@ -13628,7 +13615,8 @@ namespace Oxide.Plugins
             }
             void FSM.IAttackState.OnAttack(BaseCombatEntity enemy)
             {
-                _lastHitTimer = 0;
+                bool alarm = Brain != null && Brain.AlarmCall;
+                if (!alarm) _lastHitTimer = 0;
                 if (!enemy.IsValid() || !enemy.IsAlive()) return;
                 OnAttackedBy(enemy);
                 if (!CanTargetBattleEnemy(enemy)) return;
@@ -13653,6 +13641,7 @@ namespace Oxide.Plugins
                     _bestEnemyDistance = float.MaxValue;
                     _lastTargetHealth = enemy.Health();
                     _harmlessHits = 0;
+                    ResetBlockedFire();
                     if (!CurrentEnemy) ResetSensors();
                     bool visible = CanPerceive(enemy);
                     CurrentEnemy = new EnemyInfo(enemy, true, visible, OverrideLayerVisibleEnemy, FSM.IAttackState.PersonalityBot.Aggressive);
@@ -13671,7 +13660,7 @@ namespace Oxide.Plugins
             {
                 if (!CurrentEnemy.IsValid() || CurrentEnemy.Enemy != attacker) return;
                 _freshContactEnemy = attacker;
-                _freshContactTime = UnityEngine.Time.time;
+                _freshContactTime = Time.time;
             }
             protected bool CanPerceive(BaseCombatEntity enemy)
             {
@@ -13801,7 +13790,7 @@ namespace Oxide.Plugins
                 {
                     return false;
                 }
-                if (!IsEnemyVisibleNow())
+                if (!IsEnemyVisibleNow() || IsLineOfFireBlocked)
                 {
                     return false;
                 }
@@ -13825,17 +13814,18 @@ namespace Oxide.Plugins
                 if (_combatFSM?.GetCurrentState() is CombatFSM.CoverState cover && !cover.WantsFireNow) return;
                 if (!CurrentEnemy || !CurrentWeapon || !CurrentWeapon.HasAmmo || IsCooldown) return;
                 float distAttack = CurrentEnemy.Distance(Owner);
-                if (distAttack < CurrentWeapon.MinDistanceAttack() || distAttack > GetMaxAttackDistance()
-                    || !IsEnemyVisibleNow() || IsEnemyInSafeZoneNow())
+                if (distAttack < MinFireDistance || distAttack > GetMaxAttackDistance()
+                    || !IsEnemyVisibleNow() || IsEnemyInSafeZoneNow() || IsLineOfFireBlocked)
                 {
                     WantsCrouch = false;
+                    Owner.StopFiring();
                     return;
                 }
                 if (DuckChance > 0f && Owner.IsValid() && _combatFSM?.GetCurrentState() is not (CombatFSM.CoverState or CombatFSM.RepositionState)
-                    && UnityEngine.Time.time >= _nextDuckRollTime)
+                    && Time.time >= _nextDuckRollTime)
                 {
                     WantsCrouch = Random.value * 100f < DuckChance;
-                    _nextDuckRollTime = UnityEngine.Time.time + Mathf.Max(0.05f, DuckRollInterval);
+                    _nextDuckRollTime = Time.time + Mathf.Max(0.05f, DuckRollInterval);
                 }
                 DownTrigger();
             }
@@ -13857,12 +13847,12 @@ namespace Oxide.Plugins
                 if (reason != AbandonReason.Forget && reason != AbandonReason.NoHpProgress && reason != AbandonReason.NoAttack) return;
                 if (!enemy.IsValid() || !enemy.IsAlive()) return;
                 PruneAbandoned();
-                _abandonedTargets[enemy] = UnityEngine.Time.time + AbandonBanDuration;
+                _abandonedTargets[enemy] = Time.time + AbandonBanDuration;
             }
             private void PruneAbandoned()
             {
                 if (_abandonedTargets.Count == 0) return;
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 List<BaseEntity> stale = null;
                 foreach (var kv in _abandonedTargets)
                     if (now >= kv.Value || !kv.Key.IsValid()) (stale ??= new List<BaseEntity>()).Add(kv.Key);
@@ -13871,7 +13861,7 @@ namespace Oxide.Plugins
             protected bool IsAbandonBlacklisted(BaseEntity entity)
             {
                 if (entity == null || !_abandonedTargets.TryGetValue(entity, out float until)) return false;
-                if (UnityEngine.Time.time >= until)
+                if (Time.time >= until)
                 {
                     _abandonedTargets.Remove(entity);
                     return false;
@@ -13883,7 +13873,7 @@ namespace Oxide.Plugins
             {
                 if (!CurrentEnemy.IsValid()) return;
                 _unreachableEnemyId = CurrentEnemy.Enemy.IsValid() ? CurrentEnemy.Enemy.net.ID.Value : 0;
-                _unreachableUntil = UnityEngine.Time.time + UnreachableMemory;
+                _unreachableUntil = Time.time + UnreachableMemory;
                 OnAbandonEnemy(CurrentEnemy.Enemy, AbandonReason.NoAttack);
                 CurrentEnemy = default;
             }
@@ -13902,7 +13892,7 @@ namespace Oxide.Plugins
             public bool IsCurrentEnemyUnreachable =>
                 CurrentEnemy.IsValid() && CurrentEnemy.Enemy.IsValid()
                 && CurrentEnemy.Enemy.net.ID.Value == _unreachableEnemyId
-                && UnityEngine.Time.time < _unreachableUntil;
+                && Time.time < _unreachableUntil;
             protected virtual void OnAttackedBy(BaseCombatEntity enemy)
             {
                 if (enemy == null || !_abandonedTargets.Remove(enemy)) return;
@@ -13927,9 +13917,29 @@ namespace Oxide.Plugins
                 _freshContactTime = 0f;
             }
             protected override void OnAttackDelivered() => _noAttackTimer = 0;
-            protected override void OnHitLanded(BaseCombatEntity target, bool hurt)
+            protected override void OnHitLanded(BaseCombatEntity target, bool hurt, Vector3 point)
             {
-                if (target == CurrentEnemy.Enemy) _harmlessHits = hurt ? 0 : _harmlessHits + 1;
+                if (!CurrentEnemy.IsValid()) return;
+                if (target == CurrentEnemy.Enemy)
+                {
+                    _harmlessHits = hurt ? 0 : _harmlessHits + 1;
+                    _blockedHits = 0;
+                    return;
+                }
+                if (target is BasePlayer || target is BaseNpc || !Owner.IsValid()) return;
+                Vector3 eyes = Owner.eyes.position;
+                if ((point - eyes).magnitude > Vector3.Distance(eyes, CurrentEnemy.CenterPoint) - BlockedHitMargin) return;
+                if (++_blockedHits < BlockedHitsToMove) return;
+                _blockedHits = 0;
+                _fireBlockedPos = Owner.transform.position;
+                _fireBlockedUntil = Time.time + FireBlockedMemory;
+            }
+            public bool IsLineOfFireBlocked => Time.time < _fireBlockedUntil && Owner.IsValid()
+                && (Owner.transform.position - _fireBlockedPos).sqrMagnitude < FireBlockedRadius * FireBlockedRadius;
+            private void ResetBlockedFire()
+            {
+                _blockedHits = 0;
+                _fireBlockedUntil = 0f;
             }
             private void UpdateVisibility()
             {
@@ -13951,16 +13961,16 @@ namespace Oxide.Plugins
             protected bool TryCaptureNoiseFrom(BaseCombatEntity enemy)
             {
                 if (!enemy.IsValid()) return false;
-                Rust.Ai.Gen2.NpcNoiseManager manager = SingletonComponent<Rust.Ai.Gen2.NpcNoiseManager>.Instance;
+                NpcNoiseManager manager = SingletonComponent<NpcNoiseManager>.Instance;
                 if (manager == null) return false;
-                List<Rust.Ai.Gen2.NpcNoiseEvent> list = Pool.Get<List<Rust.Ai.Gen2.NpcNoiseEvent>>();
+                List<NpcNoiseEvent> list = Pool.Get<List<NpcNoiseEvent>>();
                 manager.GetNoisesAround(Owner.transform.position, HearingRange, list);
                 bool hasBest = false;
-                Rust.Ai.Gen2.NpcNoiseEvent best = default;
-                double now = UnityEngine.Time.timeAsDouble;
+                NpcNoiseEvent best = default;
+                double now = Time.timeAsDouble;
                 for (int i = 0; i < list.Count; i++)
                 {
-                    Rust.Ai.Gen2.NpcNoiseEvent ev = list[i];
+                    NpcNoiseEvent ev = list[i];
                     if (ev.Initiator != enemy) continue;
                     if ((int)ev.Intensity < (int)HearingIntensityThreshold) continue;
                     if (now - ev.EventTime > SensorMaxAge) continue;
@@ -14061,16 +14071,16 @@ namespace Oxide.Plugins
 
             protected virtual BaseCombatEntity FindEnemyByNoise()
             {
-                Rust.Ai.Gen2.NpcNoiseManager manager = SingletonComponent<Rust.Ai.Gen2.NpcNoiseManager>.Instance;
+                NpcNoiseManager manager = SingletonComponent<NpcNoiseManager>.Instance;
                 if (manager == null) return null;
-                List<Rust.Ai.Gen2.NpcNoiseEvent> list = Pool.Get<List<Rust.Ai.Gen2.NpcNoiseEvent>>();
+                List<NpcNoiseEvent> list = Pool.Get<List<NpcNoiseEvent>>();
                 manager.GetNoisesAround(Owner.transform.position, HearingRange, list);
                 BaseCombatEntity best = null;
                 double bestTime = -1;
-                double now = UnityEngine.Time.timeAsDouble;
+                double now = Time.timeAsDouble;
                 for (int i = 0; i < list.Count; i++)
                 {
-                    Rust.Ai.Gen2.NpcNoiseEvent ev = list[i];
+                    NpcNoiseEvent ev = list[i];
                     if ((int)ev.Intensity < (int)HearingIntensityThreshold) continue;
                     if (now - ev.EventTime > SensorMaxAge) continue;
                     BaseCombatEntity cand = ev.Initiator as BaseCombatEntity;
@@ -14119,7 +14129,11 @@ namespace Oxide.Plugins
                 bool useReposition = (battle?.UseReposition ?? false) && _repositionState != null;
                 bool coverAbove = battle?.CoverPriorityAboveFlee ?? false;
 
-                if (useReposition) idleState.AddTickTransfer(_repositionState, _repositionState.CanScatter);
+                if (useReposition)
+                {
+                    idleState.AddTickTransfer(_repositionState, _repositionState.CanScatter);
+                    idleState.AddTickTransfer(_repositionState, _repositionState.CanBackOff);
+                }
                 AddThreatTransfers(idleState, useFlee, useCover, coverAbove);
                 idleState.AddTickTransfer(_chaseState);
                 if (useSearch) idleState.AddTickTransfer(_searchState);
@@ -14131,6 +14145,7 @@ namespace Oxide.Plugins
                     _repositionState.AddFailureTransfer(idleState);
                 }
 
+                if (useReposition) _chaseState.AddTickTransfer(_repositionState, _repositionState.CanBackOff);
                 AddThreatTransfers(_chaseState, useFlee, useCover, coverAbove);
                 _chaseState.AddCompletedTransfer(idleState);
                 _chaseState.AddFailureTransfer(idleState);
@@ -14149,6 +14164,7 @@ namespace Oxide.Plugins
                 }
                 if (useSearch)
                 {
+                    if (useReposition) _searchState.AddTickTransfer(_repositionState, _repositionState.CanBackOff);
                     AddThreatTransfers(_searchState, useFlee, useCover, coverAbove);
                     _searchState.AddTickTransfer(_chaseState);
                     _searchState.AddCompletedTransfer(idleState);
@@ -14227,7 +14243,7 @@ namespace Oxide.Plugins
                 private bool IsHelplessInWater(BattleFsmState parent)
                     => !parent.HasWaterCapableWeapon() || (Owner.IsInWater && !parent.CurrentWeapon);
                 protected override float MinDistanceMovedEnemyForAddPoint => 2f;
-                private bool IsCooldown => UnityEngine.Time.time < _cooldown;
+                private bool IsCooldown => Time.time < _cooldown;
 
                 protected override void OnDestroy()
                 {
@@ -14262,7 +14278,6 @@ namespace Oxide.Plugins
                         return false;
                     }
                     Vector3 botPos = Owner.transform.position;
-                    int offMesh = 0, tooDeep = 0;
                     for (int r = 0; r < ShoreProbeRadii.Length; r++)
                     {
                         float radius = ShoreProbeRadii[r];
@@ -14271,8 +14286,8 @@ namespace Oxide.Plugins
                             float angle = i * (360f / ShoreProbeDirections);
                             Vector3 probe = botPos + Quaternion.Euler(0f, angle, 0f) * Vector3.forward * radius;
                             HelperMap.ToGroundPoint(ref probe);
-                            if (!Navigator.GetNearestNavmeshPosition(probe, out Vector3 candidate, ShoreSnapRadius)) { offMesh++; continue; }
-                            if (IsPointTooDeep(candidate)) { tooDeep++; continue; }
+                            if (!Navigator.GetNearestNavmeshPosition(probe, out Vector3 candidate, ShoreSnapRadius)) continue;
+                            if (IsPointTooDeep(candidate)) continue;
                             shore = candidate;
                             return true;
                         }
@@ -14290,7 +14305,6 @@ namespace Oxide.Plugins
                     Vector3[] best = new Vector3[FirePosPathChecks];
                     float[] bestDist = new float[FirePosPathChecks];
                     for (int i = 0; i < FirePosPathChecks; i++) bestDist[i] = float.MaxValue;
-                    int offMesh = 0, tooDeep = 0, noLos = 0, tooFar = 0;
 
                     for (int r = 0; r < FirePosRingMul.Length; r++)
                     {
@@ -14300,15 +14314,15 @@ namespace Oxide.Plugins
                             float angle = i * (360f / FirePosDirections);
                             Vector3 candidate = enemyPos + Quaternion.Euler(0f, angle, 0f) * Vector3.forward * radius;
                             HelperMap.ToGroundPoint(ref candidate);
-                            if (!Navigator.GetNearestNavmeshPosition(candidate, out Vector3 sampled, FirePosNavSampleRadius)) { offMesh++; continue; }
-                            if (IsPointTooDeep(sampled)) { tooDeep++; continue; }
+                            if (!Navigator.GetNearestNavmeshPosition(candidate, out Vector3 sampled, FirePosNavSampleRadius)) continue;
+                            if (IsPointTooDeep(sampled)) continue;
                             float toBot = Vector3.Distance(sampled, botPos);
-                            if (toBot > FirePosMaxDetour) { tooFar++; continue; }
+                            if (toBot > FirePosMaxDetour) continue;
                             Vector3 eye = sampled + Vector3.up * FirePosEyeHeight;
                             Vector3 diff = enemyEye - eye;
                             float d = diff.magnitude;
                             if (d < 0.1f) continue;
-                            if (Physics.Raycast(eye, diff / d, d, FirePosObstacleMask, QueryTriggerInteraction.Ignore)) { noLos++; continue; }
+                            if (Physics.Raycast(eye, diff / d, d, FirePosObstacleMask, QueryTriggerInteraction.Ignore)) continue;
                             for (int k = 0; k < FirePosPathChecks; k++)
                             {
                                 if (toBot >= bestDist[k]) continue;
@@ -14339,7 +14353,7 @@ namespace Oxide.Plugins
                     float enterDist = parent.GetMaxAttackDistance();
                     if (parent.CurrentEnemy.Distance(Owner) <= enterDist)
                     {
-                        if (parent.UseSensors || parent.HasLineOfSightNow()) return false;
+                        if (!parent.IsLineOfFireBlocked && (parent.UseSensors || parent.HasLineOfSightNow())) return false;
                     }
                     return parent.CanChaseEnemy();
                 }
@@ -14362,16 +14376,17 @@ namespace Oxide.Plugins
                         ResetStuck();
                         _shoreTarget = Vector3.zero;
 
-                        bool hiddenInRange = enemyDist <= fireRange && !parent.UseSensors && !parent.HasLineOfSightNow();
+                        bool hiddenInRange = enemyDist <= fireRange
+                            && (parent.IsLineOfFireBlocked || !parent.UseSensors && !parent.HasLineOfSightNow());
                         if (enemyDist <= fireRange && !hiddenInRange)
                         {
-                            if (waterRefusal) _cooldown = UnityEngine.Time.time + WaterRefusalCooldown;
+                            if (waterRefusal) _cooldown = Time.time + WaterRefusalCooldown;
                             return FSM.BaseStatePlayerNpc.ResponseFromUpdateState.Completed;
                         }
 
                         if (enemyDist < AbandonMinDistance)
                         {
-                            _cooldown = UnityEngine.Time.time + 5f;
+                            _cooldown = Time.time + 5f;
                             return FSM.BaseStatePlayerNpc.ResponseFromUpdateState.Failure;
                         }
 
@@ -14401,7 +14416,7 @@ namespace Oxide.Plugins
                     }
                     bool useSensors = parent.UseSensors;
                     bool visibleNow = parent.IsEnemyVisibleNow();
-                    bool canFireFromHere = useSensors ? visibleNow : parent.HasLineOfSightNow();
+                    bool canFireFromHere = (useSensors ? visibleNow : parent.HasLineOfSightNow()) && !parent.IsLineOfFireBlocked;
                     float dist = parent.CurrentEnemy.Distance(Owner);
                     float maxDist = parent.GetMaxAttackDistance();
                     float stopDist = maxDist * ChaseStopDistanceMul;
@@ -14432,7 +14447,7 @@ namespace Oxide.Plugins
                             if (!TryGetShorePoint(out _shoreTarget))
                             {
                                 _shoreTarget = Vector3.zero;
-                                _cooldown = UnityEngine.Time.time + ShoreSearchFailCooldown;
+                                _cooldown = Time.time + ShoreSearchFailCooldown;
                                 return FSM.BaseStatePlayerNpc.ResponseFromUpdateState.Completed;
                             }
                             SetTarget(_shoreTarget, NavigationSpeed.Fast);
@@ -14500,7 +14515,9 @@ namespace Oxide.Plugins
                 private static readonly float[] CoverSearchRadii = { 6f, 12f, 18f };
                 private const float CoverNavMeshSampleRadius = 5f;
                 private const int CoverCandidateSteps = 12;
-                private const float CoverEyeHeight = 1.6f;
+                private static readonly float StandEyeHeight = PlayerEyes.EyeOffset.y;
+                private static readonly float DuckEyeHeight = PlayerEyes.EyeOffset.y + PlayerEyes.DuckOffset.y;
+                private const float CoverRangeMargin = 0.9f;
                 private const float CoverMinEnemyDistance = 5f;
                 private const float CoverNearRingBonus = 0.35f;
                 private const float CoverFailureCooldownMin = 4f;
@@ -14524,7 +14541,7 @@ namespace Oxide.Plugins
                 public bool WantsFireNow => _wantsFire;
                 protected override BaseEntity GetChaseEnemy => null;
                 protected override float MinDistanceMovedEnemyForAddPoint => 0f;
-                private bool IsCooldown => UnityEngine.Time.time < _cooldown;
+                private bool IsCooldown => Time.time < _cooldown;
 
                 protected override void OnDestroy()
                 {
@@ -14584,7 +14601,11 @@ namespace Oxide.Plugins
                     }
                     if (!_atCover && modeRouter == FSM.IRouterState.ModeRouter.Idle && !Navigator.Moving)
                     {
-                        if (!TryMoveToCover(parent))
+                        if (IsFiringSpot(Owner.transform.position, parent))
+                        {
+                            TakeCover(parent);
+                        }
+                        else if (!TryMoveToCover(parent))
                         {
                             ApplyFailureBackoff();
                             return FSM.BaseStatePlayerNpc.ResponseFromUpdateState.Failure;
@@ -14598,18 +14619,12 @@ namespace Oxide.Plugins
                     }
                     if (!_atCover && modeRouter == FSM.IRouterState.ModeRouter.Finish)
                     {
-                        _atCover = true;
-                        _holdTimer = 0;
-                        _phaseTimer = 0;
-                        _peekPhase = false;
-                        _exposedTimer = 0;
-                        _failureStreak = 0;
-                        parent.WantsCrouch = true;
+                        TakeCover(parent);
                     }
                     if (_atCover)
                     {
                         Navigator?.SetFacingDirectionEntity(parent.CurrentEnemy.Enemy);
-                        if (parent.IsUnderFire)
+                        if (!_peekPhase && parent.TimeSinceLastHit < (float)_phaseTimer)
                         {
                             if ((float)_exposedTimer > BattleFsmState.CoverExposedGrace)
                             {
@@ -14620,10 +14635,24 @@ namespace Oxide.Plugins
                         }
                         else _exposedTimer = 0;
                         UpdateCoverPose(parent);
+                        if (_peekPhase && !_wantsFire)
+                        {
+                            return FSM.BaseStatePlayerNpc.ResponseFromUpdateState.Completed;
+                        }
                         if ((float)_holdTimer > BattleFsmState.CoverHoldWindow) return FSM.BaseStatePlayerNpc.ResponseFromUpdateState.Completed;
                     }
                     else _wantsFire = false;
                     return FSM.BaseStatePlayerNpc.ResponseFromUpdateState.NONE;
+                }
+                private void TakeCover(BattleFsmState parent)
+                {
+                    _atCover = true;
+                    _holdTimer = 0;
+                    _phaseTimer = 0;
+                    _peekPhase = false;
+                    _exposedTimer = 0;
+                    _failureStreak = 0;
+                    parent.WantsCrouch = true;
                 }
                 private void UpdateCoverPose(BattleFsmState parent)
                 {
@@ -14635,19 +14664,21 @@ namespace Oxide.Plugins
                     {
                         if ((float)_phaseTimer > BattleFsmState.CoverDuckDuration) { _peekPhase = true; _phaseTimer = 0; }
                     }
-                    bool stand = _peekPhase && HasStandingLos(parent);
+                    bool stand = _peekPhase && HasStandingLos(parent) && parent.CurrentEnemy.Distance(Owner) <= parent.GetMaxAttackDistance();
                     parent.WantsCrouch = !stand;
                     _wantsFire = stand;
                 }
                 private bool HasStandingLos(BattleFsmState parent)
+                    => parent.CurrentEnemy && !Blocked(Owner.transform.position + Vector3.up * StandEyeHeight, parent.CurrentEnemy.CenterPoint);
+                private static bool IsFiringSpot(Vector3 spot, BattleFsmState parent)
+                    => Vector3.Distance(spot, parent.CurrentEnemy.Position) <= parent.GetMaxAttackDistance() * CoverRangeMargin
+                       && Blocked(spot + Vector3.up * DuckEyeHeight, parent.CurrentEnemy.HeadPoint)
+                       && !Blocked(spot + Vector3.up * StandEyeHeight, parent.CurrentEnemy.CenterPoint);
+                private static bool Blocked(Vector3 from, Vector3 to)
                 {
-                    if (!parent.CurrentEnemy) return false;
-                    Vector3 eye = Owner.transform.position + Vector3.up * CoverEyeHeight;
-                    Vector3 enemyEye = parent.CurrentEnemy.CenterPoint;
-                    Vector3 diff = enemyEye - eye;
+                    Vector3 diff = to - from;
                     float dist = diff.magnitude;
-                    if (dist < 0.1f) return true;
-                    return !Physics.Raycast(eye, diff / dist, dist, CoverObstacleMask, QueryTriggerInteraction.Ignore);
+                    return dist >= 0.1f && Physics.Raycast(from, diff / dist, dist, CoverObstacleMask, QueryTriggerInteraction.Ignore);
                 }
                 private static bool IsEnemyHoldingMelee(BattleFsmState parent)
                     => parent.CurrentEnemy.Enemy is BasePlayer player && player.GetHeldEntity() is BaseMelee;
@@ -14655,13 +14686,12 @@ namespace Oxide.Plugins
                 {
                     int streak = Mathf.Min(_failureStreak, CoverFailureStreakMax);
                     float cooldown = Mathf.Min(CoverFailureCooldownMax, CoverFailureCooldownMin * (1 << streak));
-                    _cooldown = UnityEngine.Time.time + cooldown;
+                    _cooldown = Time.time + cooldown;
                     _failureStreak++;
                 }
                 private bool TryMoveToCover(BattleFsmState parent)
                 {
                     Vector3 myPos = Owner.transform.position;
-                    Vector3 enemyEye = parent.CurrentEnemy.CenterPoint;
                     Vector3 fromEnemy = myPos - parent.CurrentEnemy.Position;
                     fromEnemy.y = 0;
                     if (fromEnemy.sqrMagnitude < 0.01f) fromEnemy = Vector3.forward;
@@ -14670,7 +14700,6 @@ namespace Oxide.Plugins
                     Vector3 bestPoint = Vector3.zero;
                     float bestScore = float.MinValue;
                     float farthestRadius = CoverSearchRadii[CoverSearchRadii.Length - 1];
-                    int offMesh = 0, tooDeep = 0, notBlocking = 0, safeZone = 0;
                     bool avoidSafeZones = Owner.AvoidSafeZonesNow;
                     for (int r = 0; r < CoverSearchRadii.Length; r++)
                     {
@@ -14681,23 +14710,18 @@ namespace Oxide.Plugins
                             Vector3 dir = Quaternion.Euler(0, angle, 0) * fromEnemy;
                             Vector3 candidate = myPos + dir * radius;
                             HelperMap.ToGroundPoint(ref candidate);
-                            if (Navigator == null || !Navigator.GetNearestNavmeshPosition(candidate, out Vector3 sampled, CoverNavMeshSampleRadius)) { offMesh++; continue; }
-                            if (IsPointTooDeep(sampled)) { tooDeep++; continue; }
-                            if (avoidSafeZones && HelperSafeZones.IsWayBlocked(myPos, sampled)) { safeZone++; continue; }
-
-                            Vector3 candidateEye = sampled + Vector3.up * CoverEyeHeight;
-                            Vector3 diff = enemyEye - candidateEye;
-                            float dist = diff.magnitude;
-                            if (dist < 0.1f) continue;
-                            bool blocked = Physics.Raycast(candidateEye, diff / dist, dist, CoverObstacleMask, QueryTriggerInteraction.Ignore);
-                            if (!blocked) { notBlocking++; continue; }
+                            if (Navigator == null || !Navigator.GetNearestNavmeshPosition(candidate, out Vector3 sampled, CoverNavMeshSampleRadius)) continue;
+                            if (IsPointTooDeep(sampled)) continue;
+                            if (avoidSafeZones && HelperSafeZones.IsWayBlocked(myPos, sampled)) continue;
 
                             float score = Vector3.Dot(dir, fromEnemy) - radius / farthestRadius * CoverNearRingBonus;
-                            if (score > bestScore)
-                            {
-                                bestScore = score;
-                                bestPoint = sampled;
-                            }
+                            if (score <= bestScore) continue;
+
+                            if (!IsFiringSpot(sampled, parent)) continue;
+                            if (!Navigator.HasCompletePathTo(sampled, false)) continue;
+
+                            bestScore = score;
+                            bestPoint = sampled;
                         }
                     }
                     if (bestPoint == Vector3.zero)
@@ -14739,7 +14763,7 @@ namespace Oxide.Plugins
                 protected override float MinStateDwell => CombatFSM.StateDwell;
                 protected override BaseEntity GetChaseEnemy => null;
                 protected override float MinDistanceMovedEnemyForAddPoint => 0f;
-                private bool IsCooldown => UnityEngine.Time.time < _cooldown;
+                private bool IsCooldown => Time.time < _cooldown;
 
                 protected override void OnDestroy()
                 {
@@ -14785,8 +14809,8 @@ namespace Oxide.Plugins
                     if (IsStuck)
                     {
                         _lastFailedPoint = _currentTarget;
-                        _failedPointCooldown = UnityEngine.Time.time + FleeFailureCooldown;
-                        _cooldown = UnityEngine.Time.time + FleeFailureCooldown;
+                        _failedPointCooldown = Time.time + FleeFailureCooldown;
+                        _cooldown = Time.time + FleeFailureCooldown;
                         ResetStuck();
                         return FSM.BaseStatePlayerNpc.ResponseFromUpdateState.Failure;
                     }
@@ -14890,7 +14914,7 @@ namespace Oxide.Plugins
                 }
                 private bool IsRecentlyFailed(Vector3 point)
                 {
-                    if (_lastFailedPoint == Vector3.zero || UnityEngine.Time.time >= _failedPointCooldown) return false;
+                    if (_lastFailedPoint == Vector3.zero || Time.time >= _failedPointCooldown) return false;
                     return (point - _lastFailedPoint).sqrMagnitude <= FleeFailedPointRadius * FleeFailedPointRadius;
                 }
             }
@@ -14924,10 +14948,9 @@ namespace Oxide.Plugins
                 private Vector3 _scanCenterDirection;
                 private bool _isScanning;
                 private float _scanProgress;
-                private int _scanRestartCount;
                 private BaseCombatEntity _lastEnemy;
                 private float _cooldown;
-                private bool IsCooldown => UnityEngine.Time.time < _cooldown;
+                private bool IsCooldown => Time.time < _cooldown;
 
                 public override string Name => "Search Enemy";
                 protected override float MinStateDwell => CombatFSM.StateDwell;
@@ -14990,14 +15013,14 @@ namespace Oxide.Plugins
                             StartScanning(delta);
                             return FSM.BaseStatePlayerNpc.ResponseFromUpdateState.NONE;
                         }
-                        _cooldown = UnityEngine.Time.time + 5f;
+                        _cooldown = Time.time + 5f;
                         return FSM.BaseStatePlayerNpc.ResponseFromUpdateState.Failure;
                     }
                     base.UpdateState(delta);
                     UpdateEnemyContext(parent);
                     if (_waypointCount == 0)
                     {
-                        _cooldown = UnityEngine.Time.time + EmptyRouteRetryInterval;
+                        _cooldown = Time.time + EmptyRouteRetryInterval;
                         return FSM.BaseStatePlayerNpc.ResponseFromUpdateState.Completed;
                     }
                     if (_routeExhausted)
@@ -15009,9 +15032,9 @@ namespace Oxide.Plugins
                     {
                         UpdateScanMode(delta);
                         Owner.SetLookAngles(_smoothedDirection);
-                        if (UnityEngine.Time.time >= _nextScanNetUpdate)
+                        if (Time.time >= _nextScanNetUpdate)
                         {
-                            _nextScanNetUpdate = UnityEngine.Time.time + ScanNetUpdateInterval;
+                            _nextScanNetUpdate = Time.time + ScanNetUpdateInterval;
                             Owner.SendNetworkUpdate();
                         }
                     }
@@ -15021,7 +15044,7 @@ namespace Oxide.Plugins
                         {
                             if (IsTargetRerouted())
                             {
-                                RouteToTarget("arrived at outdated point");
+                                RouteToTarget();
                             }
                             else
                             {
@@ -15044,7 +15067,7 @@ namespace Oxide.Plugins
                         {
                             Navigator.ClearFacingDirectionOverride();
                             if (modeRouter == FSM.IRouterState.ModeRouter.Moved && IsTargetRerouted())
-                                RouteToTarget("point moved while walking");
+                                RouteToTarget();
                         }
                     }
                     else
@@ -15073,7 +15096,6 @@ namespace Oxide.Plugins
                     _visitedWaypointMask = 0;
                     _routeExhausted = false;
                     _nextEmptyRouteRetry = 0f;
-                    _scanRestartCount = 0;
                     _lastEnemy = null;
                 }
                 private void UpdateEnemyContext(BattleFsmState parent)
@@ -15081,7 +15103,7 @@ namespace Oxide.Plugins
                     BaseCombatEntity enemy = parent.CurrentEnemy.Enemy;
                     Vector3 w0 = parent.HasLastVisible ? parent.LastVisiblePos : Vector3.zero;
                     Vector3 w1 = parent.HasLastNoise ? parent.LastNoiseInitiatorPos : Vector3.zero;
-                    if (_waypointCount == 0 && UnityEngine.Time.time < _nextEmptyRouteRetry) return;
+                    if (_waypointCount == 0 && Time.time < _nextEmptyRouteRetry) return;
                     bool enemyChanged = _lastEnemy != enemy;
                     bool presenceChanged = (w0 == Vector3.zero) != (_snapshot[0] == Vector3.zero)
                                         || (w1 == Vector3.zero) != (_snapshot[1] == Vector3.zero);
@@ -15106,7 +15128,7 @@ namespace Oxide.Plugins
                     _targetPosition = _waypointCount > 0 ? _waypoints[0] : Vector3.zero;
                     _isScanning = false;
                     _scanProgress = 0f;
-                    if (_waypointCount == 0) _nextEmptyRouteRetry = UnityEngine.Time.time + EmptyRouteRetryInterval;
+                    if (_waypointCount == 0) _nextEmptyRouteRetry = Time.time + EmptyRouteRetryInterval;
                 }
                 private void BuildRoute(Vector3 w0, Vector3 w1, Vector3 center)
                 {
@@ -15171,7 +15193,7 @@ namespace Oxide.Plugins
                 }
                 private bool IsTargetRerouted()
                     => _routedPosition != Vector3.zero && (_targetPosition - _routedPosition).sqrMagnitude > SearchRerouteShiftSqr;
-                private void RouteToTarget(string reason)
+                private void RouteToTarget()
                 {
                     SetTarget(_targetPosition, NavigationSpeed.Normal);
                     _routedPosition = _targetPosition;
@@ -15201,7 +15223,6 @@ namespace Oxide.Plugins
                     _targetPosition = _waypoints[_currentIndex];
                     _isScanning = false;
                     _scanProgress = 0f;
-                    _scanRestartCount = 0;
                 }
                 private void StartScanning(float delta)
                 {
@@ -15211,7 +15232,6 @@ namespace Oxide.Plugins
                     _scanProgress = 0f;
                     UpdateScanDirection();
                     SmoothDirection(delta);
-                    _scanRestartCount++;
                 }
                 private void UpdateScanMode(float delta)
                 {
@@ -15240,6 +15260,7 @@ namespace Oxide.Plugins
 
             public class RepositionState : FSM.RouterState
             {
+                private enum DashKind { Dash, Scatter, BackOff }
                 private const float FirstDelayMin = 1f;
                 private const float FirstDelayMax = 2.5f;
                 public const float MaxDashTime = 4f;
@@ -15259,17 +15280,19 @@ namespace Oxide.Plugins
                 private static readonly float[] CloseAngles = { 40f, 20f, 60f };
                 private static readonly float[] FarAngles = { -20f, 0f, -35f };
                 private static readonly float[] ScatterAngles = { 0f, 35f, -35f, 70f, -70f };
+                private static readonly float[] BackOffAngles = { 0f, 30f, -30f, 60f, -60f, 90f, -90f, 120f, -120f, 150f, -150f, 180f };
                 private static readonly int ObstacleMask = LayerMask.GetMask("Default", "Deployed", "Construction", "Terrain", "World", "Tree", "Vehicle World", "Vehicle Large", "Vehicle Detailed", "Prevent Movement");
                 private static readonly int LineOfFireMask = LayerMask.GetMask("Default", "Deployed", "Construction", "Terrain", "World", "Tree", "Vehicle World", "Vehicle Large", "Vehicle Detailed");
                 private static readonly int GroundMask = LayerMask.GetMask("Terrain", "World", "Default", "Construction");
 
                 private float _readyTime;
                 private float _retryTime;
+                private float _backOffRetryTime;
                 private float _lastEndTime = -999f;
                 private bool _scatterChecked;
                 private float _scatterRetryAt;
                 private bool _failed;
-                private bool _done;
+                private bool _backOff;
                 private int _side;
                 private Vector3 _target;
                 private TimeSince _dashTimer;
@@ -15286,8 +15309,9 @@ namespace Oxide.Plugins
 
                 public void OnBattleEnter()
                 {
-                    _readyTime = UnityEngine.Time.time + Random.Range(FirstDelayMin, FirstDelayMax);
+                    _readyTime = Time.time + Random.Range(FirstDelayMin, FirstDelayMax);
                     _retryTime = 0f;
+                    _backOffRetryTime = 0f;
                     _lastEndTime = -999f;
                     _scatterChecked = false;
                     _scatterRetryAt = 0f;
@@ -15296,11 +15320,12 @@ namespace Oxide.Plugins
                 {
                     _readyTime = 0f;
                     _retryTime = 0f;
+                    _backOffRetryTime = 0f;
                     _lastEndTime = -999f;
                     _scatterChecked = false;
                     _scatterRetryAt = 0f;
                     _failed = false;
-                    _done = false;
+                    _backOff = false;
                     _side = 0;
                     _target = Vector3.zero;
                     base.OnDestroy();
@@ -15309,7 +15334,6 @@ namespace Oxide.Plugins
                 {
                     base.EnterState();
                     _failed = false;
-                    _done = false;
                     _dashTimer = 0;
                     BattleFsmState parent = Parent;
                     if (parent != null) parent.WantsCrouch = false;
@@ -15317,11 +15341,12 @@ namespace Oxide.Plugins
                 }
                 protected override void LeaveState()
                 {
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     _lastEndTime = now;
                     _readyTime = now + (_failed ? FailRetryDelay : Random.Range(BattleFsmState.RepositionIntervalMin, BattleFsmState.RepositionIntervalMax));
                     if (_failed) _retryTime = _readyTime;
                     _target = Vector3.zero;
+                    _backOff = false;
                     Navigator?.ClearFacingDirectionOverride();
                     base.LeaveState();
                 }
@@ -15330,7 +15355,7 @@ namespace Oxide.Plugins
                     if (_scatterChecked) return false;
                     BattleFsmState parent = Parent;
                     if (parent == null || !Owner.IsValid() || Navigator == null) return false;
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     if (parent.TimerState >= ScatterWindow)
                     {
                         _scatterChecked = true;
@@ -15345,15 +15370,27 @@ namespace Oxide.Plugins
                         _scatterChecked = true;
                         return false;
                     }
-                    if (Navigator.IsOnLayerSurface(Owner.transform.position) || !TryPickDash(parent, true, vehiclePos)) return false;
+                    _backOff = false;
+                    if (Navigator.IsOnLayerSurface(Owner.transform.position) || !TryPickDash(parent, DashKind.Scatter, vehiclePos)) return false;
                     _scatterChecked = true;
                     return true;
+                }
+                public bool CanBackOff()
+                {
+                    BattleFsmState parent = Parent;
+                    if (parent == null || !Owner.IsValid() || Navigator == null) return false;
+                    if (Time.time < _backOffRetryTime) return false;
+                    if (!parent.UseReposition || !parent.WantsArmedCombat || !(parent.EnemyInsideFireDistance || parent.EnemyMeleeInReach)) return false;
+                    if (Owner.isMounted || Owner.IsInWater || !parent.CanChaseEnemy()) return false;
+                    _backOff = TryPickDash(parent, DashKind.BackOff, Vector3.zero);
+                    if (!_backOff) _backOffRetryTime = Time.time + FailRetryDelay;
+                    return _backOff;
                 }
                 protected override bool CanEnterState()
                 {
                     BattleFsmState parent = Parent;
                     if (parent == null || !Owner.IsValid() || Navigator == null) return false;
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     if (now < _retryTime) return false;
                     if (now < _readyTime && !(parent.IsUnderFire && now >= _lastEndTime + Mathf.Max(1.5f, BattleFsmState.RepositionIntervalMin * 0.75f))) return false;
                     if (!parent.UseReposition || !parent.WantsArmedCombat || !IsShootingEnemy(parent)) return false;
@@ -15362,7 +15399,8 @@ namespace Oxide.Plugins
                     if (!parent.IsEnemyVisibleNow()) return false;
                     if (parent.CurrentEnemy.Distance(Owner) > parent.GetMaxAttackDistance()) return false;
                     if (!parent.CanChaseEnemy()) return false;
-                    if (Navigator.IsOnLayerSurface(Owner.transform.position) || !TryPickDash(parent, false, Vector3.zero))
+                    _backOff = false;
+                    if (Navigator.IsOnLayerSurface(Owner.transform.position) || !TryPickDash(parent, DashKind.Dash, Vector3.zero))
                     {
                         _retryTime = now + FailRetryDelay;
                         return false;
@@ -15393,10 +15431,9 @@ namespace Oxide.Plugins
                     if (modeRouter == FSM.IRouterState.ModeRouter.Finish || (float)_dashTimer > MaxDashTime)
                     {
                         Stop();
-                        _done = true;
                         return FSM.BaseStatePlayerNpc.ResponseFromUpdateState.Completed;
                     }
-                    if (parent.IsEnemyVisibleNow()) Navigator?.SetFacingDirectionEntity(parent.CurrentEnemy.Enemy);
+                    if (_backOff || parent.IsEnemyVisibleNow()) Navigator?.SetFacingDirectionEntity(parent.CurrentEnemy.Enemy);
                     else if (parent.HasLastVisible)
                     {
                         Vector3 dir = Vector3Ex.Direction2D(parent.LastVisiblePos, Owner.transform.position);
@@ -15411,25 +15448,32 @@ namespace Oxide.Plugins
                     center = Vector3.zero;
                     BaseVehicle vehicle = Owner.LastDismountVehicle;
                     if (radius <= 0f || vehicle == null || vehicle.IsDestroyed) return false;
-                    if (UnityEngine.Time.time - Owner.LastDismountTime > ScatterWindow + 10f) return false;
+                    if (Time.time - Owner.LastDismountTime > ScatterWindow + 10f) return false;
                     center = vehicle.CenterPoint();
                     return (center - Owner.transform.position).sqrMagnitude <= radius * radius;
                 }
-                private bool TryPickDash(BattleFsmState parent, bool scatter, Vector3 vehiclePos)
+                private bool TryPickDash(BattleFsmState parent, DashKind kind, Vector3 vehiclePos)
                 {
+                    bool scatter = kind == DashKind.Scatter, backOff = kind == DashKind.BackOff;
                     Vector3 myPos = Owner.transform.position;
                     Vector3 enemyPos = parent.CurrentEnemy.Position;
                     Vector3 enemyEye = parent.CurrentEnemy.CenterPoint;
                     Vector3 toEnemy = enemyPos - myPos;
                     toEnemy.y = 0f;
                     float enemyDist = toEnemy.magnitude;
-                    if (enemyDist < 0.1f) return false;
-                    toEnemy /= enemyDist;
+                    if (enemyDist >= 0.1f) toEnemy /= enemyDist;
+                    else if (!backOff) return false;
+                    else
+                    {
+                        toEnemy = Owner.eyes.BodyForward();
+                        toEnemy.y = 0f;
+                        toEnemy = toEnemy.sqrMagnitude > 0.001f ? toEnemy.normalized : Vector3.forward;
+                    }
                     Vector3 right = new Vector3(toEnemy.z, 0f, -toEnemy.x);
                     float fireRange = parent.GetMaxAttackDistance();
                     float minLen = BattleFsmState.RepositionDistanceMin;
                     float maxLen = BattleFsmState.RepositionDistanceMax;
-                    float minEnemy = Mathf.Min(MinEnemyDistance, enemyDist);
+                    float minEnemy = backOff ? minLen * 0.5f : Mathf.Min(MinEnemyDistance, enemyDist);
                     float maxEnemy = Mathf.Max(enemyDist, fireRange * 0.95f);
                     bool onTerrain = Mathf.Abs(myPos.y - TerrainMeta.HeightMap.GetHeight(myPos)) < 1f;
 
@@ -15445,6 +15489,11 @@ namespace Oxide.Plugins
                         scatterLen = Mathf.Clamp(ScatterClearance - fromVehicle, minLen, ScatterMaxLength);
                         angles = ScatterAngles;
                     }
+                    else if (backOff)
+                    {
+                        away = -toEnemy;
+                        angles = BackOffAngles;
+                    }
                     else
                     {
                         _side = _side == 0 ? (Random.value < 0.5f ? -1 : 1) : (Random.value < 0.75f ? -_side : _side);
@@ -15454,8 +15503,7 @@ namespace Oxide.Plugins
 
                     Vector3 best1 = Vector3.zero, best2 = Vector3.zero;
                     float score1 = float.MinValue, score2 = float.MinValue;
-                    int offMesh = 0, steep = 0, wet = 0, range = 0, blocked = 0, drop = 0;
-                    int sides = scatter ? 1 : 2;
+                    int sides = scatter || backOff ? 1 : 2;
                     for (int s = 0; s < sides; s++)
                     {
                         int side = s == 0 ? _side : -_side;
@@ -15463,10 +15511,10 @@ namespace Oxide.Plugins
                         {
                             Vector3 dir;
                             float len;
-                            if (scatter)
+                            if (scatter || backOff)
                             {
                                 dir = Quaternion.Euler(0f, angles[a], 0f) * away;
-                                len = scatterLen;
+                                len = scatter ? scatterLen : Random.Range(minLen, maxLen);
                             }
                             else
                             {
@@ -15476,23 +15524,25 @@ namespace Oxide.Plugins
                             }
                             Vector3 probe = myPos + dir * len;
                             probe.y = onTerrain ? TerrainMeta.HeightMap.GetHeight(probe) : myPos.y;
-                            if (!Navigator.GetNearestNavmeshPosition(probe, out Vector3 point, NavSnapRadius)) { offMesh++; continue; }
+                            Vector3 point;
+                            if (!(backOff ? Navigator.TryNearestWalkable(probe, NavSnapRadius, out point)
+                                : Navigator.GetNearestNavmeshPosition(probe, out point, NavSnapRadius))) continue;
                             Vector3 flat = point - myPos;
                             flat.y = 0f;
                             float flatLen = flat.magnitude;
-                            if (flatLen < minLen * 0.6f) { offMesh++; continue; }
-                            if (Mathf.Abs(point.y - myPos.y) > Mathf.Max(MaxHeightDelta, flatLen * MaxSlope)) { steep++; continue; }
-                            if (IsPointTooDeep(point, MaxWaterDepth)) { wet++; continue; }
+                            if (flatLen < minLen * 0.6f) continue;
+                            if (Mathf.Abs(point.y - myPos.y) > Mathf.Max(MaxHeightDelta, flatLen * MaxSlope)) continue;
+                            if (IsPointTooDeep(point, MaxWaterDepth)) continue;
                             float enemyAfter = Vector3.Distance(point, enemyPos);
-                            if (enemyAfter < minEnemy || (!scatter && enemyAfter > maxEnemy)) { range++; continue; }
-                            if (!IsRunClear(myPos, point)) { blocked++; continue; }
-                            if (!IsGroundContinuous(myPos, point)) { drop++; continue; }
+                            if (enemyAfter < minEnemy || (!scatter && enemyAfter > maxEnemy)) continue;
+                            if (!IsRunClear(myPos, point)) continue;
+                            if (!IsGroundContinuous(myPos, point)) continue;
 
                             Vector3 eye = point + Vector3.up * EyeHeight;
                             Vector3 diff = enemyEye - eye;
                             float d = diff.magnitude;
                             bool lineOfFire = d < 0.1f || !Physics.Raycast(eye, diff / d, d, LineOfFireMask, QueryTriggerInteraction.Ignore);
-                            float score = scatter
+                            float score = scatter || backOff
                                 ? 1f - Mathf.Abs(angles[a]) / 140f + (lineOfFire ? 0.5f : 0f) - 0.6f * Mathf.Max(0f, Vector3.Dot(dir, toEnemy))
                                 : (s == 0 ? 0.4f : 0f) + (a == 0 ? 0.2f : a == 1 ? 0.1f : 0f) + (lineOfFire ? 0.8f : 0f);
                             score += Random.value * 0.15f;
@@ -15507,12 +15557,12 @@ namespace Oxide.Plugins
                             }
                         }
                     }
-                    int noPath = 0;
                     for (int k = 0; k < 2; k++)
                     {
                         Vector3 candidate = k == 0 ? best1 : best2;
                         if (candidate == Vector3.zero) break;
-                        if (!Navigator.HasCompleteDryPathTo(candidate)) { noPath++; continue; }
+                        bool layered = backOff && (Navigator.IsOnLayerSurface(myPos) || Navigator.IsOnLayerSurface(candidate));
+                        if (!(layered ? Navigator.HasRouteBetween(myPos, candidate, out _) : Navigator.HasCompleteDryPathTo(candidate))) continue;
                         _target = candidate;
                         return true;
                     }
@@ -15572,11 +15622,13 @@ namespace Oxide.Plugins
             protected const float HomeBonusRadius = 50f;
             protected const float SmartPickupRadius = 3f;
             protected const float SmartPickupInterval = 0.5f;
+            protected const float LootLanding = 1.5f;
+            private float _lootLandsAt;
             protected virtual bool UseSmartPickup => true;
             protected const int HitsBeforeBailOut = 10;
             protected const float FacingApproachRange = 3f;
             protected bool HasPendingStrike => _strikeMelee != null;
-            protected bool IsActionCooldown => UnityEngine.Time.time < _actionCooldown;
+            protected bool IsActionCooldown => Time.time < _actionCooldown;
             public BaseEntity CurrentMiningTarget => _target;
 
             public override string Name => "Miner";
@@ -15643,14 +15695,19 @@ namespace Oxide.Plugins
                 }
                 if (HasPendingStrike)
                 {
-                    if (UnityEngine.Time.time >= _strikePendingTime) ExecuteStrike();
+                    if (Time.time >= _strikePendingTime) ExecuteStrike();
                     return FSM.BaseStatePlayerNpc.ResponseFromUpdateState.NONE;
                 }
                 if (Owner.inventory.containerMain.IsFull()) return FSM.BaseStatePlayerNpc.ResponseFromUpdateState.Completed;
                 base.UpdateState(delta);
                 if (!_target.IsValid())
                 {
-                    if (_deferredTarget.IsValid() && !IsStuckBlacklisted(_deferredTarget) && IsTargetReachable(_deferredTarget))
+                    BaseEntity nearby = UseSmartPickup ? FindSmartPickupTarget() : null;
+                    if (nearby.IsValid() && IsTargetReachable(nearby))
+                        _target = nearby;
+                    else if (UseSmartPickup && Time.time < _lootLandsAt)
+                        return FSM.BaseStatePlayerNpc.ResponseFromUpdateState.NONE;
+                    else if (_deferredTarget.IsValid() && !IsStuckBlacklisted(_deferredTarget) && IsTargetReachable(_deferredTarget))
                     {
                         _target = _deferredTarget;
                         _deferredTarget = null;
@@ -15676,16 +15733,16 @@ namespace Oxide.Plugins
                 }
                 else if (modeRouter == FSM.IRouterState.ModeRouter.Idle)
                 {
-                    if (UnityEngine.Time.time >= _nextIdleRetryTime)
+                    if (Time.time >= _nextIdleRetryTime)
                     {
                         GoToTarget(_target);
-                        _nextIdleRetryTime = UnityEngine.Time.time + 1f;
+                        _nextIdleRetryTime = Time.time + 1f;
                     }
                 }
                 if (UseSmartPickup && _target.IsValid() && modeRouter == FSM.IRouterState.ModeRouter.Moved
-                    && UnityEngine.Time.time >= _nextSmartPickupCheck)
+                    && Time.time >= _nextSmartPickupCheck)
                 {
-                    _nextSmartPickupCheck = UnityEngine.Time.time + SmartPickupInterval;
+                    _nextSmartPickupCheck = Time.time + SmartPickupInterval;
                     BaseEntity nearby = FindSmartPickupTarget();
                     if (nearby.IsValid() && nearby != _target && nearby != _deferredTarget && IsTargetReachable(nearby))
                     {
@@ -15730,10 +15787,10 @@ namespace Oxide.Plugins
             {
                 if (!target.IsValid()) return false;
                 if (Navigator == null) return true;
-                if (target == _reachChecked && UnityEngine.Time.time < _reachCheckedTime + ReachRecheckInterval)
+                if (target == _reachChecked && Time.time < _reachCheckedTime + ReachRecheckInterval)
                     return _reachCheckedResult;
                 _reachChecked = target;
-                _reachCheckedTime = UnityEngine.Time.time;
+                _reachCheckedTime = Time.time;
                 _reachCheckedResult = Navigator.TryNearestWalkable(ApproachGoal(target), GetReachRadius(target), out Vector3 stand)
                                       && Navigator.CanReachPoint(stand);
                 return _reachCheckedResult;
@@ -15798,8 +15855,13 @@ namespace Oxide.Plugins
                 Vector3 side = target.ClosestPoint(target.CenterPoint() + dir * SmallTargetProbeReach) - pivot;
                 side.y = 0f;
                 float distance = Mathf.Max(0f, Vector3.Dot(side, dir)) + SmallTargetStandGap;
-                Vector3 stand = pivot + dir * distance;
-                HelperMap.ToGroundPoint(ref stand);
+                return StandAtTargetLevel(pivot + dir * distance);
+            }
+            private const float StandFloorProbeUp = 1f, StandFloorProbeDown = 1.5f;
+            private static readonly int StandFloorMask = LayerMask.GetMask("Terrain", "World", "Default", "Construction");
+            private static Vector3 StandAtTargetLevel(Vector3 stand)
+            {
+                HelperMap.SetHeight(ref stand, StandFloorProbeUp, StandFloorProbeUp + StandFloorProbeDown, StandFloorMask, QueryTriggerInteraction.Ignore);
                 return stand;
             }
             protected void GoToTarget(BaseEntity target)
@@ -15834,9 +15896,7 @@ namespace Oxide.Plugins
                     surface.y = 0f;
                     distance = surface.magnitude + TreeStandGap;
                 }
-                Vector3 stand = pivot + dir * distance;
-                HelperMap.ToGroundPoint(ref stand);
-                return stand;
+                return StandAtTargetLevel(pivot + dir * distance);
             }
             protected float GetDistanceToEdge(BaseEntity target)
             {
@@ -15926,17 +15986,11 @@ namespace Oxide.Plugins
             protected int FindMeleeSlot(BaseEntity entity)
             {
                 if (Owner?.inventory?.containerBelt == null) return -1;
-                bool preferHatchet = entity is TreeEntity || EntityYieldsWood(entity);
+                bool forTree = entity is TreeEntity || EntityYieldsWood(entity);
                 for (int i = 0; i < 6; i++)
                 {
                     Item item = Owner.inventory.containerBelt.GetSlot(i);
-                    if (item?.GetHeldEntity() is BaseMelee melee && TryFuelTool(melee))
-                    {
-                        bool isHatchet = item.info.shortname.Contains("hatchet") || item.info.shortname.Contains("chainsaw");
-                        bool isPickaxe = item.info.shortname.Contains("pickaxe") || item.info.shortname.Contains("jackhammer");
-                        if (preferHatchet && isHatchet) return i;
-                        if (!preferHatchet && isPickaxe) return i;
-                    }
+                    if (item?.GetHeldEntity() is BaseMelee melee && TryFuelTool(melee) && HelperBotItems.IsGatherTool(melee, forTree)) return i;
                 }
                 for (int i = 0; i < 6; i++)
                 {
@@ -15966,16 +16020,32 @@ namespace Oxide.Plugins
                 && HelperSafeZones.IsPointInside(entity.transform.position, HelperSafeZones.DefaultMargin,
                     !Owner.IsValid() || Owner.MonumentTurretsShootWhenHostile);
 
+            protected const float GameLootReach = 3f;
+            protected bool InGameReach(BaseEntity target)
+            {
+                Vector3 eyes = Owner.eyes.position;
+                if (target is CollectibleEntity) return target.Distance(eyes) <= GameLootReach;
+                if (target is StorageContainer) return target.IsVisibleAndCanSee(eyes, GameLootReach);
+                return target.IsVisible(eyes, GameLootReach);
+            }
+
             protected virtual void PerformAction(BaseEntity entity)
             {
                 if (!CanActOnTarget(entity)) { _target = null; return; }
+                if (!InGameReach(entity))
+                {
+                    Owner?.BlacklistTarget(entity, TargetBlacklistTTL);
+                    ResetTargetCache();
+                    _target = null;
+                    return;
+                }
                 if (entity is CollectibleEntity collectible)
                 {
                     Owner.SignalBroadcast(BaseEntity.Signal.Gesture, "pickup_item", null);
                     collectible.DoPickup(Owner, false);
                     OnPickupCollectible(collectible);
                     _lastSuccessPos = entity.transform.position;
-                    _actionCooldown = UnityEngine.Time.time + MiningCooldown;
+                    _actionCooldown = Time.time + MiningCooldown;
                     _target = null;
                 }
                 else if (entity is DroppedItem dropped && dropped.item != null)
@@ -15986,7 +16056,7 @@ namespace Oxide.Plugins
                     if (!moved) { Owner?.BlacklistTarget(entity, TargetBlacklistTTL); _target = null; return; }
                     OnPickupDropped(dropped);
                     _lastSuccessPos = entity.transform.position;
-                    _actionCooldown = UnityEngine.Time.time + MiningCooldown;
+                    _actionCooldown = Time.time + MiningCooldown;
                     _target = null;
                 }
                 else if (entity is BaseCorpse corpse)
@@ -16009,7 +16079,7 @@ namespace Oxide.Plugins
                         if (!any) { Owner?.BlacklistTarget(entity, TargetBlacklistTTL); _target = null; return; }
                         OnLootCorpse(lootable);
                         _lastSuccessPos = entity.transform.position;
-                        _actionCooldown = UnityEngine.Time.time + MiningCooldown;
+                        _actionCooldown = Time.time + MiningCooldown;
                         _target = null;
                     }
                     else
@@ -16029,7 +16099,7 @@ namespace Oxide.Plugins
                     else if (!any) { Owner?.BlacklistTarget(entity, TargetBlacklistTTL); _target = null; return; }
                     OnLootContainer(loot);
                     _lastSuccessPos = entity.transform.position;
-                    _actionCooldown = UnityEngine.Time.time + MiningCooldown;
+                    _actionCooldown = Time.time + MiningCooldown;
                     _target = null;
                 }
                 else
@@ -16070,7 +16140,7 @@ namespace Oxide.Plugins
                     Effect.server.Run(melee.swingEffect.resourcePath, Owner.transform.position, Vector3.forward, Owner.net?.connection);
                 _strikeTarget = target;
                 _strikeMelee = melee;
-                _strikePendingTime = UnityEngine.Time.time + melee.aiStrikeDelay;
+                _strikePendingTime = Time.time + melee.aiStrikeDelay;
                 if (target is BaseCombatEntity combat)
                 {
                     if (_meleeProgressTarget != combat)
@@ -16130,10 +16200,16 @@ namespace Oxide.Plugins
                         }
                     }
                 }
-                if (!target.IsValid()) { _target = null; _meleeProgressTarget = null; _hitsWithoutProgress = 0; }
+                if (!target.IsValid())
+                {
+                    if (target is LootContainer) _lootLandsAt = Time.time + LootLanding;
+                    _target = null;
+                    _meleeProgressTarget = null;
+                    _hitsWithoutProgress = 0;
+                }
             }
 
-            protected bool TransferContainerItems(ItemContainer from)
+            protected virtual bool TransferContainerItems(ItemContainer from)
             {
                 if (from?.itemList == null) return false;
                 bool anyMoved = false;
@@ -16152,17 +16228,7 @@ namespace Oxide.Plugins
                 if (corpse?.containers == null) return false;
                 bool anyMoved = false;
                 for (int c = 0; c < corpse.containers.Length; c++)
-                {
-                    ItemContainer container = corpse.containers[c];
-                    if (container?.itemList == null) continue;
-                    for (int i = container.itemList.Count - 1; i >= 0; i--)
-                    {
-                        Item item = container.itemList[i];
-                        if (item == null) continue;
-                        if (!ShouldTakeItem(item)) continue;
-                        if (item.MoveToContainer(Owner.inventory.containerMain)) anyMoved = true;
-                    }
-                }
+                    if (TransferContainerItems(corpse.containers[c])) anyMoved = true;
                 return anyMoved;
             }
 
@@ -16196,7 +16262,7 @@ namespace Oxide.Plugins
             private readonly Dictionary<BaseCombatEntity, float> _lastHitFrom = new();
 
             protected float _consumeCooldown;
-            protected bool IsCooldown => UnityEngine.Time.time < _consumeCooldown;
+            protected bool IsCooldown => Time.time < _consumeCooldown;
             private float _lastProgressTime;
             private float _reentryBlockUntil;
             private bool _consumedThisVisit;
@@ -16206,7 +16272,7 @@ namespace Oxide.Plugins
             private void MarkDemandUnavailable(MetabolismDemand demand)
             {
                 int idx = (int)demand;
-                if (idx >= 0 && idx < _demandRetryTime.Length) _demandRetryTime[idx] = UnityEngine.Time.time + DemandRetryInterval;
+                if (idx >= 0 && idx < _demandRetryTime.Length) _demandRetryTime[idx] = Time.time + DemandRetryInterval;
             }
             private Item _beltSwapVictim;
             private int _beltSwapSlot = -1;
@@ -16254,7 +16320,7 @@ namespace Oxide.Plugins
             protected override void EnterState()
             {
                 base.EnterState();
-                _lastProgressTime = UnityEngine.Time.time;
+                _lastProgressTime = Time.time;
                 _consumedThisVisit = false;
                 _usableScanNeeds = -1;
                 _nextSafeZoneExit = 0f;
@@ -16275,7 +16341,7 @@ namespace Oxide.Plugins
             }
             protected override bool CanEnterState()
             {
-                if (UnityEngine.Time.time < _reentryBlockUntil) return false;
+                if (Time.time < _reentryBlockUntil) return false;
                 if (!Owner.IsValid() || Owner.IsSwimming()) return false;
                 if (NeedsHeal() && HasItemFor(MetabolismDemand.Health)) return true;
                 if (NeedsEat() && HasItemFor(MetabolismDemand.Calories)) return true;
@@ -16309,12 +16375,12 @@ namespace Oxide.Plugins
                 if (!IsCooldown)
                 {
                     bool ok = TryConsumeBest();
-                    if (ok) { _lastProgressTime = UnityEngine.Time.time; _consumedThisVisit = true; _usableScanNeeds = -1; }
-                    _consumeCooldown = UnityEngine.Time.time + (ok ? ConsumeCooldown : NoOpCooldown);
+                    if (ok) { _lastProgressTime = Time.time; _consumedThisVisit = true; _usableScanNeeds = -1; }
+                    _consumeCooldown = Time.time + (ok ? ConsumeCooldown : NoOpCooldown);
                 }
-                if (NoProgressTimeout > 0 && UnityEngine.Time.time - _lastProgressTime > NoProgressTimeout)
+                if (NoProgressTimeout > 0 && Time.time - _lastProgressTime > NoProgressTimeout)
                 {
-                    _reentryBlockUntil = UnityEngine.Time.time + ReentryCooldown;
+                    _reentryBlockUntil = Time.time + ReentryCooldown;
                     return FSM.BaseStatePlayerNpc.ResponseFromUpdateState.Failure;
                 }
                 if (Owner.IsHostile() && (Owner.IsSafeZone() || Owner.IsExposedToMonumentTurret)) UpdateLeaveSafeZone();
@@ -16359,14 +16425,14 @@ namespace Oxide.Plugins
             {
                 if (!enemy.IsValid()) return;
                 PruneAttackers();
-                _lastHitFrom[enemy] = UnityEngine.Time.time;
+                _lastHitFrom[enemy] = Time.time;
             }
             protected virtual void OnFleeUpdate(float delta)
             {
                 if (IsStuck && _lastFleeDir != Vector3.zero)
                 {
                     _failedFleeDir = _lastFleeDir;
-                    _failedDirCooldown = UnityEngine.Time.time + FleeStuckCooldown;
+                    _failedDirCooldown = Time.time + FleeStuckCooldown;
                     _lastFleeDir = Vector3.zero;
                     OnFleeStuck(_failedFleeDir, FleeStuckCooldown);
                 }
@@ -16374,14 +16440,14 @@ namespace Oxide.Plugins
             }
             private void TryFlee()
             {
-                if (UnityEngine.Time.time < _fleeRecalcTimer) return;
+                if (Time.time < _fleeRecalcTimer) return;
                 Vector3 dir = CalcFleeDirection();
                 if (dir == Vector3.zero)
                 {
-                    _fleeRecalcTimer = UnityEngine.Time.time + FleeRetryInterval;
+                    _fleeRecalcTimer = Time.time + FleeRetryInterval;
                     return;
                 }
-                _fleeRecalcTimer = UnityEngine.Time.time + FleeRecalcInterval;
+                _fleeRecalcTimer = Time.time + FleeRecalcInterval;
                 if (IsFailedDirection(dir)) return;
                 if (dir == _lastFleeDir && modeRouter == FSM.IRouterState.ModeRouter.Moved) return;
                 _lastFleeDir = dir;
@@ -16464,17 +16530,17 @@ namespace Oxide.Plugins
             }
             private bool IsFreshAggressor(BaseCombatEntity enemy)
             {
-                return _lastHitFrom.TryGetValue(enemy, out float last) && UnityEngine.Time.time - last <= AggressorFreshWindow;
+                return _lastHitFrom.TryGetValue(enemy, out float last) && Time.time - last <= AggressorFreshWindow;
             }
             private bool IsFailedDirection(Vector3 dir)
             {
-                if (_failedFleeDir == Vector3.zero || UnityEngine.Time.time >= _failedDirCooldown) return false;
+                if (_failedFleeDir == Vector3.zero || Time.time >= _failedDirCooldown) return false;
                 return Vector3.Dot(dir, _failedFleeDir) >= FleeFailedDirDot;
             }
             private void PruneAttackers()
             {
                 if (_lastHitFrom.Count == 0) return;
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 List<BaseCombatEntity> stale = null;
                 foreach (var kv in _lastHitFrom)
                     if (now - kv.Value > AggressorFreshWindow || !kv.Key.IsValid()) (stale ??= new List<BaseCombatEntity>()).Add(kv.Key);
@@ -16495,8 +16561,8 @@ namespace Oxide.Plugins
                     _safeZoneExitVariant++;
                     ResetStuck();
                 }
-                else if (UnityEngine.Time.time < _nextSafeZoneExit) return;
-                _nextSafeZoneExit = UnityEngine.Time.time + SafeZoneExitRecalcInterval;
+                else if (Time.time < _nextSafeZoneExit) return;
+                _nextSafeZoneExit = Time.time + SafeZoneExitRecalcInterval;
                 Vector3 pos = Owner.transform.position;
                 if (!HelperSafeZones.TryGetEscapePoint(pos, out Vector3 exit, SafeZoneExitMargin, _safeZoneExitVariant)) return;
                 if (Navigator != null && Navigator.GetNearestNavmeshPosition(exit, out Vector3 onMesh, SafeZoneExitSampleRadius)) exit = onMesh;
@@ -16506,7 +16572,7 @@ namespace Oxide.Plugins
                 if (IsStuck)
                 {
                     _safeZoneExitVariant++;
-                    _nextSafeZoneExit = UnityEngine.Time.time + SafeZoneExitRetryInterval;
+                    _nextSafeZoneExit = Time.time + SafeZoneExitRetryInterval;
                 }
             }
             private const float SafeZoneExitRetryInterval = 1f;
@@ -16566,7 +16632,7 @@ namespace Oxide.Plugins
             protected virtual bool TryUseFor(MetabolismDemand demand)
             {
                 int demandIdx = (int)demand;
-                if (demandIdx >= 0 && demandIdx < _demandRetryTime.Length && UnityEngine.Time.time < _demandRetryTime[demandIdx]) return false;
+                if (demandIdx >= 0 && demandIdx < _demandRetryTime.Length && Time.time < _demandRetryTime[demandIdx]) return false;
                 if (Owner.metabolism != null && !Owner.metabolism.CanConsume())
                 {
                     return false;
@@ -16741,9 +16807,7 @@ namespace Oxide.Plugins
             private const float SpeedBase = 5f;
             private const float FastSpeedFraction = 1f;
             private const float NormalSpeedFraction = 0.5f;
-
             private const float SlowSpeedFraction = 0.3f;
-
             private const float SlowestSpeedFraction = 0.16f;
 
             private const float ArrivalDistanceDirect = 0.5f;
@@ -16794,7 +16858,7 @@ namespace Oxide.Plugins
 
             protected void RememberHazard(Vector3 pos, float radius)
             {
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 float r = radius + HazardMemoryPadding;
                 for(int i = 0; i < _hazardMemoryCount; i++)
                 {
@@ -16817,7 +16881,7 @@ namespace Oxide.Plugins
 
             protected bool IsInsideRememberedHazard(Vector3 pos)
             {
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 for(int i = 0; i < _hazardMemoryCount; i++)
                 {
                     if(_hazardMemory[i].Until <= now) continue;
@@ -16830,7 +16894,7 @@ namespace Oxide.Plugins
             private bool HazardOnSegment(Vector3 from, Vector3 to, out HazardMark hit)
             {
                 hit = default;
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 for(int i = _hazardMemoryCount - 1; i >= 0; i--)
                 {
                     if(_hazardMemory[i].Until <= now)
@@ -16984,6 +17048,9 @@ namespace Oxide.Plugins
             private bool _skipFirstNodeOnReady;
             private OverrideFacingDirectionMode _overrideFacingMode;
             private Vector3 _facingDirectionOverride;
+            private float _facingTurnRate;
+            private Vector3 _facingApplied;
+            private float _facingAppliedAt;
             private BaseEntity _facingDirectionEntity;
             private bool _facingAimAtHead;
             protected float currentSpeedFraction = 1f;
@@ -17089,7 +17156,7 @@ namespace Oxide.Plugins
                     currentSpeedFraction = GetSpeedFraction(speed);
                     return true;
                 }
-                _watchdogPos = _customNpc.ServerPosition; _watchdogTime = UnityEngine.Time.time;
+                _watchdogPos = _customNpc.ServerPosition; _watchdogTime = Time.time;
                 OnSetDestination(target);
                 currentSpeedFraction = GetSpeedFraction(speed);
                 _lastStuckReason = StuckReason.None;
@@ -17187,7 +17254,7 @@ namespace Oxide.Plugins
                 return found;
             }
 
-            private bool TryInsertPathDetour(Vector3 stall, float partialProgress)
+            private bool TryInsertPathDetour(Vector3 stall)
             {
                 if(_routeDetourCount >= PathDetourMaxPerRoute || _path == null || !_path.HasPath) return false;
                 int first = _path.CurrentIndex;
@@ -17251,22 +17318,20 @@ namespace Oxide.Plugins
                 reached = start;
                 if(_rustAgent == null) return ChainEnd.Failed;
                 Vector3 from = start;
-                string end = "query limit";
                 ChainEnd result = ChainEnd.QueryLimit;
                 int detours = 0;
                 for(int ordinary = 0; ordinary < maxSegments; ordinary++)
                 {
                     segments++;
-                    if(!_rustAgent.CalculatePathTyped(from, target, _chainProbe)) { end = "query failed"; result = ChainEnd.Failed; break; }
+                    if(!_rustAgent.CalculatePathTyped(from, target, _chainProbe)) { result = ChainEnd.Failed; break; }
                     if(cornersWorld != null) _rustAgent.AddCornersWorld(_chainProbe, cornersWorld);
                     if(_chainProbe.status == NavMeshPathStatus.PathComplete)
                     {
-                        end = "complete";
                         result = ChainEnd.Complete;
                         from = target;
                         break;
                     }
-                    if(_chainProbe.corners.Count == 0) { end = "no corners"; result = ChainEnd.Failed; break; }
+                    if(_chainProbe.corners.Count == 0) { result = ChainEnd.Failed; break; }
                     Vector3 stop = _rustAgent.PathEndWorld(_chainProbe, target, out bool copiedEnd);
                     if(copiedEnd)
                     {
@@ -17295,7 +17360,6 @@ namespace Oxide.Plugins
                                 if(!_rustAgent.CalculatePathTyped(stop, detour.EscapeTarget, _chainProbe)
                                    || _chainProbe.corners.Count == 0)
                                 {
-                                    end = "detour escape query failed";
                                     result = ChainEnd.Failed;
                                     from = stop;
                                     break;
@@ -17309,7 +17373,6 @@ namespace Oxide.Plugins
                                 if(!_rustAgent.CalculatePathTyped(detour.EscapeEnd, target, _chainProbe)
                                    || _chainProbe.corners.Count == 0)
                                 {
-                                    end = "detour resume query failed";
                                     result = ChainEnd.Failed;
                                     from = detour.EscapeEnd;
                                     break;
@@ -17318,7 +17381,6 @@ namespace Oxide.Plugins
                                 from = detour.ResumeEnd;
                                 if(detour.End == PathDetourEnd.Complete || detour.End == PathDetourEnd.Arrived)
                                 {
-                                    end = detour.End == PathDetourEnd.Complete ? "detour complete" : "detour arrived";
                                     result = detour.End == PathDetourEnd.Complete ? ChainEnd.Complete : ChainEnd.Arrived;
                                     break;
                                 }
@@ -17413,7 +17475,7 @@ namespace Oxide.Plugins
             {
                 if(_isPathJumpActive && _customNpc != null)
                 {
-                    _customNpc.ServerPosition = _jumpFinish;
+                    _customNpc.ServerPosition = CrossesConstruction(_customNpc.ServerPosition, _jumpFinish, true, out _) ? _jumpStart : _jumpFinish;
                     SetAirborne(false);
                 }
                 _isPathJumpActive = false;
@@ -17469,6 +17531,7 @@ namespace Oxide.Plugins
             private const float LayerPlanFailCell = 2f;
             private Vector3Int _layerPlanFailFrom, _layerPlanFailTo;
             private float _layerPlanFailUntil;
+            private int _layerPlanFailRebuilds;
             private bool _layerPlanFailLogged;
             private const float HandoverUnderGoalRadius = 8f;
             private const float HandoverUnderGoalRise = 1.5f;
@@ -17487,7 +17550,7 @@ namespace Oxide.Plugins
             private bool _searchPartial;
             private readonly List<LayerCandidate> _searchCandidates = new List<LayerCandidate>();
             private readonly List<Vector3> _exitPending = new List<Vector3>();
-            private readonly System.Text.StringBuilder _exitText = new System.Text.StringBuilder();
+            private readonly StringBuilder _exitText = new StringBuilder();
             protected int _savedNavInsertCount;
             private HelperNavLayers.WorldNavLayer _worldLayer;
 
@@ -17585,7 +17648,7 @@ namespace Oxide.Plugins
                 for(int i = 0; i < _searchVisited.Count; i++)
                 {
                     var visit = _searchVisited[i];
-                    if(visit.Layer == layer && visit.Handle == handle && visit.Cell == cell) return true;
+                    if(visit.Layer == layer && visit.Handle == handle && visit.Cell.Equals(cell)) return true;
                 }
                 return false;
             }
@@ -17603,7 +17666,8 @@ namespace Oxide.Plugins
                 stopWorld = from;
                 if(_path == null || _rustAgent == null) return false;
                 Vector3Int fromCell = LayerPlanCell(from), toCell = LayerPlanCell(to);
-                if(UnityEngine.Time.time < _layerPlanFailUntil && fromCell == _layerPlanFailFrom && toCell == _layerPlanFailTo)
+                int rebuilds = HelperBuildingNavMesh.Instance.Rebuilds;
+                if(Time.time < _layerPlanFailUntil && fromCell.Equals(_layerPlanFailFrom) && toCell.Equals(_layerPlanFailTo) && rebuilds == _layerPlanFailRebuilds)
                 {
                     if(!_layerPlanFailLogged)
                     {
@@ -17616,7 +17680,8 @@ namespace Oxide.Plugins
                 {
                     _layerPlanFailFrom = fromCell;
                     _layerPlanFailTo = toCell;
-                    _layerPlanFailUntil = UnityEngine.Time.time + LayerPlanRetryDelay;
+                    _layerPlanFailUntil = Time.time + LayerPlanRetryDelay;
+                    _layerPlanFailRebuilds = rebuilds;
                     _layerPlanFailLogged = false;
                 }
                 return false;
@@ -17796,7 +17861,7 @@ namespace Oxide.Plugins
                         if(!entriesDone && goalSpot.Handle is HelperBuildingNavMesh.BuildingNav)
                         {
                             entriesDone = true;
-                            if(ExpandTowardBuildingEntries(goalSpot, to, reason, ref queries) > 0) continue;
+                            if(ExpandTowardBuildingEntries(goalSpot, to, ref queries) > 0) continue;
                         }
                         break;
                     }
@@ -17903,9 +17968,9 @@ namespace Oxide.Plugins
                     }
 
                     int points = CollectSearchPoints(agentLeg, chained ? _chainProbe : _navProbe) ? _handoverPoints.Count : 0;
-                    int probes = 0, added = 0, statesBefore = _searchCount;
+                    int statesBefore = _searchCount;
                     float walkedBefore = chained && points > 0 ? Vector3.Distance(state.Enter, _handoverPoints[0]) : 0f;
-                    if(points > 0) added = ProbeRouteForTransitions(best, state, to, walkedBefore, ref queries, out probes);
+                    if(points > 0) ProbeRouteForTransitions(best, state, to, walkedBefore, ref queries, out _);
 
                     if(wantsExits && !exitsDone && !HasAgentStateFrom(statesBefore))
                     {
@@ -18017,7 +18082,7 @@ namespace Oxide.Plugins
                 return added;
             }
 
-            private int ExpandTowardBuildingEntries(LayerSpot goalSpot, Vector3 to, string first, ref int queries)
+            private int ExpandTowardBuildingEntries(LayerSpot goalSpot, Vector3 to, ref int queries)
             {
                 var nav = (HelperBuildingNavMesh.BuildingNav)goalSpot.Handle;
                 var layer = goalSpot.Layer;
@@ -18035,7 +18100,7 @@ namespace Oxide.Plugins
 
                 _exitText.Clear();
                 _exitPending.Clear();
-                int added = 0, tries = 0, skipped = 0;
+                int added = 0, tries = 0;
                 if(root >= 0 && goalOnLayer)
                     for(int i = 0; i < exits.Count; i++) _exitPending.Add(exits[i]);
                 while(added == 0 && tries < LayerSearchMaxExitTries && _exitPending.Count > 0
@@ -18094,7 +18159,6 @@ namespace Oxide.Plugins
                         if(Vector3Ex.Distance2D(_exitPending[i], exit) > LayerSearchExitFailRadius) continue;
                         _exitPending[i] = _exitPending[_exitPending.Count - 1];
                         _exitPending.RemoveAt(_exitPending.Count - 1);
-                        skipped++;
                     }
                 }
 
@@ -18133,7 +18197,7 @@ namespace Oxide.Plugins
                             bool seen = false;
                             for(int c = 0; c < _searchCandidates.Count; c++)
                             {
-                                if(_searchCandidates[c].Cell != cell) continue;
+                                if(!_searchCandidates[c].Cell.Equals(cell)) continue;
                                 if(edge && (_searchCandidates[c].OnMesh - onMesh).sqrMagnitude > HandoverAnchorRadius * HandoverAnchorRadius) continue;
                                 seen = true;
                                 break;
@@ -18237,8 +18301,8 @@ namespace Oxide.Plugins
                 if(layer is HelperNavLayers.WorldNavLayer && !WorldStartRescueSameFloor(from, onMesh)) return;
                 float distance = Vector3.Distance(from, onMesh);
                 if(!TryAddSearchState(-1, layer, handle, onMesh, from, distance)) return;
-                if(UnityEngine.Time.time < _layerStartRescueLogAt) return;
-                _layerStartRescueLogAt = UnityEngine.Time.time + 10f;
+                if(Time.time < _layerStartRescueLogAt) return;
+                _layerStartRescueLogAt = Time.time + 10f;
             }
 
             private static bool WorldStartRescueSameFloor(Vector3 from, Vector3 onMesh)
@@ -18319,7 +18383,7 @@ namespace Oxide.Plugins
                 {
                     var state = _searchStates[i];
                     if(state.Layer != world || !ReferenceEquals(state.Handle, world.Agent)) continue;
-                    if(LayerSearchCell(state.Enter, true) != cell) continue;
+                    if(!LayerSearchCell(state.Enter, true).Equals(cell)) continue;
                     if(queries >= LayerSearchMaxQueries)
                     {
                         outOfBudget = true;
@@ -18382,7 +18446,7 @@ namespace Oxide.Plugins
                         continue;
                     }
 
-                    var route = leg.Layer.Route(leg.Handle, leg.From, leg.To, _navLayerSteps, out _, out string error);
+                    var route = leg.Layer.Route(leg.Handle, leg.From, leg.To, _navLayerSteps, out _, out _);
                     if(route != HelperSavedNavMesh.NavPathResult.Complete
                        || !LayLayerSteps(leg.Layer, leg.Handle, leg.From, leg.To, ref index, budget, out int nodes, mergeFinish: i == last))
                     {
@@ -18506,27 +18570,22 @@ namespace Oxide.Plugins
                 if(_customNpc == null || _rustAgent == null) return false;
                 bool fromOnLayer = SurfaceLayerAt(from, out _).IsValid;
                 Vector3 searchFrom = from;
-                string reason;
-                if(!OnWorldMesh(to, out Vector3 toWorld)) reason = "target off game navmesh";
-                else if(GetNearestNavMeshPosition(from, out Vector3 start, NavMeshSnapRadius))
+                if(OnWorldMesh(to, out Vector3 toWorld))
                 {
-                    ChainEnd end = ChainPath(start, toWorld, null, out _, out Vector3 reached);
-                    if(end == ChainEnd.Complete || end == ChainEnd.Arrived)
+                    if(GetNearestNavMeshPosition(from, out Vector3 start, NavMeshSnapRadius))
                     {
-                        world = true;
-                        return true;
-                    }
-                    bool progressed = Vector3.Distance(start, toWorld) - Vector3.Distance(reached, toWorld) >= PathChainMinGain;
-                    if(end == ChainEnd.DeadEnd && (progressed || !fromOnLayer))
-                    {
-                        searchFrom = reached;
-                        reason = $"game navmesh dead end {Vector3.Distance(reached, to):0.0} m from target";
+                        ChainEnd end = ChainPath(start, toWorld, null, out _, out Vector3 reached);
+                        if(end == ChainEnd.Complete || end == ChainEnd.Arrived)
+                        {
+                            world = true;
+                            return true;
+                        }
+                        bool progressed = Vector3.Distance(start, toWorld) - Vector3.Distance(reached, toWorld) >= PathChainMinGain;
+                        if(end == ChainEnd.DeadEnd && (progressed || !fromOnLayer)) searchFrom = reached;
+                        else if(!fromOnLayer) return false;
                     }
                     else if(!fromOnLayer) return false;
-                    else reason = $"start on layer surface, game navmesh chain {end}";
                 }
-                else if(!fromOnLayer) return false;
-                else reason = "start on layer surface off game navmesh";
                 if(!SearchLayeredRoute(searchFrom, to)) return false;
                 world = _searchLegs.Count > 0 && _searchLegs[_searchLegs.Count - 1].Agent;
                 return true;
@@ -18568,7 +18627,7 @@ namespace Oxide.Plugins
                 if(HasWorldPath(point, to)) return true;
 
                 var cell = (ReturnCacheKey(point), ReturnCacheKey(to));
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 if(_returnOkUntil.TryGetValue(cell, out float until) && until > now) return true;
 
                 bool ok = SearchLayeredRoute(point, to);
@@ -18820,11 +18879,11 @@ namespace Oxide.Plugins
                 _swimRescueWaitUntil = 0f;
                 _islandWalkActive = false;
                 _islandWalkResume = null;
-                _stallStart = UnityEngine.Time.time;
+                _stallStart = Time.time;
                 _stallLastPos = _customNpc != null ? _customNpc.ServerPosition : Vector3.zero;
                 _lastThinkPos = _stallLastPos;
                 _watchdogPos = _stallLastPos;
-                _watchdogTime = UnityEngine.Time.time;
+                _watchdogTime = Time.time;
                 _pause = false;
                 if(IsInvoking(Resume)) CancelInvoke(Resume);
             }
@@ -18872,7 +18931,7 @@ namespace Oxide.Plugins
                 {
                     _swimRescueActive = false;
                     _swimRescueResume = null;
-                    _swimRescueBlockedUntil = UnityEngine.Time.time + SwimRescueFailCooldown;
+                    _swimRescueBlockedUntil = Time.time + SwimRescueFailCooldown;
                 }
                 if(_lastStuckReason == StuckReason.PathPartialUnreachable || _lastStuckReason == StuckReason.PathPlanningFailed)
                     _unreachableStreak++;
@@ -18881,9 +18940,9 @@ namespace Oxide.Plugins
                 float onMeshProbe = swimRecover ? 0.15f : 0.6f;
                 float recoverRadius = Guard.ClampRadius(swimRecover ? OffMeshWarpRecoverRadiusSwim : OffMeshWarpRecoverRadius);
                 bool offMeshRecover = policy.WarpRecover && _customNpc != null && _rustAgent != null
-                                      && UnityEngine.Time.time >= _offMeshWarpUntil
+                                      && Time.time >= _offMeshWarpUntil
                                       && !_rustAgent.SamplePositionTyped(_customNpc.ServerPosition, out _, onMeshProbe);
-                bool repeatWarp = _customNpc != null && UnityEngine.Time.time - _lastWarpAt < WarpRepeatWindow
+                bool repeatWarp = _customNpc != null && Time.time - _lastWarpAt < WarpRepeatWindow
                                   && Vector3Ex.Distance2D(_customNpc.ServerPosition, _lastWarpFrom) < WarpRepeatRadius;
                 bool repeatBlocked = false;
                 if(offMeshRecover)
@@ -18895,9 +18954,9 @@ namespace Oxide.Plugins
                        && !(swimRecover && recoverRank == WarpCandidateRank.DryUnverified)
                        && !RejectRepeatWarp(repeatWarp, recoverTarget, recoverRank, resumeFinish, ref repeatBlocked))
                     {
-                        if(swimRecover && TrySwimRescue(recoverTarget, resumeFinish, recoverRank)) return;
+                        if(swimRecover && TrySwimRescue(recoverTarget, resumeFinish)) return;
                         RememberWarp(resumeFinish);
-                        _offMeshWarpUntil = UnityEngine.Time.time + OffMeshWarpCooldown;
+                        _offMeshWarpUntil = Time.time + OffMeshWarpCooldown;
                         Warp(recoverTarget);
                         if(resumeFinish.HasValue)
                         {
@@ -18908,7 +18967,7 @@ namespace Oxide.Plugins
                     }
                 }
                 bool offMeshRescue = policy.WarpRescue && _customNpc != null && _rustAgent != null
-                                     && UnityEngine.Time.time >= _offMeshWarpUntil
+                                     && Time.time >= _offMeshWarpUntil
                                      && !_rustAgent.SamplePositionTyped(_customNpc.ServerPosition, out _, 0.6f);
                 if(offMeshRescue)
                 {
@@ -18918,9 +18977,9 @@ namespace Oxide.Plugins
                        && !(swimRecover && rescueRank == WarpCandidateRank.DryUnverified)
                        && !RejectRepeatWarp(repeatWarp, rescueTarget, rescueRank, resumeFinish, ref repeatBlocked))
                     {
-                        if(swimRecover && TrySwimRescue(rescueTarget, resumeFinish, rescueRank)) return;
+                        if(swimRecover && TrySwimRescue(rescueTarget, resumeFinish)) return;
                         RememberWarp(resumeFinish);
-                        _offMeshWarpUntil = UnityEngine.Time.time + OffMeshWarpCooldown;
+                        _offMeshWarpUntil = Time.time + OffMeshWarpCooldown;
                         Warp(rescueTarget);
                         if(resumeFinish.HasValue)
                         {
@@ -18931,16 +18990,16 @@ namespace Oxide.Plugins
                     }
                 }
                 bool swimTrapped = swimRecover && policy.SelfWalkEscape && !offMeshRecover && !offMeshRescue
-                                   && _customNpc != null && _rustAgent != null && UnityEngine.Time.time >= _swimTrappedUntil
+                                   && _customNpc != null && _rustAgent != null && Time.time >= _swimTrappedUntil
                                    && (_lastStuckReason == StuckReason.PathPartialUnreachable
                                        || _lastStuckReason == StuckReason.PathPlanningFailed);
                 if(swimTrapped)
                 {
-                    _swimTrappedUntil = UnityEngine.Time.time + OffMeshWarpCooldown;
+                    _swimTrappedUntil = Time.time + OffMeshWarpCooldown;
                     Vector3? finish = _path?.FinishNode?.Position;
                     if(TryFindSwimShore(_customNpc.ServerPosition, true, out Vector3 shore, out WarpCandidateRank shoreRank, out _))
                     {
-                        if(!RejectRepeatWarp(repeatWarp, shore, shoreRank, finish, ref repeatBlocked) && TrySwimRescue(shore, finish, shoreRank))
+                        if(!RejectRepeatWarp(repeatWarp, shore, shoreRank, finish, ref repeatBlocked) && TrySwimRescue(shore, finish))
                         {
                             if(!_swimRescueActive) _swimTrappedUntil = 0f;
                             _unreachableStreak = 0;
@@ -18951,7 +19010,7 @@ namespace Oxide.Plugins
                 bool trappedCandidate = (policy.WarpIslandEscape || policy.SelfWalkEscape)
                                         && !offMeshRecover && !offMeshRescue
                                         && _customNpc != null && _rustAgent != null
-                                        && UnityEngine.Time.time >= _offMeshWarpUntil
+                                        && Time.time >= _offMeshWarpUntil
                                         && (_lastStuckReason == StuckReason.PathPartialUnreachable
                                             || _lastStuckReason == StuckReason.PathPlanningFailed);
                 if(trappedCandidate)
@@ -18964,7 +19023,7 @@ namespace Oxide.Plugins
                         Vector3? finish = _path?.FinishNode?.Position;
                         if(!IsWarpTargetConnected(trappedPos, finish))
                         {
-                            if(TryIslandEscape(trappedPos, finish, underTerrain, policy, true)) return;
+                            if(TryIslandEscape(trappedPos, finish, policy, true)) return;
                         }
                         else _unreachableStreak = 0;
                     }
@@ -18974,19 +19033,19 @@ namespace Oxide.Plugins
                     if(swimRecover && !repeatBlocked)
                     {
                         Vector3 swimFrom = _customNpc.ServerPosition;
-                        bool lowShore = TryFindSwimShore(swimFrom, true, out Vector3 shore, out WarpCandidateRank shoreRank, out float shoreRadius);
-                        if(lowShore && TrySwimRescue(shore, null, shoreRank)) return;
-                        if(lowShore || TryFindSwimShore(swimFrom, false, out shore, out shoreRank, out shoreRadius))
+                        bool lowShore = TryFindSwimShore(swimFrom, true, out Vector3 shore, out WarpCandidateRank shoreRank, out _);
+                        if(lowShore && TrySwimRescue(shore, null)) return;
+                        if(lowShore || TryFindSwimShore(swimFrom, false, out shore, out shoreRank, out _))
                         {
                             BlackBox.NoteRescue(_customNpc, BlackBoxKind.SwimRescue, "straight to the shore", swimFrom, shore);
-                            _offMeshWarpUntil = UnityEngine.Time.time + OffMeshWarpCooldown;
+                            _offMeshWarpUntil = Time.time + OffMeshWarpCooldown;
                             _lastStuckReason = StuckReason.None;
                             _unreachableStreak = 0;
                             StartMoved(shore, currentSpeedFraction);
                             return;
                         }
                     }
-                    _offMeshWarpUntil = UnityEngine.Time.time + OffMeshWarpCooldown;
+                    _offMeshWarpUntil = Time.time + OffMeshWarpCooldown;
                     if(_lastStuckReason != StuckReason.NoConnectedNavmesh)
                     {
                         _lastStuckReason = StuckReason.NoConnectedNavmesh;
@@ -18998,7 +19057,7 @@ namespace Oxide.Plugins
                 var router = _customNpc?.brain?.StateMachine?.GetCurrentState() as FSM.IRouterState;
                 router?.OnStuck();
             }
-            private bool TryIslandEscape(Vector3 trappedPos, Vector3? finish, bool underTerrain, NavGuardPolicy policy, bool allowSelfWalk)
+            private bool TryIslandEscape(Vector3 trappedPos, Vector3? finish, NavGuardPolicy policy, bool allowSelfWalk)
             {
                 float radius = 0f;
                 for(int i = 0; i < IslandEscapeRadii.Length; i++)
@@ -19018,10 +19077,10 @@ namespace Oxide.Plugins
                                              SelfWalkBlockMask, QueryTriggerInteraction.Ignore);
                     bool walkFailed = _islandWalkFrom.HasValue
                         && (trappedPos - _islandWalkFrom.Value).sqrMagnitude <= IslandWalkRetryRadius * IslandWalkRetryRadius;
-                    if(allowSelfWalk && policy.SelfWalkEscape && !walkFailed && UnityEngine.Time.time >= _islandSelfWalkUntil && downhill && safeDrop && clearWay)
+                    if(allowSelfWalk && policy.SelfWalkEscape && !walkFailed && Time.time >= _islandSelfWalkUntil && downhill && safeDrop && clearWay)
                     {
-                        _islandSelfWalkUntil = UnityEngine.Time.time + IslandSelfWalkGrace;
-                        _offMeshWarpUntil = UnityEngine.Time.time + IslandSelfWalkGrace;
+                        _islandSelfWalkUntil = Time.time + IslandSelfWalkGrace;
+                        _offMeshWarpUntil = Time.time + IslandSelfWalkGrace;
                         BlackBox.NoteRescue(_customNpc, BlackBoxKind.Escape, "walking off an isolated navmesh", trappedPos, escapeTarget);
                         _lastStuckReason = StuckReason.None;
                         StartMoved(escapeTarget, currentSpeedFraction);
@@ -19033,14 +19092,14 @@ namespace Oxide.Plugins
                     _islandSelfWalkUntil = 0f;
                     if(!policy.WarpIslandEscape)
                     {
-                        _offMeshWarpUntil = UnityEngine.Time.time + IslandEscapeFailCooldown;
+                        _offMeshWarpUntil = Time.time + IslandEscapeFailCooldown;
                         if(_lastStuckReason != StuckReason.NoConnectedNavmesh)
                         {
                             _lastStuckReason = StuckReason.NoConnectedNavmesh;
                         }
                         return false;
                     }
-                    _offMeshWarpUntil = UnityEngine.Time.time + OffMeshWarpCooldown;
+                    _offMeshWarpUntil = Time.time + OffMeshWarpCooldown;
                     _unreachableStreak = 0;
                     Warp(escapeTarget);
                     _islandSelfWalkUntil = 0f;
@@ -19052,7 +19111,7 @@ namespace Oxide.Plugins
                     }
                     return true;
                 }
-                _offMeshWarpUntil = UnityEngine.Time.time + IslandEscapeFailCooldown;
+                _offMeshWarpUntil = Time.time + IslandEscapeFailCooldown;
                 if(_lastStuckReason != StuckReason.NoConnectedNavmesh)
                 {
                     _lastStuckReason = StuckReason.NoConnectedNavmesh;
@@ -19110,16 +19169,15 @@ namespace Oxide.Plugins
                 Vector3 pos = _customNpc.ServerPosition;
                 if(_customNpc.IsSwimming())
                 {
-                    if(!TryFindSwimShore(pos, true, out Vector3 shore, out WarpCandidateRank rank, out float radius)) return false;
-                    if(TrySwimRescue(shore, null, rank) && _swimRescueActive) return true;
+                    if(!TryFindSwimShore(pos, true, out Vector3 shore, out _, out _)) return false;
+                    if(TrySwimRescue(shore, null) && _swimRescueActive) return true;
                     _lastStuckReason = StuckReason.None;
                     StartMoved(shore, currentSpeedFraction);
                     return true;
                 }
                 if(IsWarpTargetConnected(pos, null)) return false;
-                bool underTerrain = pos.y < TerrainHeightAt(pos) - TrappedUnderTerrainDepth || IsCoveredFromAbove(pos);
                 if(TryLayerEscape(pos)) return true;
-                return TryIslandEscape(pos, null, underTerrain, Guard.Policy, false);
+                return TryIslandEscape(pos, null, Guard.Policy, false);
             }
             private enum WarpCandidateRank
             {
@@ -19131,7 +19189,7 @@ namespace Oxide.Plugins
             private bool RejectRepeatWarp(bool repeatWarp, Vector3 target, WarpCandidateRank rank, Vector3? goal, ref bool blocked)
             {
                 if(goal.HasValue && _rescueGoalCount >= RescueGoalMaxRepeats
-                   && UnityEngine.Time.time - _rescueGoalSince < RescueGoalWindow
+                   && Time.time - _rescueGoalSince < RescueGoalWindow
                    && Vector3.Distance(goal.Value, _rescueGoal) < RescueGoalSame)
                 {
                     blocked = true;
@@ -19146,7 +19204,7 @@ namespace Oxide.Plugins
             private void RememberWarp(Vector3? goal)
             {
                 Vector3 pos = _customNpc.ServerPosition;
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 bool repeat = now - _lastWarpAt < WarpRepeatWindow
                               && Vector3Ex.Distance2D(pos, _lastWarpFrom) < WarpRepeatRadius;
                 _warpRepeatCount = repeat ? _warpRepeatCount + 1 : 0;
@@ -19162,10 +19220,10 @@ namespace Oxide.Plugins
                 _rescueGoalCount = 1;
                 _rescueGoalSince = now;
             }
-            private bool TrySwimRescue(Vector3 shore, Vector3? resume, WarpCandidateRank rank)
+            private bool TrySwimRescue(Vector3 shore, Vector3? resume)
             {
                 if(!HelperWaterNavMesh.Enabled || _customNpc == null || _path == null) return false;
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 if(now < _swimRescueBlockedUntil) return false;
                 Vector3 botPos = _customNpc.ServerPosition;
                 float shoreMaxY = SwimShoreMaxY(botPos);
@@ -19174,7 +19232,7 @@ namespace Oxide.Plugins
                     return false;
                 }
 
-                var state = HelperWaterNavMesh.Instance.EnsureCorridor(botPos, shore, out string error);
+                var state = HelperWaterNavMesh.Instance.EnsureCorridor(botPos, shore, out _);
                 if(state == HelperWaterNavMesh.CorridorState.Pending)
                 {
                     if(_swimRescueWaitUntil <= 0f) _swimRescueWaitUntil = now + SwimRescueMaxWait;
@@ -19222,7 +19280,7 @@ namespace Oxide.Plugins
                 if(!HelperWaterNavMesh.Enabled || _customNpc == null || _path?.FinishNode == null) return false;
                 if(_lastStuckReason != StuckReason.PathPlanningFailed && _lastStuckReason != StuckReason.PathPartialUnreachable
                    && _lastStuckReason != StuckReason.Stall) return false;
-                if(_customNpc.IsInWater || _customNpc.isMounted || UnityEngine.Time.time < _swimToFinishBlockedUntil) return false;
+                if(_customNpc.IsInWater || _customNpc.isMounted || Time.time < _swimToFinishBlockedUntil) return false;
 
                 Vector3 botPos = _customNpc.ServerPosition;
                 Vector3 finish = _path.FinishNode.Position;
@@ -19231,20 +19289,20 @@ namespace Oxide.Plugins
                 var router = _customNpc.brain?.StateMachine?.GetCurrentState() as FSM.IRouterState;
                 if(router != null && !router.CanSwimAhead(entry, depth, entryDistance)) return false;
 
-                if(SwimTowards(finish, depth, entryDistance, farWater)) return true;
+                if(SwimTowards(finish, farWater)) return true;
 
-                _swimToFinishBlockedUntil = UnityEngine.Time.time + SwimRescueFailCooldown;
+                _swimToFinishBlockedUntil = Time.time + SwimRescueFailCooldown;
                 return TryWalkToWaterEdge(botPos, entry, entryDistance, finish);
             }
-            private bool SwimTowards(Vector3 finish, float depth, float entryDistance, Vector3? farWater)
+            private bool SwimTowards(Vector3 finish, Vector3? farWater)
             {
                 Vector3 goal = farWater ?? finish;
-                return TrySwimRescue(goal, farWater.HasValue ? finish : null, farWater.HasValue ? WarpCandidateRank.DryConnected : WarpCandidateRank.WetConnected);
+                return TrySwimRescue(goal, farWater.HasValue ? finish : null);
             }
             private bool TickSwimShortcut()
             {
                 if(_customNpc == null || _type != NavigationType.Moving || _swimRescueActive || _path?.FinishNode == null) return false;
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 if(now < _nextSwimShortcutProbe) return false;
                 _nextSwimShortcutProbe = now + SwimShortcutProbeInterval;
                 if(!HelperWaterNavMesh.Enabled || _customNpc.IsInWater || _customNpc.isMounted) return false;
@@ -19264,7 +19322,7 @@ namespace Oxide.Plugins
                     _swimShortcutWalkUntil = now + SwimShortcutWalkRecheck;
                     return false;
                 }
-                if(SwimTowards(finish, depth, entryDistance, farWater) || TryWalkToWaterEdge(botPos, entry, entryDistance, finish)) return true;
+                if(SwimTowards(finish, farWater) || TryWalkToWaterEdge(botPos, entry, entryDistance, finish)) return true;
 
                 _swimShortcutWalkUntil = now + SwimRescueFailCooldown;
                 return false;
@@ -19433,6 +19491,7 @@ namespace Oxide.Plugins
                 bool dry = IsWarpDepthWithin(pos, RescueMaxWaterDepth);
                 if(!dry && CanSwimFloat() && botPos.y - pos.y > WarpMaxUnderwaterDrop) return;
                 if(requireSight && IsWallBetween(botPos, pos)) return;
+                if(!requireSight && Guard.Place != NavPlace.Building && NavGuard.Detect(pos) == NavPlace.Building) return;
                 for(int i = 0; i < _warpCandidates.Count; i++)
                     if((_warpCandidates[i].Pos - pos).sqrMagnitude < 0.25f) return;
                 _warpCandidates.Add(new WarpCandidate { Pos = pos, Dry = dry, DistSqr = distSqr });
@@ -19518,6 +19577,7 @@ namespace Oxide.Plugins
             {
                 float speed = SpeedBase * currentSpeedFraction;
                 if(_customNpc != null && _customNpc.IsCrawling()) speed = Mathf.Min(speed, BasePlayer.crawlSpeed);
+                if(_customNpc != null && Time.time < _customNpc.FiringUntil) speed = Mathf.Min(speed, BasePlayer.walkSpeed);
 
                 if(swim)
                 {
@@ -19594,6 +19654,7 @@ namespace Oxide.Plugins
                 int warps = _warpCount;
                 ThinkStep(delta);
                 if(_warpCount != warps) return;
+                KeepOutOfConstruction(before);
                 KeepOutOfDamageTrigger(before);
                 KeepOnSupport(before);
             }
@@ -19650,7 +19711,7 @@ namespace Oxide.Plugins
                 {
                     _type = NavigationType.FindingPath;
                     StepApart(delta);
-                    _stallStart = UnityEngine.Time.time;
+                    _stallStart = Time.time;
                     _stallLastPos = _customNpc.ServerPosition;
                     return;
                 }
@@ -19692,9 +19753,8 @@ namespace Oxide.Plugins
                 {
                     _skipFirstNodeOnReady = false;
                     ResetPerStepState();
-                    bool skipped = false;
                     if(_path.Count > 1 && _path.CurrentNode != _path.FinishNode)
-                        skipped = _path.TryNextNode(out _);
+                        _path.TryNextNode(out _);
                 }
 
                 PathNode currentNode = _path.CurrentNode;
@@ -19721,17 +19781,17 @@ namespace Oxide.Plugins
 
                 if((botPos - _stallLastPos).sqrMagnitude >= StallEpsSqr)
                 {
-                    _stallStart = UnityEngine.Time.time;
+                    _stallStart = Time.time;
                     _stallLastPos = botPos;
                 }
-                else if(UnityEngine.Time.time - _stallStart > StallTimeout && UnityEngine.Time.time >= _stuckCooldownUntil)
+                else if(Time.time - _stallStart > StallTimeout && Time.time >= _stuckCooldownUntil)
                 {
                     if(CheckFinishArrived(botPos))
                     {
                         FinishNavigation();
                         return;
                     }
-                    _stuckCooldownUntil = UnityEngine.Time.time + StuckCooldown;
+                    _stuckCooldownUntil = Time.time + StuckCooldown;
                     _lastStuckReason = StuckReason.Stall;
                     OnStuck();
                     return;
@@ -19953,8 +20013,8 @@ namespace Oxide.Plugins
             private bool _swimObstacleBlocked;
             private bool IsSwimStepBlocked(Vector3 current, Vector3 next, Vector3 target, float surfaceY)
             {
-                if(UnityEngine.Time.time < _nextSwimObstacleProbe) return _swimObstacleBlocked;
-                _nextSwimObstacleProbe = UnityEngine.Time.time + SwimObstacleProbeInterval;
+                if(Time.time < _nextSwimObstacleProbe) return _swimObstacleBlocked;
+                _nextSwimObstacleProbe = Time.time + SwimObstacleProbeInterval;
                 Vector3 step = next - current;
                 step.y = 0f;
                 float stepLen = step.magnitude;
@@ -20031,9 +20091,9 @@ namespace Oxide.Plugins
                         Vector3 lastCorner = corners != null && corners.Count >= 1 ? _rustAgent.PathEndWorld(_navProbe, targetHit.position, out _) : startHit.position;
                         float partialProgress = Vector3Ex.Distance2D(startHit.position, currentNode.Position) - Vector3Ex.Distance2D(lastCorner, currentNode.Position);
                         if(TryGraphSwitchOnPartial(currentNode, startHit.position, partialProgress)) return;
-                        if(partialProgress < PartialMinProgress && UnityEngine.Time.time >= _islandSelfWalkUntil)
+                        if(partialProgress < PartialMinProgress && Time.time >= _islandSelfWalkUntil)
                         {
-                            if(TryInsertPathDetour(startHit.position, partialProgress)) return;
+                            if(TryInsertPathDetour(startHit.position)) return;
                             _lastStuckReason = StuckReason.PathPartialUnreachable;
                             OnStuck();
                             return;
@@ -20104,9 +20164,9 @@ namespace Oxide.Plugins
                     pos.y = Mathf.MoveTowards(_customNpc.ServerPosition.y, surfaceY + SwimSurfaceOffset, SwimVerticalSpeed * delta);
                 if(swim && IsSwimObstacleAhead(_customNpc.ServerPosition, pos, out RaycastHit swimHit))
                 {
-                    if(UnityEngine.Time.time >= _nextSwimObstacleStuck)
+                    if(Time.time >= _nextSwimObstacleStuck)
                     {
-                        _nextSwimObstacleStuck = UnityEngine.Time.time + SwimObstacleStuckInterval;
+                        _nextSwimObstacleStuck = Time.time + SwimObstacleStuckInterval;
                         _lastStuckReason = StuckReason.SwimObstacle;
                         (_customNpc.brain?.StateMachine?.GetCurrentState() as FSM.IRouterState)?.OnStuck();
                     }
@@ -20120,8 +20180,8 @@ namespace Oxide.Plugins
                 if(_customNpc == null || _type != NavigationType.Moving) return false;
                 if(!Guard.Policy.DeepWaterStop) return false;
                 if(_customNpc.IsInWater) return false;
-                if(UnityEngine.Time.time < _nextDeepWaterProbe) return false;
-                _nextDeepWaterProbe = UnityEngine.Time.time + DeepWaterProbeInterval;
+                if(Time.time < _nextDeepWaterProbe) return false;
+                _nextDeepWaterProbe = Time.time + DeepWaterProbeInterval;
                 if(!IsDeepWaterAhead(out Vector3 entry, out float depth, out float distance)) return false;
 
                 var router = _customNpc.brain?.StateMachine?.GetCurrentState() as FSM.IRouterState;
@@ -20184,8 +20244,8 @@ namespace Oxide.Plugins
             {
                 if(_customNpc == null || _type != NavigationType.Moving || _path == null || !_path.HasPath) return false;
                 if(!_customNpc.AvoidSafeZonesNow) return false;
-                if(UnityEngine.Time.time < _nextSafeZoneProbe) return false;
-                _nextSafeZoneProbe = UnityEngine.Time.time + SafeZoneProbeInterval;
+                if(Time.time < _nextSafeZoneProbe) return false;
+                _nextSafeZoneProbe = Time.time + SafeZoneProbeInterval;
                 if(HelperSafeZones.Count == 0) return false;
                 if(!FindSafeZoneAhead(out Vector3 entry)) return false;
 
@@ -20215,9 +20275,9 @@ namespace Oxide.Plugins
                 string what;
                 if(HelperDoorTraps.Count > 0 && HelperDoorTraps.IsInside(pos) && !HelperDoorTraps.IsInside(before)) what = "a door damage trigger";
                 else if(_customNpc.health < _customNpc.MaxHealth() * HazardCareHealthShare
-                        && IsInsideHurtTrigger(pos, out Vector3 hazardCenter, out float hazardRadius, out _, out string hazardKind, out bool hazardMobile, out float crossingDamage)
+                        && IsInsideHurtTrigger(pos, out Vector3 hazardCenter, out float hazardRadius, out string hazardKind, out bool hazardMobile, out float crossingDamage)
                         && crossingDamage >= _customNpc.health * HazardCrossHealthShare
-                        && !IsInsideHurtTrigger(before, out _, out _, out _, out _, out _, out _))
+                        && !IsInsideHurtTrigger(before, out _, out _, out _, out _, out _))
                 {
                     if(!hazardMobile) RememberHazard(hazardCenter, hazardRadius);
                     what = $"{hazardKind} costing {crossingDamage:0} of health {_customNpc.health:0}";
@@ -20239,6 +20299,78 @@ namespace Oxide.Plugins
                 _type = NavigationType.Stuck;
                 _lastStuckReason = StuckReason.DamageTrigger;
                 (_customNpc.brain?.StateMachine?.GetCurrentState() as FSM.IRouterState)?.OnStuck();
+            }
+
+            private static readonly float[] ConstructionProbeHeights = { 0.9f, 1.5f };
+            private static readonly int ConstructionStepMask = LayerMask.GetMask("Construction", "Deployed");
+            private static readonly RaycastHit[] ConstructionHits = new RaycastHit[8];
+            private Vector3 _constructionBlockPos;
+            private float _constructionBlockAt = float.NegativeInfinity;
+
+            private void KeepOutOfConstruction(Vector3 before)
+            {
+                if(_customNpc == null || _customNpc.IsDestroyed || _customNpc.IsDead() || _customNpc.isMounted || _customNpc.HasParent()) return;
+                Vector3 pos = _customNpc.ServerPosition;
+                if((pos - before).sqrMagnitude < 1e-6f || IsOnLadderSegment() || _customNpc.IsSwimming()) return;
+                bool jumping = _isPathJumpActive || _obstacleJumpActive;
+                if(!CrossesConstruction(before, pos, jumping, out BaseEntity wall)) return;
+                if(!jumping && wall is Door opening && (opening.IsBusy() || opening.IsInvoking(opening.DelayedDoorOpening)))
+                {
+                    _customNpc.ServerPosition = before;
+                    return;
+                }
+                Vector3 back = _isPathJumpActive ? _jumpStart : _obstacleJumpActive ? _obstacleJumpStart : before;
+                bool again = Time.time - _constructionBlockAt < ConstructionBlockMemory && (back - _constructionBlockPos).sqrMagnitude < 1f;
+                _isPathJumpActive = false;
+                _obstacleJumpActive = false;
+                SetAirborne(false);
+                HaltMovement();
+                _customNpc.ServerPosition = back;
+                _constructionBlockAt = Time.time;
+                _constructionBlockPos = back;
+                _stallStart = Time.time;
+                _stallLastPos = back;
+                Vector3? finish = _path?.FinishNode?.Position;
+                if(!again && finish.HasValue)
+                {
+                    StartMoved(finish.Value, currentSpeedFraction);
+                    return;
+                }
+                _type = NavigationType.Stuck;
+                _lastStuckReason = StuckReason.ConstructionBlocked;
+                (_customNpc.brain?.StateMachine?.GetCurrentState() as FSM.IRouterState)?.OnStuck();
+            }
+            private const float ConstructionBlockMemory = 10f;
+
+            internal static bool CrossesConstruction(Vector3 from, Vector3 to, bool jumping, out BaseEntity blocker)
+            {
+                blocker = null;
+                Vector3 step = to - from;
+                float length = step.magnitude;
+                if(length < 0.001f) return false;
+                Vector3 dir = step / length;
+                for(int h = 0; h < ConstructionProbeHeights.Length; h++)
+                {
+                    int count = Physics.RaycastNonAlloc(from + Vector3.up * ConstructionProbeHeights[h], dir, ConstructionHits, length,
+                        ConstructionStepMask, QueryTriggerInteraction.Ignore);
+                    for(int i = 0; i < count; i++)
+                    {
+                        BaseEntity entity = ConstructionHits[i].collider != null ? ConstructionHits[i].collider.ToBaseEntity() : null;
+                        if(entity == null || !BlocksWalking(entity, ConstructionHits[i].normal, jumping)) continue;
+                        blocker = entity;
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            private static bool BlocksWalking(BaseEntity entity, Vector3 normal, bool jumping)
+            {
+                if(entity is Door door) return !door.IsOpen();
+                string name = entity.ShortPrefabName;
+                if(name.StartsWith("wall", StringComparison.Ordinal) || name.StartsWith("gates.external", StringComparison.Ordinal)) return true;
+                return !jumping && entity is BuildingBlock && name.StartsWith("foundation", StringComparison.Ordinal)
+                       && !name.StartsWith("foundation.steps", StringComparison.Ordinal) && normal.y < 0.3f;
             }
             private bool FindSafeZoneAhead(out Vector3 entry)
             {
@@ -20346,10 +20478,12 @@ namespace Oxide.Plugins
                 _facingDirectionEntity = entity;
                 _facingAimAtHead = aimAtHead;
             }
-            public void SetFacingDirectionOverride(Vector3 direction)
+            public void SetFacingDirectionOverride(Vector3 direction) => SetFacingDirectionOverride(direction, 0f);
+            public void SetFacingDirectionOverride(Vector3 direction, float turnRate)
             {
                 _overrideFacingMode = OverrideFacingDirectionMode.Direction;
                 _facingDirectionOverride = direction;
+                _facingTurnRate = turnRate;
             }
             public void ClearFacingDirectionOverride()
             {
@@ -20362,7 +20496,18 @@ namespace Oxide.Plugins
                 if(_overrideFacingMode == OverrideFacingDirectionMode.Direction)
                 {
                     if(_facingDirectionOverride.sqrMagnitude > 0.001f)
-                        _customNpc.SetLookAngles(_facingDirectionOverride);
+                    {
+                        Vector3 look = _facingDirectionOverride;
+                        float dt = Time.time - _facingAppliedAt;
+                        if(_facingTurnRate > 0f)
+                        {
+                            Vector3 from = dt < 0.5f && _facingApplied.sqrMagnitude > 0.001f ? _facingApplied : _customNpc.eyes.BodyForward();
+                            look = Vector3.RotateTowards(from, look.normalized, _facingTurnRate * Mathf.Deg2Rad * Mathf.Min(dt, 0.5f), 0f);
+                        }
+                        _facingApplied = look;
+                        _facingAppliedAt = Time.time;
+                        _customNpc.SetLookAngles(look);
+                    }
                 }
                 else if(_facingDirectionEntity != null && _facingDirectionEntity.IsValid())
                 {
@@ -20424,7 +20569,7 @@ namespace Oxide.Plugins
                 ResetPerStepState(false);
                 if(_path != null && _path.TryNextNode(out _))
                 {
-                    _stallStart = UnityEngine.Time.time;
+                    _stallStart = Time.time;
                     _stallLastPos = _customNpc != null ? _customNpc.ServerPosition : Vector3.zero;
                 }
             }
@@ -20525,20 +20670,20 @@ namespace Oxide.Plugins
             private bool CheckIdleWatchdog(Vector3 botPos)
             {
                 if(_type != NavigationType.Moving || _path.IsFindingPath || IsPaused)
-                { _watchdogPos = botPos; _watchdogTime = UnityEngine.Time.time; return false; }
+                { _watchdogPos = botPos; _watchdogTime = Time.time; return false; }
                 if((botPos - _watchdogPos).sqrMagnitude >= WatchdogStuckDist * WatchdogStuckDist)
-                { _watchdogPos = botPos; _watchdogTime = UnityEngine.Time.time; return false; }
+                { _watchdogPos = botPos; _watchdogTime = Time.time; return false; }
                 float window = WatchdogWindow;
-                if(UnityEngine.Time.time - _watchdogTime < window) return false;
+                if(Time.time - _watchdogTime < window) return false;
                 if(CheckFinishArrived(botPos)) { FinishNavigation(); return true; }
                 _lastStuckReason = StuckReason.Stall;
-                _watchdogPos = botPos; _watchdogTime = UnityEngine.Time.time;
+                _watchdogPos = botPos; _watchdogTime = Time.time;
                 OnStuck();
                 return true;
             }
             private void TrackWatchdogBlindWindow()
             {
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 _lastThinkTime = now;
                 if(_seenType != _type) { _seenType = _type; _seenTypeSince = now; }
 
@@ -20587,7 +20732,7 @@ namespace Oxide.Plugins
             public string DescribeNavState()
             {
                 if(_customNpc == null || _path == null) return "navigator is not initialized";
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 Vector3 botPos = _customNpc.ServerPosition;
                 int idx = _path.CurrentIndex;
                 PathNode current = idx >= 0 && idx < _path.Count ? _path[idx] : null;
@@ -20607,8 +20752,8 @@ namespace Oxide.Plugins
             }
             protected void OnStuck()
             {
-                if(UnityEngine.Time.time - _lastOnStuckTime < OnStuckThrottle) return;
-                _lastOnStuckTime = UnityEngine.Time.time;
+                if(Time.time - _lastOnStuckTime < OnStuckThrottle) return;
+                _lastOnStuckTime = Time.time;
                 BlackBox.NoteStuck(_customNpc, _lastStuckReason, false);
                 if(_path?.FinishNode == null) { TryEscalateStuck(); return; }
                 CloseLayerPlan(LayerPlanOutcome.Stuck);
@@ -20650,8 +20795,8 @@ namespace Oxide.Plugins
             public void Pause(float duration = 0)
             {
                 if(duration < 0) return;
-                if(!_pause) { _pause = true; _pauseStart = UnityEngine.Time.time; }
-                _pauseSetAt = UnityEngine.Time.time;
+                if(!_pause) { _pause = true; _pauseStart = Time.time; }
+                _pauseSetAt = Time.time;
                 _pauseDuration = duration;
                 if(IsInvoking(Resume)) CancelInvoke(Resume);
                 if(duration > 0) Invoke(Resume, duration);
@@ -20660,7 +20805,7 @@ namespace Oxide.Plugins
             {
                 if(IsInvoking(Resume)) CancelInvoke(Resume);
                 if(!_pause) return;
-                float paused = Mathf.Max(0f, UnityEngine.Time.time - _pauseStart);
+                float paused = Mathf.Max(0f, Time.time - _pauseStart);
                 _stallStart += paused;
                 _doorPhaseEnterTime += paused;
                 _stuckCooldownUntil += paused;
@@ -20694,7 +20839,6 @@ namespace Oxide.Plugins
                 public Vector3 Extents;
                 public float OpenUntil;
                 public bool Opened;
-                public string Reason;
                 public int CloseAttempts;
                 public float NextCloseAttempt;
             }
@@ -20799,13 +20943,13 @@ namespace Oxide.Plugins
             protected bool TickHazardReaction()
             {
                 if(_customNpc == null || _type != NavigationType.Moving || _path == null || _path.FinishNode == null) return false;
-                if(UnityEngine.Time.time < _hazardReactUntil) return false;
-                if(UnityEngine.Time.time < _nextHazardProbe) return false;
-                _nextHazardProbe = UnityEngine.Time.time + HazardProbeInterval;
+                if(Time.time < _hazardReactUntil) return false;
+                if(Time.time < _nextHazardProbe) return false;
+                _nextHazardProbe = Time.time + HazardProbeInterval;
 
                 Vector3 botPos = _customNpc.ServerPosition;
                 if(!IsInsideHurtTrigger(botPos, out Vector3 hazardCenter, out float hazardRadius,
-                                        out string hazardName, out string hazardKind, out bool hazardMobile, out float crossingDamage)) return false;
+                                        out string hazardKind, out bool hazardMobile, out float crossingDamage)) return false;
 
                 Vector3 finish = _path.FinishNode.Position;
                 NavGuardPolicy policy = Guard.Policy;
@@ -20817,7 +20961,7 @@ namespace Oxide.Plugins
                 if(hazardKind == "BeeTriggerHurt")
                 {
                     if(TryFleeFromSwarm(botPos, hazardCenter)) return true;
-                    _hazardReactUntil = UnityEngine.Time.time + HazardNoExitCooldown;
+                    _hazardReactUntil = Time.time + HazardNoExitCooldown;
                     return false;
                 }
 
@@ -20825,14 +20969,14 @@ namespace Oxide.Plugins
 
                 if(!haveExit)
                 {
-                    _hazardReactUntil = UnityEngine.Time.time + HazardNoExitCooldown;
+                    _hazardReactUntil = Time.time + HazardNoExitCooldown;
                     return false;
                 }
 
                 if(zone != null)
                 {
                     Warp(exitPoint);
-                    _hazardReactUntil = UnityEngine.Time.time + HazardReactCooldown;
+                    _hazardReactUntil = Time.time + HazardReactCooldown;
                     if(BuildHazardGraphDetour(zone, _customNpc.ServerPosition, finish)) return true;
                     HaltMovement();
                     _type = NavigationType.Stuck;
@@ -20848,7 +20992,7 @@ namespace Oxide.Plugins
                 {
                     return false;
                 }
-                _hazardReactUntil = UnityEngine.Time.time + HazardReactCooldown;
+                _hazardReactUntil = Time.time + HazardReactCooldown;
                 Warp(exitPoint);
                 HaltMovement();
                 _type = NavigationType.Stuck;
@@ -20887,7 +21031,7 @@ namespace Oxide.Plugins
                 }
                 if(!haveBest) return false;
 
-                _hazardReactUntil = UnityEngine.Time.time + SwarmFleeCooldown;
+                _hazardReactUntil = Time.time + SwarmFleeCooldown;
                 StartMoved(best, 1f);
                 return true;
             }
@@ -20926,14 +21070,13 @@ namespace Oxide.Plugins
 
             protected void ResetLayerPerStep(bool interruptDoorPass = true)
             {
-                if(interruptDoorPass) InterruptDoorPass("path reset");
+                if(interruptDoorPass) InterruptDoorPass();
                 _doorPhase = 0;
             }
 
-            private void InterruptDoorPass(string reason)
+            private void InterruptDoorPass()
             {
                 if(_openedDoorPass == null) return;
-                _openedDoorPass.Reason = reason;
                 if(_interruptedDoorPasses == null) _interruptedDoorPasses = new List<DoorPass>();
                 _interruptedDoorPasses.Add(_openedDoorPass);
                 _openedDoorPass = null;
@@ -20942,7 +21085,7 @@ namespace Oxide.Plugins
             private DoorPass ResumeDoorPass(Door door)
             {
                 if(_openedDoorPass != null && _openedDoorPass.Door == door) return _openedDoorPass;
-                InterruptDoorPass("another door passage");
+                InterruptDoorPass();
                 if(_interruptedDoorPasses == null) return null;
                 for(int i = _interruptedDoorPasses.Count - 1; i >= 0; i--)
                 {
@@ -21011,7 +21154,7 @@ namespace Oxide.Plugins
             private const float DoorwayBodyMargin = 0.5f;
             private static readonly int DoorwayBodyMask = LayerMask.GetMask("Player (Server)");
 
-            private bool CloseInterruptedDoorPass(DoorPass pass, string reason)
+            private bool CloseInterruptedDoorPass(DoorPass pass)
             {
                 Door door = pass.Door;
                 if(door == null || !door.IsValid() || !door.IsOpen()) return true;
@@ -21035,16 +21178,16 @@ namespace Oxide.Plugins
                     if(door == null || !door.IsValid()) { _interruptedDoorPasses.RemoveAt(i); continue; }
                     if(!door.IsOpen())
                     {
-                        if(pass.Opened || UnityEngine.Time.time >= pass.OpenUntil) _interruptedDoorPasses.RemoveAt(i);
+                        if(pass.Opened || Time.time >= pass.OpenUntil) _interruptedDoorPasses.RemoveAt(i);
                         continue;
                     }
                     pass.Opened = true;
-                    if(UnityEngine.Time.time < pass.NextCloseAttempt) continue;
+                    if(Time.time < pass.NextCloseAttempt) continue;
                     if((_path != null && _path.IsFindingPath) || HasUpcomingDoorPass(door) || !IsClearOfDoorPass(pass) || IsDoorwayOccupied(door)) continue;
                     _interruptedDoorPasses.RemoveAt(i);
                     pass.CloseAttempts++;
-                    pass.NextCloseAttempt = UnityEngine.Time.time + 1f;
-                    if(!CloseInterruptedDoorPass(pass, pass.Reason))
+                    pass.NextCloseAttempt = Time.time + 1f;
+                    if(!CloseInterruptedDoorPass(pass))
                     {
                         if(pass.CloseAttempts < 3) _interruptedDoorPasses.Add(pass);
                     }
@@ -21054,14 +21197,14 @@ namespace Oxide.Plugins
             internal void CloseDoorPassesOnDestroy()
             {
                 _doorPassesDestroyed = true;
-                InterruptDoorPass("bot destroyed");
+                InterruptDoorPass();
                 if(_interruptedDoorPasses == null) return;
                 while(_interruptedDoorPasses.Count > 0)
                 {
                     int i = _interruptedDoorPasses.Count - 1;
                     DoorPass pass = _interruptedDoorPasses[i];
                     _interruptedDoorPasses.RemoveAt(i);
-                    CloseInterruptedDoorPass(pass, "bot destroyed");
+                    CloseInterruptedDoorPass(pass);
                 }
             }
 
@@ -21110,7 +21253,7 @@ namespace Oxide.Plugins
                             }
                             DoorPass requestedPass = _openedDoorPass;
                             requestedPass.Opened = false;
-                            requestedPass.OpenUntil = UnityEngine.Time.time + DoorOpenTimeout;
+                            requestedPass.OpenUntil = Time.time + DoorOpenTimeout;
                             var fsmState = _customNpc.brain?.StateMachine?.GetCurrentState() as FSM.BaseStatePlayerNpc;
                             object hookResult = fsmState?.OpenDoor(door, lockEntity, reader);
                             if(hookResult == null)
@@ -21118,7 +21261,7 @@ namespace Oxide.Plugins
                             requestedPass.Opened = door != null && door.IsValid() && door.IsOpen();
                             if(_doorPassesDestroyed)
                             {
-                                CloseInterruptedDoorPass(requestedPass, "bot destroyed");
+                                CloseInterruptedDoorPass(requestedPass);
                                 return;
                             }
                             if(_openedDoorPass != requestedPass) return;
@@ -21145,7 +21288,7 @@ namespace Oxide.Plugins
                             }
 
                             _doorPhase = 1;
-                            _doorPhaseEnterTime = UnityEngine.Time.time;
+                            _doorPhaseEnterTime = Time.time;
                             break;
                         }
                     case 1:
@@ -21156,7 +21299,7 @@ namespace Oxide.Plugins
                                 _doorPhase = 2;
                                 Pause(DoorOpenedPause);
                             }
-                            else if(UnityEngine.Time.time - _doorPhaseEnterTime > DoorOpenTimeout)
+                            else if(Time.time - _doorPhaseEnterTime > DoorOpenTimeout)
                             {
                                 OnStuck();
                                 return;
@@ -21168,7 +21311,7 @@ namespace Oxide.Plugins
                             if(!door.IsOpen())
                             {
                                 _doorPhase = 1;
-                                _doorPhaseEnterTime = UnityEngine.Time.time;
+                                _doorPhaseEnterTime = Time.time;
                                 break;
                             }
                             if(StepDoorSegment(prevNodeDoor, currentNode, delta))
@@ -21199,7 +21342,7 @@ namespace Oxide.Plugins
                     }
                     if(door != null && door.IsValid() && door.IsOpen() && IsDoorwayOccupied(door))
                     {
-                        InterruptDoorPass("doorway occupied");
+                        InterruptDoorPass();
                         AdvanceStep();
                         return;
                     }
@@ -21211,7 +21354,7 @@ namespace Oxide.Plugins
                             BuildingNavigation.NoteBlockChange(door.buildingID);
                     }
                     if(door == null || !door.IsValid() || !door.IsOpen()) ForgetDoorPass(door);
-                    else InterruptDoorPass("close deferred");
+                    else InterruptDoorPass();
                     Pause(CloseDoorPause);
                     AdvanceStep();
                 }
@@ -21438,11 +21581,10 @@ namespace Oxide.Plugins
             }
 
             private bool IsInsideHurtTrigger(Vector3 botPos, out Vector3 hazardCenter, out float hazardRadius,
-                                             out string hazardName, out string hazardKind, out bool hazardMobile, out float crossingDamage)
+                                             out string hazardKind, out bool hazardMobile, out float crossingDamage)
             {
                 hazardCenter = botPos;
                 hazardRadius = HazardProbeRadius;
-                hazardName = "?";
                 hazardKind = "?";
                 hazardMobile = false;
                 crossingDamage = 0f;
@@ -21459,7 +21601,6 @@ namespace Oxide.Plugins
                         Bounds b = col.bounds;
                         hazardCenter = b.center;
                         hazardRadius = Mathf.Clamp(Mathf.Max(b.extents.x, b.extents.z), HazardProbeRadius, HazardMaxRadius);
-                        hazardName = col.name;
                         hazardKind = hurt.GetType().Name;
                         hazardMobile = col.attachedRigidbody != null || hurt.GetComponentInParent<BaseVehicle>() != null;
                         crossingDamage = CrossingDamage(hurt, col);
@@ -21536,7 +21677,7 @@ namespace Oxide.Plugins
                     {
                         Vector3 probe = botPos + dir * dist;
                         if(!_rustAgent.SamplePositionTyped(probe, out var hit, NavMeshSnapRadius)) continue;
-                        if(IsInsideHurtTrigger(hit.position, out _, out _, out _, out _, out _, out _)) continue;
+                        if(IsInsideHurtTrigger(hit.position, out _, out _, out _, out _, out _)) continue;
                         if(HelperDoorTraps.IsInside(hit.position)) continue;
                         if(IsInsideRememberedHazard(hit.position)) continue;
                         if(IsWallBetween(botPos, hit.position)) continue;
@@ -21576,14 +21717,14 @@ namespace Oxide.Plugins
                 return true;
             }
 
-            protected virtual void OnEnterNavZone(HelperNavGraph.NavGraphZone zone)
+            public virtual void OnEnterNavZone(HelperNavGraph.NavGraphZone zone)
             {
                 if (zone == null) return;
                 _enterZones.RemoveAll(z => z == null);
                 if (_enterZones.Contains(zone)) return;
                 _enterZones.Add(zone);
             }
-            protected virtual void OnLeaveNavZone(HelperNavGraph.NavGraphZone zone)
+            public virtual void OnLeaveNavZone(HelperNavGraph.NavGraphZone zone)
             {
                 if (zone == null) return;
                 _enterZones.Remove(zone);
@@ -21727,7 +21868,7 @@ namespace Oxide.Plugins
                 ResetGraphLatches();
                 if(HasExplicitLayerRoute)
                 {
-                    bool relaid = RelayExplicitLayerRoute(currentSpeedFraction);
+                    RelayExplicitLayerRoute(currentSpeedFraction);
                     return true;
                 }
                 StartMoved(_path.FinishNode.Position, currentSpeedFraction);
@@ -21856,7 +21997,7 @@ namespace Oxide.Plugins
                 {
                     _obstacleJumpActive = false;
                     SetAirborne(false);
-                    _stallStart = UnityEngine.Time.time;
+                    _stallStart = Time.time;
                 }
             }
             private bool TickGroundPull(float delta)
@@ -21889,7 +22030,7 @@ namespace Oxide.Plugins
                 {
                     pos.y = hit.point.y;
                     _customNpc.ServerPosition = pos;
-                    _stallStart = UnityEngine.Time.time;
+                    _stallStart = Time.time;
                     return true;
                 }
                 return false;
@@ -21915,7 +22056,7 @@ namespace Oxide.Plugins
                     if(ProbeKindAt(onTop) == ObstacleProbeKind.None)
                     {
                         _customNpc.ServerPosition = onTop;
-                        _stallStart = UnityEngine.Time.time;
+                        _stallStart = Time.time;
                         return true;
                     }
                 }
@@ -21923,7 +22064,7 @@ namespace Oxide.Plugins
                 if(ProbeKindAt(pushed) == ObstacleProbeKind.None)
                 {
                     _customNpc.ServerPosition = pushed;
-                    _stallStart = UnityEngine.Time.time;
+                    _stallStart = Time.time;
                     return true;
                 }
                 return false;
@@ -21942,7 +22083,7 @@ namespace Oxide.Plugins
                         door.SetOpen(false);
                     BuildingNavigation.NoteBlockChange(door.buildingID);
                     Pause(CloseDoorPause);
-                    _stallStart = UnityEngine.Time.time;
+                    _stallStart = Time.time;
                     return true;
                 }
                 return false;
@@ -21993,11 +22134,11 @@ namespace Oxide.Plugins
                     get
                     {
                         Vector3 pos = _nav._customNpc != null ? _nav._customNpc.ServerPosition : Vector3.zero;
-                        if(UnityEngine.Time.time < _placeUntil
+                        if(Time.time < _placeUntil
                            && (pos - _placePos).sqrMagnitude < PlaceCacheMove * PlaceCacheMove) return _place;
                         _place = Detect(pos);
                         _placePos = pos;
-                        _placeUntil = UnityEngine.Time.time + PlaceCacheTime;
+                        _placeUntil = Time.time + PlaceCacheTime;
                         return _place;
                     }
                 }
@@ -22096,7 +22237,6 @@ namespace Oxide.Plugins
         #endregion
 
         #region Навигация - общие типы
-
         public enum StuckReason
         {
             None,
@@ -22109,7 +22249,8 @@ namespace Oxide.Plugins
             NoConnectedNavmesh,
             Other,
             SafeZone,
-            DamageTrigger
+            DamageTrigger,
+            ConstructionBlocked
         }
 
         public enum ObstacleProbeKind
@@ -22177,6 +22318,7 @@ namespace Oxide.Plugins
 
             void SetFacingDirectionEntity(BaseEntity entity, bool aimAtHead = false);
             void SetFacingDirectionOverride(Vector3 direction);
+            void SetFacingDirectionOverride(Vector3 direction, float turnRate);
             void ClearFacingDirectionOverride();
         }
         public sealed class Path : List<PathNode>, Pool.IPooled
@@ -22212,10 +22354,6 @@ namespace Oxide.Plugins
             public static Path GetPool()
             {
                 return Pool.Get<Path>();
-            }
-            public static void SetPool(ref Path path)
-            {
-                Pool.Free(ref path);
             }
             void Pool.IPooled.EnterPool()
             {
@@ -22260,11 +22398,6 @@ namespace Oxide.Plugins
                     Pool.Free(ref _item);
                 }
                 base.Clear();
-            }
-            public void Insert(IAIPathNode start, IAIPathNode finish)
-            {
-                if(!HasPath || _currentIndex < 0) return;
-                InsertPath(_currentIndex + 1, start, finish);
             }
             public void InsertPath(int index, IAIPathNode start, IAIPathNode finish, bool startViaNavmesh = false, bool finishViaNavmesh = false)
             {
@@ -22314,7 +22447,6 @@ namespace Oxide.Plugins
             private async Task FindPathAsync(int index, IAIPathNode start, IAIPathNode finish, bool startViaNavmesh, bool finishViaNavmesh, CancellationTokenSource cts, CancellationToken token)
             {
                 List<IAIPathNode> resultNodes = null;
-                float totalDistance = 0f;
                 bool linksExactFinish = false;
 
                 string errorLog = null;
@@ -22331,15 +22463,15 @@ namespace Oxide.Plugins
 
                     if (hasAnyLinks)
                     {
-                        var (linksOk, linksNodes, linksDist, linksExact) = await FindPathByLinksAsync(start, finish, token);
+                        var (linksOk, linksNodes, _, linksExact) = await FindPathByLinksAsync(start, finish, token);
                         if (token.IsCancellationRequested) goto WriteResult;
-                        if (linksOk) { resultNodes = linksNodes; totalDistance = linksDist; linksExactFinish = linksExact; }
+                        if (linksOk) { resultNodes = linksNodes; linksExactFinish = linksExact; }
                     }
 
                     WriteResult:
-                    Debug.Log<Path>("Path built: {0} nodes, distance {1:F1}m", resultNodes?.Count ?? 0, totalDistance);
+                    Debug.Log<Path>("Path built: {0} nodes", resultNodes?.Count ?? 0);
                 }
-                catch (System.Exception ex)
+                catch (Exception ex)
                 {
                     errorLog = $"FindPathAsync exception: {ex}";
                 }
@@ -22649,7 +22781,7 @@ namespace Oxide.Plugins
 
             private static Vector3 SnapToNavMesh(Vector3 pos, int areaMask)
             {
-                if(Rust.Ai.Gen2.RustNavMeshHelpers.SamplePosition(pos, out var hit, NavMeshSnapRadius, areaMask))
+                if(RustNavMeshHelpers.SamplePosition(pos, out var hit, NavMeshSnapRadius, areaMask))
                     return hit.position;
                 return pos;
             }
@@ -22872,6 +23004,15 @@ namespace Oxide.Plugins
     {
         public class CustomContractResolver : DefaultContractResolver
         {
+            private static readonly IContractResolver Shared = new JsonSerializer().ContractResolver;
+
+            protected override JsonContract CreateContract(Type objectType)
+            {
+                JsonContract contract = base.CreateContract(objectType);
+                if (contract.Converter == null && objectType.IsValueType) contract.Converter = Shared.ResolveContract(objectType).Converter;
+                return contract;
+            }
+
             protected override JsonProperty CreateProperty(MemberInfo member, MemberSerialization memberSerialization)
             {
                 JsonProperty property = base.CreateProperty(member, memberSerialization);
@@ -22914,14 +23055,14 @@ namespace Oxide.Plugins
             public static void OnInitPlugin()
             {
                 Instance = new();
-                Instance.Init();
+                PluginTask.Start(Instance.Init);
             }
             public static void OnUnloadPlugin()
             {
                 Instance = null;
             }
 
-            private async void Init()
+            private async Task Init()
             {
                 var cts = PluginTask.Token;
                 if (cts.IsCancellationRequested) return;
@@ -22968,25 +23109,16 @@ namespace Oxide.Plugins
             }
             private IEnumerable<KeyValuePair<string, Dictionary<string, string>>> GetLocalization()
             {
-                foreach (var item in UnityEngine.AssetBundle.GetAllLoadedAssetBundles())
+                var names = FileSystem.FindAll("assets/localization/");
+                if (names == null) yield break;
+                foreach (var name in names)
                 {
-                    if (item?.name == "shared/content.bundle")
+                    string[] parts = name.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+                    string language = "";
+                    if (parts.Length >= 3) language = parts[2];
+                    if (!string.IsNullOrEmpty(language) && language != "editor" && FileSystem.Load<TextAsset>(name, false) is TextAsset textAsset)
                     {
-                        var names = FileSystem.FindAll("assets/localization/");
-                        if (names != null)
-                        {
-                            foreach (var name in names)
-                            {
-                                string[] parts = name.Split(new[] { '/' }, System.StringSplitOptions.RemoveEmptyEntries);
-                                string language = "";
-                                if (parts.Length >= 3) language = parts[2];
-                                if (!string.IsNullOrEmpty(language) && language != "editor" && item.LoadAsset<UnityEngine.TextAsset>(name) is UnityEngine.TextAsset textAsset)
-                                {
-                                    yield return new KeyValuePair<string, Dictionary<string, string>>(language, JsonConvert.DeserializeObject<Dictionary<string, string>>(textAsset.text));
-                                }
-                            }
-                            yield break;
-                        }
+                        yield return new KeyValuePair<string, Dictionary<string, string>>(language, JsonConvert.DeserializeObject<Dictionary<string, string>>(textAsset.text));
                     }
                 }
             }
@@ -23026,7 +23158,7 @@ namespace Oxide.Plugins
 
                     Vector3 position = roads.GetRandom().Path.Points.GetRandom();
                     HelperMap.ToGroundPoint(ref position);
-                    if (Rust.Ai.Gen2.RustNavMeshHelpers.SamplePosition(position, out var hit, 2f, areaMask))
+                    if (RustNavMeshHelpers.SamplePosition(position, out var hit, 2f, areaMask))
                     {
                         position = hit.position;
                     }
@@ -23084,7 +23216,8 @@ namespace Oxide.Plugins
                 Instance = null;
             }
 
-            private async void Create()
+            private void Create() => PluginTask.Start(CreateAsync);
+            private async Task CreateAsync()
             {
                 var token = PluginTask.Token;
                 if (token.IsCancellationRequested) return;
@@ -23225,31 +23358,7 @@ namespace Oxide.Plugins
                 Instance = null;
             }
 
-            public bool Register(string shortname)
-            {
-                if (string.IsNullOrEmpty(shortname)) return false;
-                if (!registeredPrefabs.Add(shortname)) return false;
-                ScanInstancesFor(shortname);
-                return true;
-            }
-
-            public bool Unregister(string shortname)
-            {
-                if (string.IsNullOrEmpty(shortname)) return false;
-                if (!registeredPrefabs.Remove(shortname)) return false;
-                instances.Remove(shortname);
-                return true;
-            }
-
-            public void ScanAllRegistered()
-            {
-                instances.Clear();
-                foreach (string name in registeredPrefabs) ScanInstancesFor(name);
-            }
-
             private Dictionary<string, List<GameObject>> _staticPrefabCache;
-
-            public void InvalidateStaticCache() => _staticPrefabCache = null;
 
             public void ScanInstancesFor(string shortname)
             {
@@ -23315,23 +23424,6 @@ namespace Oxide.Plugins
                 }
             }
 
-            public static string ExtractShortPrefabName(GameObject go)
-            {
-                if (go == null) return null;
-                BaseEntity be = go.GetComponentInParent<BaseEntity>();
-                if (be != null && !string.IsNullOrEmpty(be.ShortPrefabName)) return be.ShortPrefabName;
-                Transform root = go.transform.root;
-                if (root == null) return null;
-                string name = root.gameObject.name;
-                if (string.IsNullOrEmpty(name)) return null;
-                int paren = name.IndexOf('(');
-                if (paren > 0) name = name.Substring(0, paren).Trim();
-                int slash = name.LastIndexOf('/');
-                if (slash >= 0 && slash + 1 < name.Length) name = name.Substring(slash + 1);
-                if (name.EndsWith(".prefab", System.StringComparison.OrdinalIgnoreCase))
-                    name = name.Substring(0, name.Length - 7);
-                return name;
-            }
         }
 
         public enum NodeRole
@@ -23365,7 +23457,7 @@ namespace Oxide.Plugins
             bool IsValid();
             void AddLink(IAIPathNode link);
 
-            IEnumerable<PathEdge> Edges => System.Array.Empty<PathEdge>();
+            IEnumerable<PathEdge> Edges => Array.Empty<PathEdge>();
             void AddEdge(PathEdge edge) { }
 
             Door LinkedDoor => null;
@@ -23553,7 +23645,7 @@ namespace Oxide.Plugins
             {
                 private const int ChunkCells = 8;
                 private static readonly float ChunkSize = ChunkCells * GridStep;
-                private static readonly int _bridgeAreaMask = 1 << UnityEngine.AI.NavMesh.GetAreaFromName("Walkable");
+                private static readonly int _bridgeAreaMask = 1 << NavMesh.GetAreaFromName("Walkable");
                 private const float BridgeSampleRadius = 1f;
 
                 private readonly List<IAIPathNode> _nodes;
@@ -23629,7 +23721,7 @@ namespace Oxide.Plugins
                     {
                         var n = _nodes[i];
                         if (n == null) continue;
-                        if (n.IsNavMesh || (ShouldSampleForBridge(n) && Rust.Ai.Gen2.RustNavMeshHelpers.SamplePosition(n.Position, out _, BridgeSampleRadius, _bridgeAreaMask)))
+                        if (n.IsNavMesh || (ShouldSampleForBridge(n) && RustNavMeshHelpers.SamplePosition(n.Position, out _, BridgeSampleRadius, _bridgeAreaMask)))
                             list.Add(n);
                     }
                     _bridgeNodes = list;
@@ -23651,7 +23743,7 @@ namespace Oxide.Plugins
                             list.Add(clone);
                         }
                     foreach (var n in relinkSet)
-                        if (n.IsNavMesh || (ShouldSampleForBridge(n) && Rust.Ai.Gen2.RustNavMeshHelpers.SamplePosition(n.Position, out _, BridgeSampleRadius, _bridgeAreaMask)))
+                        if (n.IsNavMesh || (ShouldSampleForBridge(n) && RustNavMeshHelpers.SamplePosition(n.Position, out _, BridgeSampleRadius, _bridgeAreaMask)))
                             list.Add(n);
                     _bridgeNodes = list;
                     BridgesReady = true;
@@ -23689,13 +23781,15 @@ namespace Oxide.Plugins
                 private void OnTriggerEnter(Collider other)
                 {
                     if (other == null) return;
-                    other.gameObject.SendMessageUpwards("OnEnterNavZone", this, SendMessageOptions.DontRequireReceiver);
+                    var nav = other.GetComponentInParent<NavigatorNpc>();
+                    if (nav != null) nav.OnEnterNavZone(this);
                 }
 
                 private void OnTriggerExit(Collider other)
                 {
                     if (other == null) return;
-                    other.gameObject.SendMessageUpwards("OnLeaveNavZone", this, SendMessageOptions.DontRequireReceiver);
+                    var nav = other.GetComponentInParent<NavigatorNpc>();
+                    if (nav != null) nav.OnLeaveNavZone(this);
                 }
             }
 
@@ -23709,8 +23803,8 @@ namespace Oxide.Plugins
                 var hits = Physics.OverlapBox(boxT.position, halfExtents, boxT.rotation, ~0, QueryTriggerInteraction.Collide);
                 for (int i = 0; i < hits.Length; i++)
                 {
-                    var bot = hits[i].gameObject.GetComponentInParent<BaseCustomNpc>();
-                    if (bot != null) bot.gameObject.SendMessage("OnEnterNavZone", zone, SendMessageOptions.DontRequireReceiver);
+                    var nav = hits[i].GetComponentInParent<NavigatorNpc>();
+                    if (nav != null) nav.OnEnterNavZone(zone);
                 }
             }
 
@@ -23726,7 +23820,7 @@ namespace Oxide.Plugins
                     Position = position;
                 }
 
-                public IEnumerable<IAIPathNode> Linked => System.Array.Empty<IAIPathNode>();
+                public IEnumerable<IAIPathNode> Linked => Array.Empty<IAIPathNode>();
                 public IEnumerable<PathEdge> Edges => _edges;
                 public bool IsValid() => true;
 
@@ -23891,7 +23985,7 @@ namespace Oxide.Plugins
             public static void MarkRoute(BasePlayer npc, SavedNavInstance instance, int steps, int nodes)
             {
                 if (npc == null || instance == null) return;
-                _routeMarks[npc.userID] = new RouteMark(instance.Mesh.Key, instance.Index, steps, nodes, UnityEngine.Time.time);
+                _routeMarks[npc.userID] = new RouteMark(instance.Mesh.Key, instance.Index, steps, nodes, Time.time);
             }
 
             public static bool TryGetRoute(BasePlayer npc, out RouteMark mark)
@@ -23922,7 +24016,7 @@ namespace Oxide.Plugins
 
             private static int _walkableMask;
             private static int WalkableMask
-                => _walkableMask != 0 ? _walkableMask : (_walkableMask = 1 << UnityEngine.AI.NavMesh.GetAreaFromName("Walkable"));
+                => _walkableMask != 0 ? _walkableMask : (_walkableMask = 1 << NavMesh.GetAreaFromName("Walkable"));
 
             private static readonly Vector3[] _pathBuf = new Vector3[Rust.Ai.Gen2.Nav.RecastWrapper.MAX_PATH_SIZE];
             private static readonly ulong[] _polyBuf = new ulong[Rust.Ai.Gen2.Nav.RecastWrapper.MAX_PATH_SIZE];
@@ -24145,10 +24239,10 @@ namespace Oxide.Plugins
             private static void EnqueueFolder(Queue<(string Key, bool IsPrefab)> queue, bool isPrefab)
             {
                 string dir = GetDirectory(isPrefab);
-                if (!System.IO.Directory.Exists(dir)) return;
+                if (!Directory.Exists(dir)) return;
                 try
                 {
-                    foreach (string file in System.IO.Directory.GetFiles(dir, "*.json"))
+                    foreach (string file in Directory.GetFiles(dir, "*.json"))
                         queue.Enqueue((System.IO.Path.GetFileNameWithoutExtension(file), isPrefab));
                 }
                 catch (Exception ex)
@@ -24164,10 +24258,10 @@ namespace Oxide.Plugins
                 error = null;
                 noInstances = false;
                 string descriptionPath = GetDescriptionPath(key, isPrefab);
-                if (!System.IO.File.Exists(descriptionPath)) { error = "no description (.json): it holds the transition graph"; return false; }
+                if (!File.Exists(descriptionPath)) { error = "no description (.json): it holds the transition graph"; return false; }
 
                 NavMeshFile description;
-                try { description = JsonConvert.DeserializeObject<NavMeshFile>(System.IO.File.ReadAllText(descriptionPath)); }
+                try { description = JsonConvert.DeserializeObject<NavMeshFile>(File.ReadAllText(descriptionPath)); }
                 catch (Exception ex) { error = "description is unreadable: " + ex.Message; return false; }
                 if (description == null) { error = "the description is empty"; return false; }
                 if (description.Format > FileFormat) { error = $"description format {description.Format} is newer than supported {FileFormat}"; return false; }
@@ -24176,7 +24270,7 @@ namespace Oxide.Plugins
 
                 string nativePath = GetNativePath(key, isPrefab);
                 IntPtr handle = IntPtr.Zero;
-                if (System.IO.File.Exists(nativePath))
+                if (File.Exists(nativePath))
                 {
                     if (description.Build == null)
                         Debug.LogWarning<HelperSavedNavMesh>("NavMesh [{0}]: {1}.navmesh is present but the description has no build info - taking the graph only, the surface comes from the game navmesh", key, key);
@@ -24226,7 +24320,7 @@ namespace Oxide.Plugins
                 if (handle == IntPtr.Zero) { error = "navmesh is not built"; return false; }
                 try
                 {
-                    System.IO.Directory.CreateDirectory(GetDirectory(isPrefab));
+                    Directory.CreateDirectory(GetDirectory(isPrefab));
                     if (!Rust.Ai.Gen2.Nav.RecastWrapper.SaveNavMesh(GetNativePath(key, isPrefab), handle, in buildParams, in localMin, in localMax,
                             IntPtr.Zero, 0, Rust.Ai.Gen2.Nav.NavMeshConstants.NavSaveCompressLZ4, 1))
                     {
@@ -24244,11 +24338,11 @@ namespace Oxide.Plugins
                 if (description == null || string.IsNullOrEmpty(description.Key)) { error = "empty description"; return false; }
                 try
                 {
-                    System.IO.Directory.CreateDirectory(GetDirectory(isPrefab));
+                    Directory.CreateDirectory(GetDirectory(isPrefab));
                     description.Kind = isPrefab ? KindPrefab : KindMonument;
                     description.Format = FileFormat;
-                    System.IO.File.WriteAllText(GetDescriptionPath(description.Key, isPrefab),
-                        JsonConvert.SerializeObject(description, Newtonsoft.Json.Formatting.Indented));
+                    File.WriteAllText(GetDescriptionPath(description.Key, isPrefab),
+                        JsonConvert.SerializeObject(description, Formatting.Indented));
                     return true;
                 }
                 catch (Exception ex) { error = ex.Message; return false; }
@@ -24282,7 +24376,7 @@ namespace Oxide.Plugins
                 if (_meshes.Count == 0) return RU ? "Разметки монументов не загружено." : "No monument markup is loaded.";
                 int own = 0;
                 foreach (var m in _meshes.Values) if (m.IsValid) own++;
-                var sb = new System.Text.StringBuilder(RU
+                var sb = new StringBuilder(RU
                     ? $"Размеченных целей: {_meshes.Count}, из них со своим навмешем {own}; у остальных поверхность даёт штатный навмеш игры Gen2\n"
                     : $"Marked targets: {_meshes.Count}, {own} with an own navmesh; the rest take the surface from the game's Gen2 navmesh\n");
                 foreach (var mesh in _meshes.Values)
@@ -24316,7 +24410,7 @@ namespace Oxide.Plugins
             {
                 if (!TryGetInstanceAt(world, out var inst)) return RU ? "Точка не попадает ни в одну размеченную область монумента." : "The point is outside every mapped monument area.";
                 Vector3 local = inst.WorldToLocal(world);
-                var sb = new System.Text.StringBuilder($"[{inst.Mesh.Key}] #{inst.Index} ({inst.Mesh.Description.Kind}, {inst.Mesh.SurfaceName}), ");
+                var sb = new StringBuilder($"[{inst.Mesh.Key}] #{inst.Index} ({inst.Mesh.Description.Kind}, {inst.Mesh.SurfaceName}), ");
                 sb.Append(RU ? $"в осях ({local.x:0.00} {local.y:0.00} {local.z:0.00})" : $"local ({local.x:0.00} {local.y:0.00} {local.z:0.00})");
                 if (inst.TrySample(world, out Vector3 hit))
                     sb.Append(RU ? $"; поверхность в {Vector3.Distance(hit, world):0.00} м" : $"; surface at {Vector3.Distance(hit, world):0.00} m");
@@ -24396,7 +24490,7 @@ namespace Oxide.Plugins
 
                 private readonly SavedNavInstance _instance;
 
-                private static Rust.Ai.Gen2.RustNavMeshPath _path;
+                private static RustNavMeshPath _path;
                 private static readonly List<Vector3> _world = new List<Vector3>();
 
                 internal NavSurface(SavedNavInstance instance) { _instance = instance; }
@@ -24422,7 +24516,7 @@ namespace Oxide.Plugins
                     hitWorld = world;
                     float flat = Mathf.Max(Mathf.Max(extents.x, extents.z), GameSurfaceSnapMin);
                     float radius = Mathf.Max(flat, extents.y);
-                    if (!Rust.Ai.Gen2.RustNavMeshHelpers.SamplePosition(world, out UnityEngine.AI.NavMeshHit hit, radius, WalkableMask)) return false;
+                    if (!RustNavMeshHelpers.SamplePosition(world, out NavMeshHit hit, radius, WalkableMask)) return false;
                     Vector3 delta = hit.position - world;
                     if (Mathf.Abs(delta.y) > extents.y) return false;
                     if (delta.x * delta.x + delta.z * delta.z > flat * flat) return false;
@@ -24438,9 +24532,9 @@ namespace Oxide.Plugins
                     if (!SampleWorld(_instance.LocalToWorld(fromLocal), extents, out Vector3 startWorld)) return NavPathResult.StartOffMesh;
                     if (!SampleWorld(_instance.LocalToWorld(toLocal), extents, out Vector3 endWorld)) return NavPathResult.EndOffMesh;
 
-                    _path ??= new Rust.Ai.Gen2.RustNavMeshPath();
-                    if (!Rust.Ai.Gen2.RustNavMeshHelpers.CalculatePath(startWorld, endWorld, WalkableMask, _path)) return NavPathResult.None;
-                    if (_path.status == UnityEngine.AI.NavMeshPathStatus.PathInvalid) return NavPathResult.None;
+                    _path ??= new RustNavMeshPath();
+                    if (!RustNavMeshHelpers.CalculatePath(startWorld, endWorld, WalkableMask, _path)) return NavPathResult.None;
+                    if (_path.status == NavMeshPathStatus.PathInvalid) return NavPathResult.None;
                     _world.Clear();
                     PluginExtension.AddCornersWorld(_path, startWorld, _world);
                     if (_world.Count == 0) return NavPathResult.None;
@@ -24451,7 +24545,7 @@ namespace Oxide.Plugins
                     if (cornersLocal != null)
                         for (int i = 0; i < count; i++) cornersLocal.Add(_instance.WorldToLocal(_world[i]));
                     if (blocked) return NavPathResult.Partial;
-                    bool partial = _path.status != UnityEngine.AI.NavMeshPathStatus.PathComplete
+                    bool partial = _path.status != NavMeshPathStatus.PathComplete
                                    || (_world[_world.Count - 1] - endWorld).sqrMagnitude > CompleteGap * CompleteGap;
                     return partial ? NavPathResult.Partial : NavPathResult.Complete;
                 }
@@ -25966,22 +26060,30 @@ namespace Oxide.Plugins
 
             public event Action<uint> OnBuildingNavRebuilt;
 
+            public int Rebuilds { get; private set; }
+
+            private void NotifyRebuilt(uint buildingID)
+            {
+                Rebuilds++;
+                OnBuildingNavRebuilt?.Invoke(buildingID);
+            }
+
             private HelperBuildingNavMesh()
             {
-                GeomMask = (1 << (int)Rust.Layer.Default)
-                         | (1 << (int)Rust.Layer.Deployed)
-                         | (1 << (int)Rust.Layer.Vehicle_World)
-                         | (1 << (int)Rust.Layer.World)
-                         | (1 << (int)Rust.Layer.Construction)
-                         | (1 << (int)Rust.Layer.Transparent)
-                         | (1 << (int)Rust.Layer.Tree);
+                GeomMask = (1 << (int)Layer.Default)
+                         | (1 << (int)Layer.Deployed)
+                         | (1 << (int)Layer.Vehicle_World)
+                         | (1 << (int)Layer.World)
+                         | (1 << (int)Layer.Construction)
+                         | (1 << (int)Layer.Transparent)
+                         | (1 << (int)Layer.Tree);
 
-                CarveMask = 1 << (int)Rust.Layer.Construction;
+                CarveMask = 1 << (int)Layer.Construction;
 
-                WalkMask = (1 << (int)Rust.Layer.Construction)
-                         | (1 << (int)Rust.Layer.Deployed)
-                         | (1 << (int)Rust.Layer.World)
-                         | (1 << (int)Rust.Layer.Default);
+                WalkMask = (1 << (int)Layer.Construction)
+                         | (1 << (int)Layer.Deployed)
+                         | (1 << (int)Layer.World)
+                         | (1 << (int)Layer.Default);
             }
 
             public static void OnInitPlugin()
@@ -26024,7 +26126,6 @@ namespace Oxide.Plugins
             {
                 if (!_running) return;
                 _running = false;
-                int freed = _navs.Count;
                 _dropGoneTimer?.Destroy();
                 _dropGoneTimer = null;
                 _hatchWatchTimer?.Destroy();
@@ -26289,7 +26390,7 @@ namespace Oxide.Plugins
             public static string DescribeSubscribers(out int count)
             {
                 var seen = new HashSet<object>();
-                var sb = new System.Text.StringBuilder();
+                var sb = new StringBuilder();
                 foreach (var subs in _watch.Values)
                     foreach (var s in subs)
                     {
@@ -26453,10 +26554,9 @@ namespace Oxide.Plugins
             public int QueueAllBuildings()
             {
                 if (!_running) return 0;
-                int queued = 0, total = 0;
+                int queued = 0;
                 foreach (var building in BuildingManager.server.buildingDictionary.Values)
                 {
-                    total++;
                     if (!HasEnoughBlocks(building)) continue;
                     int before = _autoQueue.Count;
                     QueueAutoBuild(building.ID);
@@ -26882,7 +26982,7 @@ namespace Oxide.Plugins
                 AdoptRouteMemo(nav, targetNav);
                 targetNav.Empty = false;
                 job.Published = true;
-                OnBuildingNavRebuilt?.Invoke(id);
+                NotifyRebuilt(id);
             }
 
             #endregion
@@ -26975,7 +27075,7 @@ namespace Oxide.Plugins
 
                 if (BuildLinks) ComputeLinks(nav, report);
 
-                OnBuildingNavRebuilt?.Invoke(buildingID);
+                NotifyRebuilt(buildingID);
                 return nav;
             }
 
@@ -27005,7 +27105,7 @@ namespace Oxide.Plugins
                 if (BuildLinks) ComputeLinks(nav, report);
 
                 nav.Version++;
-                OnBuildingNavRebuilt?.Invoke(nav.BuildingID);
+                NotifyRebuilt(nav.BuildingID);
                 return done;
             }
 
@@ -27016,7 +27116,7 @@ namespace Oxide.Plugins
                 if (nav != null && nav.IsValid)
                 {
                     nav.Version++;
-                    OnBuildingNavRebuilt?.Invoke(nav.BuildingID);
+                    NotifyRebuilt(nav.BuildingID);
                 }
                 return report;
             }
@@ -27036,15 +27136,15 @@ namespace Oxide.Plugins
                         if (!d.IsHatch) continue;
                         Door door = d.Gate != null ? d.Gate.LinkedDoor : null;
                         if (door == null || door.IsDestroyed || door.IsOpen() == d.IsOpen) continue;
-                        int polys = AssertHatchState(nav, d, door);
+                        AssertHatchState(nav, d, door);
                     }
                 }
             }
 
-            private static int AssertHatchState(BuildingNav nav, DoorLink d, Door door)
+            private static void AssertHatchState(BuildingNav nav, DoorLink d, Door door)
             {
                 d.IsOpen = door.IsOpen();
-                return SetHatchWalk(nav, d, !d.IsOpen);
+                SetHatchWalk(nav, d, !d.IsOpen);
             }
 
             private void AssertHatchStates(BuildingNav nav, BuildReport report)
@@ -27368,15 +27468,15 @@ namespace Oxide.Plugins
                 loY = nav.Bounds.min.y + Mathf.Floor((loY - nav.Bounds.min.y) / ch) * ch;
                 if (Mathf.CeilToInt((hiY - loY) / ch) > MaxSpanHeight) { report.TilesTooTall++; report.TilesFailed++; yield break; }
 
-                var vertPin = default(System.Runtime.InteropServices.GCHandle);
-                var triPin = default(System.Runtime.InteropServices.GCHandle);
+                var vertPin = default(GCHandle);
+                var triPin = default(GCHandle);
 
                 IntPtr hf = IntPtr.Zero, chf = IntPtr.Zero, pm = IntPtr.Zero, dm = IntPtr.Zero, data = IntPtr.Zero;
                 try
                 {
                     yield return null;
-                    vertPin = System.Runtime.InteropServices.GCHandle.Alloc(ownedVerts, System.Runtime.InteropServices.GCHandleType.Pinned);
-                    triPin = System.Runtime.InteropServices.GCHandle.Alloc(ownedTris, System.Runtime.InteropServices.GCHandleType.Pinned);
+                    vertPin = GCHandle.Alloc(ownedVerts, GCHandleType.Pinned);
+                    triPin = GCHandle.Alloc(ownedTris, GCHandleType.Pinned);
                     IntPtr vp = vertPin.AddrOfPinnedObject();
                     IntPtr tp = triPin.AddrOfPinnedObject();
                     Vector3 bmin = new Vector3(tileBounds.min.x, loY, tileBounds.min.z);
@@ -27436,14 +27536,14 @@ namespace Oxide.Plugins
                 }
             }
 
-            private bool BuildTile(BuildingNav nav, int tx, int ty, BuildReport report)
+            private void BuildTile(BuildingNav nav, int tx, int ty, BuildReport report)
             {
                 Bounds tileBounds = CalcTileBounds(nav, tx, ty);
                 Bounds geomBounds = ExpandTileBounds(nav, tileBounds);
 
                 Vector3 gmin = Vector3.Max(geomBounds.min, nav.Bounds.min);
                 Vector3 gmax = Vector3.Min(geomBounds.max, nav.Bounds.max);
-                if (gmax.x <= gmin.x || gmax.z <= gmin.z) { report.TilesEmpty++; return false; }
+                if (gmax.x <= gmin.x || gmax.z <= gmin.z) { report.TilesEmpty++; return; }
                 geomBounds.SetMinMax(gmin, gmax);
 
                 DropDoorsInBounds(nav, tileBounds);
@@ -27456,7 +27556,7 @@ namespace Oxide.Plugins
                 {
                     report.TilesEmpty++;
                     report.Notes.Add($"[tile {tx},{ty}] empty: no geometry ({_verts.Count} verts, {_tris.Count / 3} tris)");
-                    return false;
+                    return;
                 }
 
                 report.Verts += _verts.Count;
@@ -27490,16 +27590,16 @@ namespace Oxide.Plugins
                     if (y < loY) loY = y;
                     if (y > hiY) hiY = y;
                 }
-                if (loY > hiY) { report.TilesEmpty++; return false; }
+                if (loY > hiY) { report.TilesEmpty++; return; }
 
                 float ch = nav.Params.cellHeight;
                 loY -= ch * 2f;
                 hiY += ch * 2f;
                 loY = nav.Bounds.min.y + Mathf.Floor((loY - nav.Bounds.min.y) / ch) * ch;
-                if (Mathf.CeilToInt((hiY - loY) / ch) > MaxSpanHeight) { report.TilesTooTall++; report.TilesFailed++; return false; }
+                if (Mathf.CeilToInt((hiY - loY) / ch) > MaxSpanHeight) { report.TilesTooTall++; report.TilesFailed++; return; }
 
-                var vertPin = System.Runtime.InteropServices.GCHandle.Alloc(_vertArr, System.Runtime.InteropServices.GCHandleType.Pinned);
-                var triPin = System.Runtime.InteropServices.GCHandle.Alloc(_triArr, System.Runtime.InteropServices.GCHandleType.Pinned);
+                var vertPin = GCHandle.Alloc(_vertArr, GCHandleType.Pinned);
+                var triPin = GCHandle.Alloc(_triArr, GCHandleType.Pinned);
 
                 IntPtr hf = IntPtr.Zero, chf = IntPtr.Zero, pm = IntPtr.Zero, dm = IntPtr.Zero, data = IntPtr.Zero;
                 try
@@ -27510,48 +27610,46 @@ namespace Oxide.Plugins
                     Vector3 bmax = new Vector3(tileBounds.max.x, hiY, tileBounds.max.z);
 
                     hf = RecastWrapper.CreateHeightFieldRaw(in nav.Params, vp, _verts.Count, tp, _tris.Count / 3, in bmin, in bmax, triAreaOverrides: IntPtr.Zero);
-                    if (hf == IntPtr.Zero) { report.TilesFailed++; report.Notes.Add($"[tile {tx},{ty}] CreateHeightFieldRaw = 0"); return false; }
+                    if (hf == IntPtr.Zero) { report.TilesFailed++; report.Notes.Add($"[tile {tx},{ty}] CreateHeightFieldRaw = 0"); return; }
 
                     int volumes = CollectTileVolumes(nav, geomBounds);
                     chf = RecastWrapper.CreateCompactHeightField(in nav.Params, hf, volumes > 0 ? _tileVolumes : null, volumes);
-                    if (chf == IntPtr.Zero) { report.TilesFailed++; report.Notes.Add($"[tile {tx},{ty}] CreateCompactHeightField = 0"); return false; }
+                    if (chf == IntPtr.Zero) { report.TilesFailed++; report.Notes.Add($"[tile {tx},{ty}] CreateCompactHeightField = 0"); return; }
 
                     pm = RecastWrapper.CreatePolymesh(in nav.Params, chf);
                     if (pm == IntPtr.Zero)
                     {
                         report.TilesEmpty++;
                         report.Notes.Add($"[tile {tx},{ty}] CreatePolymesh = 0 " + "(no walkable regions)");
-                        return false;
+                        return;
                     }
 
                     if (nav.Params.buildDetailMesh)
                     {
                         dm = RecastWrapper.CreateDetailPolymesh(in nav.Params, pm, chf,
                             ConVar.RustNav.detailSampleDistMult, ConVar.RustNav.detailSampleMaxErrorMult);
-                        if (dm == IntPtr.Zero) { report.TilesFailed++; report.Notes.Add($"[tile {tx},{ty}] CreateDetailPolymesh = 0"); return false; }
+                        if (dm == IntPtr.Zero) { report.TilesFailed++; report.Notes.Add($"[tile {tx},{ty}] CreateDetailPolymesh = 0"); return; }
                     }
 
                     data = RecastWrapper.CreateNavData(in nav.Params, tx, ty, pm, dm, out int dataSize);
-                    if (data == IntPtr.Zero) { report.TilesFailed++; report.Notes.Add($"[tile {tx},{ty}] CreateNavData = 0"); return false; }
+                    if (data == IntPtr.Zero) { report.TilesFailed++; report.Notes.Add($"[tile {tx},{ty}] CreateNavData = 0"); return; }
 
                     if (!RecastWrapper.AddPrebuiltTileToNavMesh(nav.Handle, tx, ty, data, dataSize))
                     {
                         RecastWrapper.FreeTileData(data);
                         data = IntPtr.Zero;
                         report.TilesFailed++;
-                        return false;
+                        return;
                     }
 
                     data = IntPtr.Zero;
                     report.TilesBuilt++;
-                    return true;
                 }
                 catch (Exception e)
                 {
                     report.Notes.Add($"BuildTile({tx},{ty}): {e.GetType().Name}: {e.Message}");
                     Debug.LogWarning<HelperBuildingNavMesh>("BuildTile({0},{1}): {2}: {3}", tx, ty, e.GetType().Name, e.Message);
                     report.TilesFailed++;
-                    return false;
                 }
                 finally
                 {
@@ -27734,7 +27832,7 @@ namespace Oxide.Plugins
                     if (isBlock && TryGetStairKind(ent.ShortPrefabName ?? string.Empty, out ClimbKind stairKind)
                         && (StairDeck || (StairDeckSpiral && stairKind == ClimbKind.Spiral)))
                     {
-                        if (_deckDone.Add(ent) && AddStairDeck(nav, (BuildingBlock)ent, verts, tris, report)) _deckCovered.Add(ent);
+                        if (_deckDone.Add(ent) && AddStairDeck((BuildingBlock)ent, verts, tris, report)) _deckCovered.Add(ent);
                         if (_deckCovered.Contains(ent)) continue;
                     }
 
@@ -27901,7 +27999,7 @@ namespace Oxide.Plugins
                 public Vector3 Center => Sum / Mathf.Max(Area, 1e-4f);
             }
 
-            private bool AddStairDeck(BuildingNav nav, BuildingBlock b, List<Vector3> verts, List<int> tris, BuildReport report)
+            private bool AddStairDeck(BuildingBlock b, List<Vector3> verts, List<int> tris, BuildReport report)
             {
                 if (!CollectTreadChain(b)) return false;
 
@@ -28680,7 +28778,7 @@ namespace Oxide.Plugins
                 if (t == null || t == root) return false;
                 for (Transform p = t.parent; p != null; p = p.parent)
                 {
-                    if (p.GetComponent<UnityEngine.Animator>() != null) return true;
+                    if (p.GetComponent<Animator>() != null) return true;
                     if (p == root) break;
                 }
                 return false;
@@ -28710,11 +28808,11 @@ namespace Oxide.Plugins
                 _volumeScratch[0].hmin = hmin;
                 _volumeScratch[0].hmax = hmax;
                 _volumeScratch[0].area = area;
-                var pin = System.Runtime.InteropServices.GCHandle.Alloc(_volumeScratch, System.Runtime.InteropServices.GCHandleType.Pinned);
+                var pin = GCHandle.Alloc(_volumeScratch, GCHandleType.Pinned);
                 try
                 {
-                    IntPtr at = System.Runtime.InteropServices.Marshal.UnsafeAddrOfPinnedArrayElement(_volumeScratch, 0);
-                    System.Runtime.InteropServices.Marshal.Copy(_volumeXyz, 0, new IntPtr(at.ToInt64() + VolumeVertsOffset), _volumeXyz.Length);
+                    IntPtr at = Marshal.UnsafeAddrOfPinnedArrayElement(_volumeScratch, 0);
+                    Marshal.Copy(_volumeXyz, 0, new IntPtr(at.ToInt64() + VolumeVertsOffset), _volumeXyz.Length);
                 }
                 finally { pin.Free(); }
                 return _volumeScratch[0];
@@ -28722,7 +28820,7 @@ namespace Oxide.Plugins
 
             private static long ResolveVolumeVertsOffset()
             {
-                try { return System.Runtime.InteropServices.Marshal.OffsetOf(typeof(NavMeshBuildVolume), "verts").ToInt64(); }
+                try { return Marshal.OffsetOf(typeof(NavMeshBuildVolume), "verts").ToInt64(); }
                 catch (Exception) { return 0L; }
             }
 
@@ -28996,7 +29094,7 @@ namespace Oxide.Plugins
                 bool hatch = IsHatchLeaf(door);
                 Vector3 at = door.WorldSpaceBounds().position;
                 int count = Physics.OverlapSphereNonAlloc(at, DoorHostRadius, _doorHostBuf,
-                                                          1 << (int)Rust.Layer.Construction, QueryTriggerInteraction.Ignore);
+                                                          1 << (int)Layer.Construction, QueryTriggerInteraction.Ignore);
                 BuildingBlock best = null;
                 float bestSqr = float.MaxValue;
                 for (int i = 0; i < count; i++)
@@ -29068,7 +29166,7 @@ namespace Oxide.Plugins
                 Vector3 flat = new Vector3(to.x - from.x, 0f, to.z - from.z);
                 int steps = Mathf.Max(1, Mathf.CeilToInt(flat.magnitude / PassageProfileStep));
                 float stepLen = flat.magnitude / steps;
-                int mask = GeomMask | (1 << (int)Rust.Layer.Terrain);
+                int mask = GeomMask | (1 << (int)Layer.Terrain);
                 float y = startY, gap = 0f;
                 for (int i = 0; i <= steps; i++)
                 {
@@ -29335,7 +29433,6 @@ namespace Oxide.Plugins
                 float reach = Mathf.Max(0f, halfWidth - AgentRadius);
                 var extents = new Vector3(PassageSampleExtents.x, (DoorLoftMaxRise - AgentMaxClimb) * 0.5f, PassageSampleExtents.z);
                 float probeY = origin.y + (DoorLoftMaxRise + AgentMaxClimb) * 0.5f;
-                int before = d.ExtraSides != null ? d.ExtraSides.Count : 0;
                 string rejected = null;
                 for (int face = -1; face <= 1; face += 2)
                 {
@@ -29455,7 +29552,7 @@ namespace Oxide.Plugins
                 bool anchored = door != null && !IsHatchLeaf(door);
                 float baseY = anchored ? door.transform.position.y : 0f;
                 float probe = anchored ? Mathf.Max(DoorFloorProbe, from.y - baseY + DoorBaseSlack) : DoorFloorProbe;
-                int mask = (1 << (int)Rust.Layer.Construction) | (1 << (int)Rust.Layer.Terrain) | (1 << (int)Rust.Layer.World);
+                int mask = (1 << (int)Layer.Construction) | (1 << (int)Layer.Terrain) | (1 << (int)Layer.World);
                 int n = Physics.RaycastNonAlloc(from, Vector3.down, _doorFloorHits, probe, mask, QueryTriggerInteraction.Ignore);
 
                 float best = float.MaxValue, ownBest = float.MaxValue, strayBest = float.MaxValue;
@@ -30318,7 +30415,7 @@ namespace Oxide.Plugins
             }
 
             private EntryTrial PickEntryPair(BuildingNav nav, OBB obb, Vector3 axis, float half, Vector3 wide, float wideHalf,
-                List<Vector3> path, System.Text.StringBuilder sb)
+                List<Vector3> path, StringBuilder sb)
             {
                 Vector3 extents = new Vector3(EntrySampleXZ, EntrySampleY, EntrySampleXZ);
                 EntryTrial best = default;
@@ -30388,7 +30485,7 @@ namespace Oxide.Plugins
                 var building = BuildingManager.server.GetBuilding(nav.BuildingID);
                 if (building == null) return $"building {nav.BuildingID} not found";
 
-                var sb = new System.Text.StringBuilder();
+                var sb = new StringBuilder();
                 sb.Append($"Ground entries of building {nav.BuildingID}: surface {(LinkSidesToWorld ? "game navmesh" : "own building navmesh")}, " +
                           $"recorded entries {nav.Entries.Count}; EntryEndPad {EntryEndPad:0.00}, EntryMinRise {EntryMinRise:0.00}, " +
                           $"EntrySampleXZ {EntrySampleXZ:0.00}, EntrySampleY {EntrySampleY:0.00}\n");
@@ -30416,7 +30513,7 @@ namespace Oxide.Plugins
                 return sb.ToString().TrimEnd();
             }
 
-            private void ExplainEntryCandidate(BuildingNav nav, BuildingBlock b, EntryKind kind, List<Vector3> path, System.Text.StringBuilder sb)
+            private void ExplainEntryCandidate(BuildingNav nav, BuildingBlock b, EntryKind kind, List<Vector3> path, StringBuilder sb)
             {
                 OBB obb = b.WorldSpaceBounds();
                 Vector3 euler = b.transform.rotation.eulerAngles;
@@ -30449,7 +30546,7 @@ namespace Oxide.Plugins
             }
 
             private EntryTrial TryEntryAxis(BuildingNav nav, OBB obb, Vector3 axis, float axisExtent, Vector3 wide, float wideExtent,
-                string label, string axisName, List<Vector3> path, System.Text.StringBuilder sb)
+                string label, string axisName, List<Vector3> path, StringBuilder sb)
             {
                 float half = axisExtent + EntryEndPad;
                 float wideHalf = wideExtent * 0.6f;
@@ -30458,7 +30555,7 @@ namespace Oxide.Plugins
                 return PickEntryPair(nav, obb, axis, half, wide, wideHalf, path, sb);
             }
 
-            private static void AppendEntryPair(EntryTrial t, bool accepted, System.Text.StringBuilder sb)
+            private static void AppendEntryPair(EntryTrial t, bool accepted, StringBuilder sb)
             {
                 sb.Append($"    k={t.K:+0;-0;0}: +end {EntryVec(t.ProbeA)} -> {(t.MissA ? "none" : EntryVec(t.A))}; " +
                           $"-end {EntryVec(t.ProbeC)} -> {(t.MissC ? "none" : EntryVec(t.C))}\n");
@@ -30487,7 +30584,7 @@ namespace Oxide.Plugins
                 return "ENTRY";
             }
 
-            private static EntrySweep SweepEntryAxis(BuildingNav nav, OBB obb, Vector3 axis, float extent, string axisName, System.Text.StringBuilder sb)
+            private static EntrySweep SweepEntryAxis(BuildingNav nav, OBB obb, Vector3 axis, float extent, string axisName, StringBuilder sb)
             {
                 var sweep = new EntrySweep();
                 Vector3 dir = new Vector3(axis.x, 0f, axis.z);
@@ -30503,7 +30600,7 @@ namespace Oxide.Plugins
                 sb.Append($"  sweep {axisName} {EntryVec(dir)}, y {obb.position.y - EntrySweepY:0.00}..{obb.position.y + EntrySweepY:0.00}, " +
                           $"offset:height");
 
-                var runs = new System.Text.StringBuilder();
+                var runs = new StringBuilder();
                 bool inRun = false;
                 float runOff = 0f, runH = 0f, prevOff = 0f, prevH = 0f;
                 for (int k = -n; k <= n; k++)
@@ -30588,8 +30685,8 @@ namespace Oxide.Plugins
             public static bool SampleWorldNavmesh(Vector3 from, float radius, out Vector3 result)
             {
                 result = Vector3.zero;
-                if (!Rust.Ai.Gen2.RustNavMeshHelpers.SamplePosition(
-                        from, out UnityEngine.AI.NavMeshHit hit, radius, Rust.Ai.Gen2.RustNavMeshHelpers.AllAreas))
+                if (!RustNavMeshHelpers.SamplePosition(
+                        from, out NavMeshHit hit, radius, RustNavMeshHelpers.AllAreas))
                     return false;
 
                 result = hit.position;
@@ -30608,7 +30705,7 @@ namespace Oxide.Plugins
             public static float JumpDetourFactor = 4f;
             private const float JumpProbeStep = 0.25f;
             private const float JumpEdgeCell = 1.5f;
-            private const int JumpMaxLinks = 64;
+            private const int JumpMaxLinks = 512;
             private const float JumpSameLevelRise = 0.5f;
             private const float JumpStandHeight = 1.8f;
             private static readonly int JumpSightMask = LayerMask.GetMask("Terrain", "World", "Default", "Construction");
@@ -30621,7 +30718,7 @@ namespace Oxide.Plugins
             public string ExplainStairAt(BuildingNav nav, Vector3 axis, float halfRise)
             {
                 if (nav == null || !nav.IsValid) return (RU ? "навмеш постройки не собран" : "building navmesh not built");
-                var sb = new System.Text.StringBuilder();
+                var sb = new StringBuilder();
                 sb.Append((RU ? $"Лестница у {axis}: по высоте {axis.y - halfRise:0.00}...{axis.y + halfRise:0.00} м, " : $"Stairs at {axis}: height {axis.y - halfRise:0.00}...{axis.y + halfRise:0.00} m, ") +
                           (RU ? $"рост агента {EffectiveAgentHeight:0.00}, радиус {AgentRadius:0.00}\n" : $"agent height {EffectiveAgentHeight:0.00}, radius {AgentRadius:0.00}\n"));
 
@@ -30691,7 +30788,7 @@ namespace Oxide.Plugins
                 var report = new BuildReport { BuildingID = nav.BuildingID };
                 CollectNavmeshEdges(nav, report);
 
-                var sb = new System.Text.StringBuilder();
+                var sb = new StringBuilder();
                 sb.Append((RU ? $"Кромки навмеша в {radius:0.#} м от {point} (всего у дома {_jumpEdges.Count}):\n" : $"Navmesh edges within {radius:0.#} m of {point} (total building edges {_jumpEdges.Count}):\n"));
 
                 int shown = 0;
@@ -30733,7 +30830,7 @@ namespace Oxide.Plugins
 
             private static bool IsInsideDeployable(Vector3 p)
             {
-                int n = Physics.OverlapSphereNonAlloc(p, InsideBlockReach, _insideBlockBuf, 1 << (int)Rust.Layer.Deployed, QueryTriggerInteraction.Ignore);
+                int n = Physics.OverlapSphereNonAlloc(p, InsideBlockReach, _insideBlockBuf, 1 << (int)Layer.Deployed, QueryTriggerInteraction.Ignore);
                 bool inside = false;
                 for (int i = 0; i < n; i++)
                 {
@@ -30813,7 +30910,8 @@ namespace Oxide.Plugins
                 {
                     Vector3 probe = result.Center + normal * 0.9f;
                     probe.y = result.SillY;
-                    if (Physics.Raycast(probe, Vector3.down, out RaycastHit hit, 6f, WalkMask, QueryTriggerInteraction.Ignore))
+                    if (Physics.Raycast(probe, Vector3.down, out RaycastHit hit, 6f, WalkMask | (1 << (int)Layer.Terrain),
+                            QueryTriggerInteraction.Ignore))
                         result.NearGroundY = hit.point.y;
                 }
                 result.Rise = result.SillY - result.NearGroundY;
@@ -31190,7 +31288,7 @@ namespace Oxide.Plugins
             {
                 const float lift = 0.2f;
                 int count = Physics.RaycastNonAlloc(p + Vector3.up * lift, Vector3.down, _surfaceHits,
-                                                    SurfaceProbeDown + lift, GeomMask | (1 << (int)Rust.Layer.Terrain),
+                                                    SurfaceProbeDown + lift, GeomMask | (1 << (int)Layer.Terrain),
                                                     QueryTriggerInteraction.Ignore);
                 Collider surface = null;
                 float nearest = float.MaxValue;
@@ -31204,9 +31302,9 @@ namespace Oxide.Plugins
                 if (surface == null) return JumpSurface.None;
 
                 int layer = surface.gameObject.layer;
-                if (layer == (int)Rust.Layer.Construction) return JumpSurface.Construction;
-                if (layer == (int)Rust.Layer.Terrain) return JumpSurface.Terrain;
-                if (layer == (int)Rust.Layer.Deployed)
+                if (layer == (int)Layer.Construction) return JumpSurface.Construction;
+                if (layer == (int)Layer.Terrain) return JumpSurface.Terrain;
+                if (layer == (int)Layer.Deployed)
                     return surface.GetComponentInParent<DecayEntity>() != null
                         ? JumpSurface.Deployable : JumpSurface.None;
                 return JumpSurface.None;
@@ -31278,7 +31376,7 @@ namespace Oxide.Plugins
             private static bool ArcSegmentHit(Vector3 a, Vector3 b, float radius, out RaycastHit hit)
             {
                 if (radius <= 0f) return Physics.Linecast(a, b, out hit, JumpSightMask, QueryTriggerInteraction.Ignore);
-                if (Physics.Linecast(a, b, out hit, 1 << (int)Rust.Layer.Terrain, QueryTriggerInteraction.Ignore)) return true;
+                if (Physics.Linecast(a, b, out hit, 1 << (int)Layer.Terrain, QueryTriggerInteraction.Ignore)) return true;
                 Vector3 d = b - a;
                 float len = d.magnitude;
                 if (len < 0.0001f) return false;
@@ -31338,7 +31436,7 @@ namespace Oxide.Plugins
                 Vector3 from = Vector3.Lerp(a, b, DeployProbeSkipEnds) + lift;
                 Vector3 to = Vector3.Lerp(a, b, 1f - DeployProbeSkipEnds) + lift;
                 if (!Physics.Linecast(from, to, out RaycastHit hit,
-                                      1 << (int)Rust.Layer.Deployed, QueryTriggerInteraction.Ignore)) return false;
+                                      1 << (int)Layer.Deployed, QueryTriggerInteraction.Ignore)) return false;
                 return hit.collider.GetComponentInParent<DecayEntity>() != null;
             }
 
@@ -31375,8 +31473,8 @@ namespace Oxide.Plugins
                     return HelperSavedNavMesh.NavPathResult.EndOffMesh;
                 }
 
-                _worldPath ??= new Rust.Ai.Gen2.RustNavMeshPath();
-                if (!Rust.Ai.Gen2.RustNavMeshHelpers.CalculatePath(s, e, Rust.Ai.Gen2.RustNavMeshHelpers.AllAreas, _worldPath))
+                _worldPath ??= new RustNavMeshPath();
+                if (!RustNavMeshHelpers.CalculatePath(s, e, RustNavMeshHelpers.AllAreas, _worldPath))
                 {
                     error = "the game navmesh returned no path";
                     return HelperSavedNavMesh.NavPathResult.None;
@@ -31386,13 +31484,13 @@ namespace Oxide.Plugins
                 if (corners != null)
                     for (int i = 0; i < got.Count; i++) corners.Add(got[i].Value);
 
-                if (_worldPath.status == UnityEngine.AI.NavMeshPathStatus.PathComplete)
+                if (_worldPath.status == NavMeshPathStatus.PathComplete)
                     return HelperSavedNavMesh.NavPathResult.Complete;
                 return got.Count > 0 ? HelperSavedNavMesh.NavPathResult.Partial : HelperSavedNavMesh.NavPathResult.None;
             }
 
             private const float WorldSnapRadius = 1.5f;
-            private Rust.Ai.Gen2.RustNavMeshPath _worldPath;
+            private RustNavMeshPath _worldPath;
 
             public HelperSavedNavMesh.NavPathResult FindPathRaw(BuildingNav nav, Vector3 from, Vector3 to, List<Vector3> corners, out string error)
             {
@@ -31534,6 +31632,11 @@ namespace Oxide.Plugins
             public HelperSavedNavMesh.NavPathResult TryBuildRoute(BuildingNav nav, Vector3 from, Vector3 to, List<PathStep> steps,
                                                                   out Vector3 stopWorld, out string error,
                                                                   Func<IAIPathNode, IAIPathNode, bool> canUseDoor = null)
+                => TryBuildRoute(nav, from, to, steps, out stopWorld, out error, canUseDoor, 1f);
+
+            public HelperSavedNavMesh.NavPathResult TryBuildRoute(BuildingNav nav, Vector3 from, Vector3 to, List<PathStep> steps,
+                                                                  out Vector3 stopWorld, out string error,
+                                                                  Func<IAIPathNode, IAIPathNode, bool> canUseDoor, float levelWeight)
             {
                 steps?.Clear();
                 stopWorld = from;
@@ -31627,7 +31730,9 @@ namespace Oxide.Plugins
                         var node = _routeGraph[cur];
                         if (!node.IsWaypointOnly)
                         {
-                            float h = Vector3.Distance(node.Position, to);
+                            Vector3 d = node.Position - to;
+                            d.y *= levelWeight;
+                            float h = d.magnitude;
                             if (h < bestH) { bestH = h; bestIdx = cur; }
                         }
                     }
@@ -32401,7 +32506,7 @@ namespace Oxide.Plugins
                     return CorridorState.Failed;
                 }
 
-                float now = UnityEngine.Time.realtimeSinceStartup;
+                float now = Time.realtimeSinceStartup;
                 bool ready = true;
                 for (int y = y0; y <= y1; y++)
                     for (int x = x0; x <= x1; x++)
@@ -32598,7 +32703,7 @@ namespace Oxide.Plugins
             private void EvictStale()
             {
                 if (_handle == IntPtr.Zero || _tiles.Count == 0) return;
-                float now = UnityEngine.Time.realtimeSinceStartup;
+                float now = Time.realtimeSinceStartup;
                 _evictBuf.Clear();
                 foreach (var kv in _tiles)
                     if (kv.Value.Built && now - kv.Value.LastUse > TileLifetime) _evictBuf.Add(kv.Key);
@@ -32674,8 +32779,8 @@ namespace Oxide.Plugins
                 loY = _bounds.min.y + Mathf.Floor((loY - _bounds.min.y) / ch) * ch;
                 if (Mathf.CeilToInt((hiY - loY) / ch) > MaxSpanHeight) return null;
 
-                var vertPin = System.Runtime.InteropServices.GCHandle.Alloc(_vertArr, System.Runtime.InteropServices.GCHandleType.Pinned);
-                var triPin = System.Runtime.InteropServices.GCHandle.Alloc(_triArr, System.Runtime.InteropServices.GCHandleType.Pinned);
+                var vertPin = GCHandle.Alloc(_vertArr, GCHandleType.Pinned);
+                var triPin = GCHandle.Alloc(_triArr, GCHandleType.Pinned);
                 IntPtr hf = IntPtr.Zero, chf = IntPtr.Zero, pm = IntPtr.Zero, dm = IntPtr.Zero, data = IntPtr.Zero;
                 try
                 {
@@ -32929,8 +33034,8 @@ namespace Oxide.Plugins
 
         private static string DescribeGen2NavmeshAt(Vector3 at)
         {
-            int mask = 1 << UnityEngine.AI.NavMesh.GetAreaFromName("Walkable");
-            string hit = Rust.Ai.Gen2.RustNavMeshHelpers.SamplePosition(at, out UnityEngine.AI.NavMeshHit h, 5f, mask)
+            int mask = 1 << NavMesh.GetAreaFromName("Walkable");
+            string hit = RustNavMeshHelpers.SamplePosition(at, out NavMeshHit h, 5f, mask)
                 ? (RU ? $"навмеш в {Vector3.Distance(at, h.position):0.00} м ({h.position})" : $"navmesh at {Vector3.Distance(at, h.position):0.00} m ({h.position})")
                 : (RU ? "навмеша нет в 5 м" : "no navmesh within 5 m");
             return RU
@@ -32940,7 +33045,7 @@ namespace Oxide.Plugins
 
         private static void ReplySavedNavReload(IPlayer requester, HelperSavedNavMesh.DiskLoadSummary summary, float startedAt)
         {
-            float secs = UnityEngine.Time.realtimeSinceStartup - startedAt;
+            float secs = Time.realtimeSinceStartup - startedAt;
             string en = $"Markup reloaded from disk in {secs:0} s: loaded {summary.Loaded} of {summary.Total} ({summary.WithNative} with an own navmesh), "
                         + $"not on the map {summary.NoInstances}, failed {summary.Failed}. State: npcnav list";
             string text = RU
@@ -32950,7 +33055,7 @@ namespace Oxide.Plugins
             string failures = null;
             if (summary.Failed > 0)
             {
-                var sb = new System.Text.StringBuilder("Markup keys that failed to load:");
+                var sb = new StringBuilder("Markup keys that failed to load:");
                 for (int i = 0; i < summary.Failures.Count; i++)
                 {
                     var failure = summary.Failures[i];
@@ -33003,7 +33108,7 @@ namespace Oxide.Plugins
                         return;
                     }
                     store.UnregisterAll();
-                    float startedAt = UnityEngine.Time.realtimeSinceStartup;
+                    float startedAt = Time.realtimeSinceStartup;
                     int queued = store.LoadAllFromDisk(summary => ReplySavedNavReload(iPlayer, summary, startedAt));
                     if (queued <= 0)
                     {
@@ -33153,7 +33258,7 @@ namespace Oxide.Plugins
 
         private static string DescribeNavigatorStates(string nameFilter)
         {
-            var sb = new System.Text.StringBuilder();
+            var sb = new StringBuilder();
             int total = 0, shown = 0;
             foreach (BaseNetworkable net in BaseNetworkable.serverEntities)
             {
@@ -33211,7 +33316,7 @@ namespace Oxide.Plugins
 
             var corners = new List<Vector3>();
             var steps = new List<PathStep>();
-            var sb = new System.Text.StringBuilder($"[{inst.Mesh.Key}] #{inst.Index} ({inst.Mesh.SurfaceName}): ");
+            var sb = new StringBuilder($"[{inst.Mesh.Key}] #{inst.Index} ({inst.Mesh.SurfaceName}): ");
 
             var direct = inst.FindPath(from, to, corners);
             sb.Append(RU ? $"путь по поверхности — {direct}" : $"surface path — {direct}");
@@ -33303,1233 +33408,487 @@ namespace Oxide.Plugins
     public partial class NPCsController
     {
         #region Fields And Properties
-        private const string UI_layer = "Overlay";
-        private const string layer_rec = "layer_rec";
-        private const string layer_panel = "rec.panel";
-        private const string layer_left = "rec.left";
-        private const string layer_right = "rec.right";
-        private const string sub_list = "rec.list";
-        private const string sub_count = "rec.count";
-        private const string sub_indicator = "rec.indicator";
-        private const string sub_reccontrols = "rec.controls";
-        private const string sub_meta = "rec.meta";
-        private readonly CuiElementContainer container = new CuiElementContainer();
-        private readonly Dictionary<BasePlayer, SoundVoice> recordedPlayers = new();
-        private readonly Dictionary<string, SoundVoice> _voiceCache = new();
-        private readonly Dictionary<ulong, SoundVoice> _activeVoices = new();
-        private readonly List<ulong> _voiceScratch = new();
-        private readonly Dictionary<BasePlayer, RecUiSession> recSessions = new();
         private const string FolderPhrases = "/Phrases/";
-
-        private sealed class RecUiSession
-        {
-            public string OwnerPlugin;
-            public string SelectedFile;
-            public string Search = string.Empty;
-            public Timer PulseTimer;
-            public bool PulseBright;
-            public SoundVoice PlayingVoice;
-        }
-        #endregion
-
-        #region Localization
-        public void LoadDefaultMessagesSoundVoice(Dictionary<string, string> ru, Dictionary<string, string> en)
-        {
-            ru.AddRange(new Dictionary<string, string>
-            {
-                ["record_start"] = "Запись началась",
-                ["record"] = "Вы уже начали запись",
-                ["record_stop"] = "Запись остановлена, можете прослушать запись (/rnpc recvoice replay), сохранить (/rnpc recvoice save <name_file>) или удалить (/rnpc recvoice remove)",
-                ["record_stopped"] = "Запись остановлена.",
-                ["not_record"] = "Вы не начинали запись",
-                ["contents_current_voices"] = "У Вас есть не сохраненная запись, можете прослушать запись (/rnpc recvoice replay), сохранить (/rnpc recvoice save <name_file>) или удалить (/rnpc recvoice remove)",
-                ["not_recorded_voices"] = "Нет записанного голоса",
-                ["play_current_voices"] = "Включаю текущую запись, не забудьте сохранить ее (/rnpc recvoice save <name_file>)",
-                ["play_name_voices"] = "Включаю запись голоса из файла - {0}",
-                ["not_name_file"] = "Не найден файл записи голоса - {0}",
-                ["save_name_voices"] = "Запись голоса сохранена в файл - {0}",
-                ["exists_name_file"] = "Такой файл уже существует - {0}",
-                ["delete_name_voices"] = "Файл [{0}] записи голоса - удален",
-                ["clear_record"] = "Текущая запись стерта",
-                ["remove_current_voices"] = "Текущая запись удалена из памяти",
-                ["load_name_voices"] = "Загружен файл записи - {0}",
-                ["not_load_name_file"] = "Не удалось загрузить файл записи - {0}",
-                ["args_error"] = "Не определены аргументы команды",
-                ["rec_ui_enter_name"] = "Введите имя файла в поле ввода",
-                ["rec_ui_select_first"] = "Сначала выберите фразу в списке",
-                ["rec_ui_renamed"] = "Файл переименован: {0} -> {1}",
-                ["rec_ui_title"] = "ЗАПИСЬ ГОЛОСА",
-                ["rec_ui_saved_phrases"] = "СОХРАНЁННЫЕ ФРАЗЫ",
-                ["rec_ui_rec_state"] = "СОСТОЯНИЕ ЗАПИСИ",
-                ["rec_ui_save_rec"] = "СОХРАНИТЬ ЗАПИСЬ",
-                ["rec_ui_enter_hint"] = "Введите имя и нажмите Enter",
-                ["rec_ui_close_hint"] = "Кнопка «X» — закрыть",
-                ["rec_ui_empty"] = "Нет сохранённых фраз",
-                ["rec_ui_samples"] = "{0} сэмпл.",
-                ["rec_ui_recording"] = "ИДЁТ ЗАПИСЬ",
-                ["rec_ui_idle"] = "ОЖИДАНИЕ",
-                ["rec_ui_stop"] = "ОСТАНОВИТЬ",
-                ["rec_ui_start"] = "НАЧАТЬ ЗАПИСЬ",
-                ["rec_ui_play"] = "ПРОСЛУШАТЬ",
-                ["rec_ui_selected"] = "ВЫБРАННАЯ ФРАЗА",
-                ["rec_ui_select_hint"] = "Выберите фразу в списке слева",
-                ["rec_ui_file"] = "Файл",
-                ["rec_ui_duration"] = "Длительность",
-                ["rec_ui_samples_lbl"] = "Сэмплов",
-                ["rec_ui_status"] = "Статус",
-                ["rec_ui_saved"] = "Сохранено",
-                ["rec_ui_rename_hint"] = "Введите новое имя и нажмите Enter",
-                ["rec_ui_delete"] = "УДАЛИТЬ",
-            });
-            en.AddRange(new Dictionary<string, string>
-            {
-                ["record_start"] = "Recording started",
-                ["record"] = "You have already started recording",
-                ["record_stop"] = "Recording stopped, you can replay (/rnpc recvoice replay), save (/rnpc recvoice save <name_file>) or delete (/rnpc recvoice remove)",
-                ["record_stopped"] = "Recording stopped.",
-                ["not_record"] = "You didn't start the recording",
-                ["contents_current_voices"] = "You have unsaved recording, you can replay (/rnpc recvoice replay), save (/rnpc recvoice save <name_file>) or remove (/rnpc recvoice remove)",
-                ["not_recorded_voices"] = "No recoreded voice",
-                ["play_current_voices"] = "Playing current recording, don't forget to save it (/rnpc recvoice save <name_file>)",
-                ["play_name_voices"] = "Playing voice recording from file - {0}",
-                ["not_name_file"] = "Recording file not found - {0}",
-                ["save_name_voices"] = "Voice recording saved to file - {0}",
-                ["exists_name_file"] = "Such file already exists - {0}",
-                ["delete_name_voices"] = "File [{0}] is deleted",
-                ["clear_record"] = "Current recording is cleared",
-                ["remove_current_voices"] = "Current recording is deleted",
-                ["load_name_voices"] = "Loaded recording file - {0}",
-                ["not_load_name_file"] = "Couldn't load recording file - {0}",
-                ["args_error"] = "Command arguments error",
-                ["rec_ui_enter_name"] = "Enter a file name in the input field",
-                ["rec_ui_select_first"] = "Select a phrase first",
-                ["rec_ui_renamed"] = "File renamed: {0} -> {1}",
-                ["rec_ui_title"] = "VOICE RECORDER",
-                ["rec_ui_saved_phrases"] = "SAVED PHRASES",
-                ["rec_ui_rec_state"] = "RECORDING STATE",
-                ["rec_ui_save_rec"] = "SAVE RECORDING",
-                ["rec_ui_enter_hint"] = "Type a name and press Enter",
-                ["rec_ui_close_hint"] = "Button X — close",
-                ["rec_ui_empty"] = "No saved phrases",
-                ["rec_ui_samples"] = "{0} samples",
-                ["rec_ui_recording"] = "RECORDING",
-                ["rec_ui_idle"] = "IDLE",
-                ["rec_ui_stop"] = "STOP",
-                ["rec_ui_start"] = "START REC",
-                ["rec_ui_play"] = "PLAY",
-                ["rec_ui_selected"] = "SELECTED PHRASE",
-                ["rec_ui_select_hint"] = "Select a phrase from the list",
-                ["rec_ui_file"] = "File",
-                ["rec_ui_duration"] = "Duration",
-                ["rec_ui_samples_lbl"] = "Samples",
-                ["rec_ui_status"] = "Status",
-                ["rec_ui_saved"] = "Saved",
-                ["rec_ui_rename_hint"] = "Type a new name and press Enter",
-                ["rec_ui_delete"] = "DELETE",
-            });
-        }
-
+        private const float VoiceLead = 0.2f;
+        private const float VoiceStall = 0.5f;
+        private const int VoiceBurst = 3;
+        private const int WavRate = 16000, WavPacketSamples = 1600;
+        private readonly Dictionary<string, SoundVoice> _voiceCache = new();
+        private readonly Dictionary<string, SoundVoice> _wavVoices = new(StringComparer.OrdinalIgnoreCase);
+        private Dictionary<string, DateTime> _wavFiles = new(StringComparer.OrdinalIgnoreCase);
+        private bool _wavScanRunning, _wavScanned;
+        private readonly Dictionary<ulong, VoicePlayback> _activeVoices = new();
+        private readonly List<ulong> _voiceScratch = new();
         #endregion
 
         #region MethodsAPI
-
         public void PlayVoiceFile<T>(BasePlayer initiator, BasePlayer target, string fileName) where T : Plugin
         {
-            if (!TryGetCachedVoice(typeof(T).Name, fileName, out var cached)) return;
-            SoundVoice playback = BeginVoice(initiator, cached);
-            playback?.PlaySounds(initiator, target);
+            if (!TryGetVoice(typeof(T).Name, fileName, out SoundVoice voice)) return;
+            BeginVoice(initiator, voice, target, Vector3.zero, 0f);
         }
         public void PlayVoiceFile<T>(BasePlayer initiator, Vector3 position, float radius, string fileName) where T : Plugin
         {
             if (radius <= 0f || position == Vector3.zero) return;
             if (BaseNetworkable.GetConnectionsWithin(position, radius).Count == 0) return;
-            if (!TryGetCachedVoice(typeof(T).Name, fileName, out var cached)) return;
-            SoundVoice playback = BeginVoice(initiator, cached);
-            playback?.PlaySounds(initiator, position, radius);
+            if (!TryGetVoice(typeof(T).Name, fileName, out SoundVoice voice)) return;
+            BeginVoice(initiator, voice, null, position, radius);
         }
 
         public bool IsVoicePlaying(BasePlayer source)
-            => source?.net != null && _activeVoices.TryGetValue(source.net.ID.Value, out SoundVoice voice) && voice.IsPlaying;
+            => source?.net != null && _activeVoices.TryGetValue(source.net.ID.Value, out VoicePlayback voice) && voice.IsPlaying;
 
-        private SoundVoice BeginVoice(BasePlayer initiator, SoundVoice cached)
+        public void Cmd_RecVoice<T>(IPlayer pl, string[] args) where T : Plugin
+            => pl.Reply(RU ? $"Запись голоса убрана: положите фразы файлами WAV в data/{typeof(T).Name}/Phrases (имена - как в конфиге)."
+                : $"The voice recorder is removed: put phrases as WAV files into data/{typeof(T).Name}/Phrases (names as in the config).");
+        #endregion
+
+        #region Playback
+        public sealed class SoundVoice
         {
-            if (initiator?.net == null) return null;
-            ulong id = initiator.net.ID.Value;
-            if (_activeVoices.TryGetValue(id, out SoundVoice previous)) previous.StopStream();
-            _voiceScratch.Clear();
-            foreach (var kv in _activeVoices)
-                if (kv.Key != id && !kv.Value.IsPlaying) _voiceScratch.Add(kv.Key);
-            for (int i = 0; i < _voiceScratch.Count; i++) _activeVoices.Remove(_voiceScratch[i]);
-            SoundVoice playback = cached.CreatePlayback();
-            _activeVoices[id] = playback;
-            return playback;
+            public List<byte[]> Sounds = new();
+            [JsonIgnore] public float[] Due;
         }
 
-        private bool TryGetCachedVoice(string owner, string name, out SoundVoice voice)
+        private sealed class VoicePlayback
         {
+            public SoundVoice Voice;
+            public BasePlayer Source;
+            public NetworkableId Id;
+            public ulong HeaderId;
+            public BasePlayer Target;
+            public Vector3 Position;
+            public float Radius;
+            public double Start;
+            private int _sent;
+
+            public bool IsPlaying => _sent < Voice.Sounds.Count && Source != null && !Source.IsDestroyed;
+
+            public void Send(double now)
+            {
+                float[] due = Voice.Due;
+                if (now - Start - due[_sent] > VoiceStall) Start = now - due[_sent];
+                double until = now - Start + VoiceLead;
+                for (int n = 0; n < VoiceBurst && _sent < Voice.Sounds.Count && due[_sent] <= until; n++)
+                    SendPacket(Voice.Sounds[_sent++]);
+            }
+
+            private void SendPacket(byte[] packet)
+            {
+                if (Target != null && !(Target.IsValid() && !Target.IsNpc && Target.userID.IsSteamId() && Target.IsAlive() && Target.IsConnected)) return;
+                byte[] data = new byte[packet.Length];
+                Buffer.BlockCopy(packet, 0, data, 0, packet.Length);
+                SetVoiceHeader(data, HeaderId);
+                NetWrite netWrite = Net.sv.StartWrite();
+                netWrite.PacketID(Message.Type.VoiceData);
+                netWrite.EntityID(Id);
+                netWrite.BytesWithSize(data);
+                netWrite.Send(Target != null
+                    ? new SendInfo(Target.Connection) { priority = Priority.Immediate }
+                    : new SendInfo(BaseNetworkable.GetConnectionsWithin(Position, Radius)) { priority = Priority.Immediate });
+            }
+        }
+
+        private void BeginVoice(BasePlayer initiator, SoundVoice voice, BasePlayer target, Vector3 position, float radius)
+        {
+            if (initiator?.net == null) return;
+            ulong id = initiator.net.ID.Value;
+            _activeVoices[id] = new VoicePlayback
+            {
+                Voice = voice,
+                Source = initiator,
+                Id = initiator.net.ID,
+                HeaderId = 0x0110000100000000UL | (uint)id,
+                Target = target,
+                Position = position,
+                Radius = radius,
+                Start = Time.realtimeSinceStartupAsDouble
+            };
+        }
+
+        private void SendVoices()
+        {
+            if (_activeVoices.Count == 0) return;
+            double now = Time.realtimeSinceStartupAsDouble;
+            _voiceScratch.Clear();
+            foreach (var kv in _activeVoices)
+            {
+                try
+                {
+                    if (kv.Value.IsPlaying) kv.Value.Send(now);
+                    if (!kv.Value.IsPlaying) _voiceScratch.Add(kv.Key);
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogError("Voice phrase send failed: {0}", ex);
+                    _voiceScratch.Add(kv.Key);
+                }
+            }
+            for (int i = 0; i < _voiceScratch.Count; i++) _activeVoices.Remove(_voiceScratch[i]);
+        }
+
+        private static void SetVoiceHeader(byte[] packet, ulong steamId)
+        {
+            for (int i = 0; i < 8; i++) packet[i] = (byte)(steamId >> (8 * i));
+            uint crc = Crc32(packet, packet.Length - 4);
+            for (int i = 0; i < 4; i++) packet[packet.Length - 4 + i] = (byte)(crc >> (8 * i));
+        }
+
+        private static readonly uint[] CrcTable = BuildCrcTable();
+
+        private static uint[] BuildCrcTable()
+        {
+            var table = new uint[256];
+            for (uint n = 0; n < 256; n++)
+            {
+                uint c = n;
+                for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+                table[n] = c;
+            }
+            return table;
+        }
+
+        private static uint Crc32(byte[] data, int length)
+        {
+            uint crc = uint.MaxValue;
+            for (int i = 0; i < length; i++) crc = CrcTable[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+            return ~crc;
+        }
+
+        private static float[] VoiceDue(List<byte[]> packets)
+        {
+            var due = new float[packets.Count + 1];
+            for (int i = 0; i < packets.Count; i++)
+            {
+                byte[] p = packets[i];
+                float seconds = 0f;
+                int rate = 24000, pos = 8, end = p.Length - 4;
+                while (pos + 3 <= end)
+                {
+                    byte type = p[pos];
+                    int value = p[pos + 1] | (p[pos + 2] << 8);
+                    pos += 3;
+                    if (type == 11) rate = value >= 8000 && value <= 48000 ? value : 24000;
+                    else if (type == 0) seconds += value / (float)rate;
+                    else if (type != 10)
+                    {
+                        if (type == 3) seconds += value / 2f / rate;
+                        else if (type == 6)
+                            for (int q = pos; q + 2 <= pos + value && q + 2 <= end;)
+                            {
+                                int length = p[q] | (p[q + 1] << 8);
+                                q += 2;
+                                if (length == 0xFFFF) continue;
+                                q += 2 + length;
+                                seconds += 0.02f;
+                            }
+                        pos += value;
+                    }
+                }
+                due[i + 1] = due[i] + seconds;
+            }
+            return due;
+        }
+        #endregion
+
+        #region Phrase files
+        private bool TryGetVoice(string owner, string name, out SoundVoice voice)
+        {
+            voice = null;
+            if (!_wavScanned) return false;
             string key = owner + FolderPhrases + name;
+            if (_wavVoices.TryGetValue(key, out voice)) return true;
             if (!_voiceCache.TryGetValue(key, out voice))
             {
-                TryLoadSoundFile(owner, name, out voice);
+                voice = LoadRecording(key);
+                if (voice == null && !_wavFiles.ContainsKey(key))
+                    Debug.LogWarning("Voice phrase {0} not found: put {0}.wav into the data folder", key);
                 _voiceCache[key] = voice;
             }
             return voice != null;
         }
 
-        #endregion
-
-        #region Hooks
-        private void OnPlayerVoice(BasePlayer player, ArraySegment<byte> data)
+        private static SoundVoice LoadRecording(string key)
         {
-            if (recordedPlayers.TryGetValue(player, out var soundVoice) && soundVoice.IsRecord)
+            if (!Interface.Oxide.DataFileSystem.ExistsDatafile(key)) return null;
+            try
             {
-                soundVoice.AddVoicePacket(data.ToArray());
+                SoundVoice voice = Interface.Oxide.DataFileSystem.ReadObject<SoundVoice>(key);
+                voice?.Sounds?.RemoveAll(p => p == null || p.Length < 12);
+                if (voice?.Sounds == null || voice.Sounds.Count == 0) return null;
+                voice.Due = VoiceDue(voice.Sounds);
+                return voice;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("Voice phrase {0}.json is broken: {1}", key, ex.Message);
+                return null;
             }
         }
 
-        private void OnPlayerDisconnected(BasePlayer player)
+        private sealed class WavScan
         {
-            CloseRecUI(player);
-            recordedPlayers.Remove(player);
+            public bool Complete;
+            public readonly Dictionary<string, DateTime> Files = new(StringComparer.OrdinalIgnoreCase);
+            public readonly Dictionary<string, SoundVoice> Ready = new(StringComparer.OrdinalIgnoreCase);
+            public readonly List<string> Errors = new();
+        }
+
+        private void ScanVoiceFiles()
+        {
+            if (_wavScanRunning) return;
+            _wavScanRunning = true;
+            string root = Interface.Oxide.DataFileSystem.Directory;
+            var known = new Dictionary<string, DateTime>(_wavFiles, StringComparer.OrdinalIgnoreCase);
+            PluginTask.Run(() =>
+            {
+                var scan = new WavScan();
+                try { FindWavPhrases(root, known, scan); }
+                finally { Interface.Oxide.NextTick(() => ApplyWavScan(scan)); }
+            });
+        }
+
+        private static void FindWavPhrases(string root, Dictionary<string, DateTime> known, WavScan scan)
+        {
+            foreach (string pluginDir in Directory.GetDirectories(root))
+            {
+                string phrases = System.IO.Path.Combine(pluginDir, "Phrases");
+                if (!Directory.Exists(phrases)) continue;
+                string owner = System.IO.Path.GetFileName(pluginDir);
+                string[] files;
+                try
+                {
+                    files = Directory.GetFiles(phrases, "*", SearchOption.AllDirectories);
+                }
+                catch (Exception ex)
+                {
+                    scan.Errors.Add($"Voice phrases in {owner}/Phrases are skipped: {ex.Message}");
+                    continue;
+                }
+                foreach (string file in files)
+                {
+                    if (!file.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) continue;
+                    string key = owner + FolderPhrases + file.Substring(phrases.Length + 1, file.Length - phrases.Length - 5).Replace('\\', '/');
+                    DateTime time = File.GetLastWriteTimeUtc(file);
+                    scan.Files[key] = time;
+                    if (known.TryGetValue(key, out DateTime was) && was == time) continue;
+                    byte[] bytes;
+                    try
+                    {
+                        bytes = File.ReadAllBytes(file);
+                    }
+                    catch (Exception ex)
+                    {
+                        scan.Files[key] = DateTime.MinValue;
+                        scan.Errors.Add($"Voice phrase {key}.wav is not read yet: {ex.Message}");
+                        continue;
+                    }
+                    if (TryPrepareWav(bytes, out SoundVoice voice, out string error)) scan.Ready[key] = voice;
+                    else scan.Errors.Add($"Voice phrase {key}.wav is skipped: {error}");
+                }
+            }
+            scan.Complete = true;
+        }
+
+        private void ApplyWavScan(WavScan scan)
+        {
+            if (Instance != this) return;
+            _wavScanRunning = false;
+            _wavScanned = true;
+            for (int i = 0; i < scan.Errors.Count; i++) Debug.LogWarning("{0}", scan.Errors[i]);
+            if (!scan.Complete) return;
+            foreach (var kv in _wavFiles)
+                if (!scan.Files.ContainsKey(kv.Key)) _wavVoices.Remove(kv.Key);
+            foreach (var kv in scan.Files)
+            {
+                if (_wavFiles.TryGetValue(kv.Key, out DateTime was) && was == kv.Value) continue;
+                if (scan.Ready.TryGetValue(kv.Key, out SoundVoice voice)) _wavVoices[kv.Key] = voice;
+                else _wavVoices.Remove(kv.Key);
+            }
+            _wavFiles = scan.Files;
+        }
+
+        private static bool TryPrepareWav(byte[] bytes, out SoundVoice voice, out string error)
+        {
+            voice = null;
+            try
+            {
+                if (!TryReadWav(bytes, out float[] mono, out int rate, out error)) return false;
+                float[] pcm = TrimSilence(Resample(mono, rate, WavRate));
+                if (pcm.Length == 0)
+                {
+                    error = "the file is silent";
+                    return false;
+                }
+                var prepared = new SoundVoice();
+                for (int start = 0; start < pcm.Length; start += WavPacketSamples) prepared.Sounds.Add(BuildPcmPacket(pcm, start));
+                prepared.Due = VoiceDue(prepared.Sounds);
+                voice = prepared;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        private static byte[] BuildPcmPacket(float[] pcm, int start)
+        {
+            const int bytes = WavPacketSamples * 2;
+            var p = new byte[8 + 3 + 3 + bytes + 4];
+            p[8] = 11;
+            p[9] = WavRate & 0xFF;
+            p[10] = WavRate >> 8;
+            p[11] = 3;
+            p[12] = bytes & 0xFF;
+            p[13] = bytes >> 8;
+            for (int i = 0; i < WavPacketSamples; i++)
+            {
+                int at = start + i;
+                short s = at < pcm.Length ? (short)Mathf.Clamp(Mathf.RoundToInt(pcm[at] * 32767f), -32768, 32767) : (short)0;
+                p[14 + 2 * i] = (byte)s;
+                p[15 + 2 * i] = (byte)(s >> 8);
+            }
+            return p;
+        }
+
+        private static bool TryReadWav(byte[] b, out float[] mono, out int rate, out string error)
+        {
+            mono = null;
+            rate = 0;
+            error = null;
+            if (b.Length < 12 || b[0] != 'R' || b[1] != 'I' || b[2] != 'F' || b[3] != 'F' || b[8] != 'W' || b[9] != 'A' || b[10] != 'V' || b[11] != 'E')
+            {
+                error = "not a WAV file, export the phrase as WAV (PCM 16-bit)";
+                return false;
+            }
+            int codec = 0, channels = 0, bits = 0, align = 0, dataStart = -1, dataLength = 0;
+            int pos = 12;
+            while (pos + 8 <= b.Length)
+            {
+                long size = BitConverter.ToUInt32(b, pos + 4);
+                int body = pos + 8;
+                long available = b.Length - body;
+                if (b[pos] == 'f' && b[pos + 1] == 'm' && b[pos + 2] == 't' && b[pos + 3] == ' ' && size >= 16 && available >= 16)
+                {
+                    codec = BitConverter.ToUInt16(b, body);
+                    channels = BitConverter.ToUInt16(b, body + 2);
+                    rate = (int)BitConverter.ToUInt32(b, body + 4);
+                    align = BitConverter.ToUInt16(b, body + 12);
+                    bits = BitConverter.ToUInt16(b, body + 14);
+                    if (codec == 0xFFFE && size >= 40 && available >= 40) codec = BitConverter.ToUInt16(b, body + 24);
+                }
+                else if (b[pos] == 'd' && b[pos + 1] == 'a' && b[pos + 2] == 't' && b[pos + 3] == 'a')
+                {
+                    dataStart = body;
+                    dataLength = (int)Math.Min(size, available);
+                    break;
+                }
+                pos = (int)Math.Min(b.Length, body + size + (size & 1));
+            }
+            if (codec == 0 || dataStart < 0)
+            {
+                error = "broken WAV file, export the phrase again";
+                return false;
+            }
+            bool pcm = codec == 1 && (bits == 8 || bits == 16 || bits == 24 || bits == 32);
+            bool flt = codec == 3 && (bits == 32 || bits == 64);
+            if (!pcm && !flt)
+            {
+                error = $"compressed WAV (format {codec}, {bits} bit) is not supported, export it as PCM 16-bit";
+                return false;
+            }
+            if (channels < 1 || rate < 8000 || rate > 192000 || align != channels * bits / 8)
+            {
+                error = $"unsupported WAV format ({channels} channels, {rate} Hz), use 8000-192000 Hz";
+                return false;
+            }
+            int frames = dataLength / align;
+            if (frames == 0)
+            {
+                error = "no sound in the file";
+                return false;
+            }
+            int bytesPerSample = bits / 8;
+            mono = new float[frames];
+            for (int f = 0; f < frames; f++)
+            {
+                float sum = 0f;
+                int at = dataStart + f * align;
+                for (int c = 0; c < channels; c++, at += bytesPerSample)
+                {
+                    if (flt) sum += bits == 32 ? BitConverter.ToSingle(b, at) : (float)BitConverter.ToDouble(b, at);
+                    else if (bits == 8) sum += (b[at] - 128) / 128f;
+                    else if (bits == 16) sum += BitConverter.ToInt16(b, at) / 32768f;
+                    else if (bits == 24) sum += (b[at] | (b[at + 1] << 8) | ((sbyte)b[at + 2] << 16)) / 8388608f;
+                    else sum += BitConverter.ToInt32(b, at) / 2147483648f;
+                }
+                mono[f] = sum / channels;
+            }
+            return true;
+        }
+
+        private static float[] Resample(float[] x, int from, int to)
+        {
+            if (from == to) return x;
+            int g = from, r = to;
+            while (r != 0) (g, r) = (r, g % r);
+            int up = to / g, down = from / g;
+            double cutoff = Math.Min(1.0, (double)to / from) * 0.92;
+            int radius = (int)Math.Ceiling(12 / cutoff), taps = 2 * radius;
+            var table = new float[up * taps];
+            for (int phase = 0; phase < up; phase++)
+            {
+                double sum = 0;
+                for (int j = 0; j < taps; j++)
+                {
+                    double d = (double)phase / up + radius - 1 - j, a = d * cutoff * Math.PI;
+                    double h = (Math.Abs(a) < 1e-9 ? 1.0 : Math.Sin(a) / a) * (0.5 + 0.5 * Math.Cos(Math.PI * d / radius));
+                    table[phase * taps + j] = (float)h;
+                    sum += h;
+                }
+                for (int j = 0; j < taps; j++) table[phase * taps + j] /= (float)sum;
+            }
+            var y = new float[(int)((long)x.Length * up / down)];
+            for (int i = 0; i < y.Length; i++)
+            {
+                long at = (long)i * down;
+                int first = (int)(at / up) - radius + 1, row = (int)(at % up) * taps;
+                float acc = 0f;
+                for (int j = 0; j < taps; j++)
+                {
+                    int k = first + j;
+                    if ((uint)k < (uint)x.Length) acc += x[k] * table[row + j];
+                }
+                y[i] = acc;
+            }
+            return y;
+        }
+
+        private static float[] TrimSilence(float[] x)
+        {
+            const int window = WavRate / 100, margin = 3 * window;
+            const float threshold = 0.0056f;
+            int first = -1, last = -1;
+            for (int w = 0; w + window <= x.Length; w += window)
+            {
+                float energy = 0f;
+                for (int i = w; i < w + window; i++) energy += x[i] * x[i];
+                if (energy / window < threshold * threshold) continue;
+                if (first < 0) first = w;
+                last = w + window;
+            }
+            if (first < 0) return new float[0];
+            first = Math.Max(0, first - margin);
+            last = Math.Min(x.Length, last + margin);
+            var y = new float[last - first];
+            Array.Copy(x, first, y, 0, y.Length);
+            return y;
         }
         #endregion
 
         #region Commands
-        [Command("close_rec")]
-        private void CloseRec(IPlayer pl, string command, string[] args)
-        {
-            if (pl.Object is BasePlayer player && recordedPlayers.ContainsKey(player))
-            {
-                CloseRecUI(player);
-                recordedPlayers.Remove(player);
-            }
-        }
-        public void Cmd_RecVoice<T>(IPlayer pl, string[] args) where T : Plugin
-        {
-            if (pl.Object is BasePlayer player)
-            {
-                if (args?.Length is int length)
-                {
-                    SoundVoice soundVoice;
-                    if(length == 0)
-                    {
-                        if (!recordedPlayers.ContainsKey(player))
-                        {
-                            recordedPlayers[player] = new SoundVoice();
-                            OpenRecUIPanel(player, typeof(T).Name);
-                        }
-                        else
-                        {
-                            CloseRecUI(player);
-                            recordedPlayers.Remove(player);
-                        }
-                        return;
-                    }
-                    switch (args[0].ToLower())
-                    {
-                        case "start":
-                            {
-                                if (!recordedPlayers.ContainsKey(player))
-                                {
-                                    recordedPlayers[player] = new SoundVoice();
-                                    OpenRecUIPanel(player, typeof(T).Name);
-                                }
-                                soundVoice = recordedPlayers[player];
-
-                                if (!soundVoice.IsRecord)
-                                {
-                                    soundVoice.IsRecord = true;
-                                    pl.Reply(GetLangText(player.UserIDString, "record_start"));
-                                }
-                                else pl.Reply(GetLangText(player.UserIDString, "record"));
-                                return;
-                            }
-                        case "stop":
-                            {
-                                if (recordedPlayers.ContainsKey(player))
-                                {
-                                    soundVoice = recordedPlayers[player];
-                                    if (soundVoice.IsRecord)
-                                    {
-                                        pl.Reply(GetLangText(player.UserIDString, "record_stop"));
-                                        soundVoice.IsRecord = false;
-                                        return;
-                                    }
-                                }
-                                pl.Reply(GetLangText(player.UserIDString, "not_record"));
-                                return;
-                            }
-                        case "replay":
-                            {
-                                if (length == 1)
-                                {
-                                    if (recordedPlayers.ContainsKey(player))
-                                    {
-                                        soundVoice = recordedPlayers[player];
-                                        if (soundVoice.IsRecord)
-                                        {
-                                            pl.Reply(GetLangText(player.UserIDString, "record_stop"));
-                                            soundVoice.IsRecord = false;
-                                        }
-                                        if (soundVoice.HasSounds)
-                                        {
-                                            soundVoice.TestPlaySounds(player);
-                                            pl.Reply(GetLangText(player.UserIDString, "play_current_voices"));
-                                        }
-                                        else
-                                        {
-                                            pl.Reply(GetLangText(player.UserIDString, "not_recorded_voices"));
-                                        }
-                                        return;
-                                    }
-                                    pl.Reply(GetLangText(player.UserIDString, "not_record"));
-                                }
-                                else if (length == 2)
-                                {
-                                    if (TryLoadSoundFile<T>(args[1], out soundVoice))
-                                    {
-                                        soundVoice.TestPlaySounds(player);
-                                        pl.Reply(GetLangText(player.UserIDString, "play_name_voices", args[1]));
-                                    }
-                                    else pl.Reply(GetLangText(player.UserIDString, "not_name_file", args[1]));
-                                }
-                                else pl.Reply(GetLangText(player.UserIDString, "args_error"));
-
-                                return;
-                            }
-                        case "save":
-                            {
-                                if (length == 2)
-                                {
-                                    if (ExistsFile<T>(args[1]))
-                                    {
-                                        ChatMessage(player, "exists_name_file", args[1]);
-                                        return;
-                                    }
-                                    if (recordedPlayers.ContainsKey(player))
-                                    {
-                                        soundVoice = recordedPlayers[player];
-                                        if (soundVoice.IsRecord)
-                                        {
-                                            soundVoice.IsRecord = false;
-                                            pl.Reply(GetLangText(player.UserIDString, "record_stopped"));
-                                        }
-                                        if (soundVoice.HasSounds)
-                                        {
-                                            SaveSoundFile<T>(args[1], soundVoice);
-                                            pl.Reply(GetLangText(player.UserIDString, "save_name_voices", args[1]));
-                                        }
-                                        else
-                                        {
-                                            pl.Reply(GetLangText(player.UserIDString, "not_recorded_voices"));
-                                        }
-                                        recordedPlayers.Remove(player);
-                                        return;
-                                    }
-                                    else pl.Reply(GetLangText(player.UserIDString, "not_record"));
-                                }
-                                else pl.Reply(GetLangText(player.UserIDString, "args_error"));
-
-                                return;
-                            }
-                        case "clear":
-                            {
-                                if (recordedPlayers.ContainsKey(player))
-                                {
-                                    soundVoice = recordedPlayers[player];
-                                    if (soundVoice.IsRecord)
-                                    {
-                                        pl.Reply(GetLangText(player.UserIDString, "record_stopped"));
-                                        soundVoice.IsRecord = false;
-                                    }
-                                    soundVoice.Sounds.Clear();
-                                    soundVoice.timePlay = 0f;
-                                    pl.Reply(GetLangText(player.UserIDString, "clear_record"));
-                                }
-                                else pl.Reply(GetLangText(player.UserIDString, "not_record"));
-                                return;
-                            }
-                        case "remove":
-                            {
-                                if (recordedPlayers.ContainsKey(player))
-                                {
-                                    soundVoice = recordedPlayers[player];
-                                    if (soundVoice.IsRecord)
-                                    {
-                                        pl.Reply(GetLangText(player.UserIDString, "record_stopped"));
-                                        soundVoice.IsRecord = false;
-                                    }
-                                    recordedPlayers.Remove(player);
-                                    pl.Reply(GetLangText(player.UserIDString, "remove_current_voices"));
-                                }
-                                return;
-                            }
-                        case "delete":
-                            {
-                                if (length == 2)
-                                {
-                                    if (ExistsFile<T>(args[1]))
-                                    {
-                                        DeleteFile<T>(args[1]);
-                                        pl.Reply(GetLangText(player.UserIDString, "delete_name_voices", args[1]));
-                                    }
-                                    else pl.Reply(GetLangText(player.UserIDString, "not_name_file", args[1]));
-                                }
-                                else pl.Reply(GetLangText(player.UserIDString, "args_error"));
-                                return;
-                            }
-                        case "load":
-                            {
-                                if (recordedPlayers.TryGetValue(player, out var current) && current.HasSounds)
-                                {
-                                    pl.Reply(GetLangText(player.UserIDString, "contents_current_voices"));
-                                    return;
-                                }
-                                if (length == 2)
-                                {
-                                    if (ExistsFile<T>(args[1]))
-                                    {
-                                        if (TryLoadSoundFile<T>(args[1], out soundVoice))
-                                        {
-                                            recordedPlayers[player] = soundVoice;
-                                            pl.Reply(GetLangText(player.UserIDString, "load_name_voices", args[1]));
-                                            goto case "start";
-                                        }
-                                        else
-                                        {
-                                            pl.Reply(GetLangText(player.UserIDString, "not_load_name_file", args[1]));
-                                        }
-                                    }
-                                    else pl.Reply(GetLangText(player.UserIDString, "not_name_file", args[1]));
-                                }
-                                else pl.Reply(GetLangText(player.UserIDString, "args_error"));
-                                return;
-                            }
-                        default:
-                            {
-                                Debug.LogWarning("Command not found [{0}]", args[0]);
-                                return;
-                            }
-                    }
-                }
-                else
-                {
-                    Debug.LogWarning("Not enough arguments");
-                }
-            }
-        }
-        #endregion
-
-        #region Data
-        protected bool ExistsFile(string owner, string name) => Interface.Oxide.DataFileSystem.ExistsDatafile(owner + FolderPhrases + name);
-        protected void DeleteFile(string owner, string name)
-        {
-            _voiceCache.Remove(owner + FolderPhrases + name);
-            if (ExistsFile(owner, name)) Interface.Oxide.DataFileSystem.DeleteDataFile(owner + FolderPhrases + name);
-        }
-        protected bool TryLoadSoundFile(string owner, string name, out SoundVoice soundVoice)
-        {
-            soundVoice = null;
-            try
-            {
-                if (ExistsFile(owner, name))
-                {
-                    soundVoice = Interface.Oxide.DataFileSystem.ReadObject<SoundVoice>(owner + FolderPhrases + name);
-                }
-                else
-                {
-                    Debug.LogWarning("File {0} not found", name);
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.LogError("TryLoadSoundFile: {0}", ex);
-            }
-            return soundVoice != null;
-        }
-        protected void SaveSoundFile(string owner, string name, SoundVoice soundVoice)
-        {
-            _voiceCache.Remove(owner + FolderPhrases + name);
-            Interface.Oxide.DataFileSystem.WriteObject(owner + FolderPhrases + name, soundVoice);
-        }
-
-        protected bool ExistsFile<T>(string name) where T : Plugin => ExistsFile(typeof(T).Name, name);
-        protected void DeleteFile<T>(string name) where T : Plugin => DeleteFile(typeof(T).Name, name);
-        protected bool TryLoadSoundFile<T>(string name, out SoundVoice soundVoice) where T : Plugin => TryLoadSoundFile(typeof(T).Name, name, out soundVoice);
-        protected void SaveSoundFile<T>(string name, SoundVoice soundVoice) where T : Plugin => SaveSoundFile(typeof(T).Name, name, soundVoice);
-
-        protected List<string> ListSoundFiles(string owner)
-        {
-            var result = new List<string>();
-            try
-            {
-                string dir = owner + "/Phrases";
-                string abs = System.IO.Path.Combine(Interface.Oxide.DataFileSystem.Directory, dir);
-                if (!System.IO.Directory.Exists(abs)) return result;
-                string[] files = System.IO.Directory.GetFiles(abs, "*.json", System.IO.SearchOption.AllDirectories);
-                for (int i = 0; i < files.Length; i++)
-                {
-                    string rel = files[i].Substring(abs.Length).TrimStart('\\', '/');
-                    rel = rel.Substring(0, rel.Length - 5);
-                    result.Add(rel.Replace('\\', '/'));
-                }
-                result.Sort(System.StringComparer.OrdinalIgnoreCase);
-            }
-            catch (Exception ex)
-            {
-                Debug.LogError("ListSoundFiles: {0}", ex);
-            }
-            return result;
-        }
-        public sealed class SoundVoice
-        {
-            [JsonIgnore]
-            private const string prefabPlayer = "assets/prefabs/player/player.prefab";
-            public float timePlay;
-            public List<byte[]> Sounds = new();
-            [JsonIgnore]
-            private BasePlayer initiatorBotPlayer;
-            [JsonIgnore]
-            private bool _isRecord = false;
-            [JsonIgnore]
-            private float _lastVoiceTime;
-            private const float VoiceGapCap = 0.5f;
-            [JsonIgnore] private BasePlayer _playSource;
-            [JsonIgnore] private BasePlayer _playTarget;
-            [JsonIgnore] private Vector3 _playPosition;
-            [JsonIgnore] private float _playRadius;
-            [JsonIgnore] private NetworkableId _playId;
-            [JsonIgnore] private int _playIndex;
-            [JsonIgnore] private UnityAction _playOnSend;
-            [JsonIgnore]
-            public bool IsRecord
-            {
-                get => _isRecord;
-                set
-                {
-                    _isRecord = value;
-                    if (value) _lastVoiceTime = 0f;
-                }
-            }
-
-            [JsonIgnore]
-            public bool HasSounds => Sounds?.Count > 0;
-
-            private static int PacketsPerSecond => Instance?.GeneralConfiguration?._controller?.VoicePacketsPerSecond ?? 9;
-
-            [JsonIgnore]
-            public bool IsPlaying => _playSource != null && _playSource.IsValid() && _playSource.IsInvoking(SendNextChunk);
-
-            public SoundVoice CreatePlayback() => new SoundVoice { timePlay = timePlay, Sounds = Sounds };
-
-            public void StopStream()
-            {
-                if (_playSource != null && _playSource.IsValid() && _playSource.IsInvoking(SendNextChunk)) _playSource.CancelInvoke(SendNextChunk);
-                _playSource = null;
-            }
-
-            public void AddVoicePacket(byte[] data)
-            {
-                if (_isRecord)
-                {
-                    float now = UnityEngine.Time.realtimeSinceStartup;
-                    if (_lastVoiceTime > 0f)
-                    {
-                        float gap = now - _lastVoiceTime;
-                        if (gap > 0f) timePlay += Mathf.Min(gap, VoiceGapCap);
-                    }
-                    _lastVoiceTime = now;
-                }
-                Sounds.Add(data);
-            }
-
-            public void TestPlaySounds(BasePlayer target)
-            {
-                if (initiatorBotPlayer) initiatorBotPlayer.AdminKill();
-                Vector3 pos = target.ServerPosition;
-                pos.y = TerrainMeta.HeightMap.GetHeight(pos) - 3f;
-                initiatorBotPlayer = GameManager.server.CreateEntity(prefabPlayer, pos) as BasePlayer;
-                if (initiatorBotPlayer) initiatorBotPlayer.Spawn();
-                float playbackSeconds = Sounds.Count / (float)PacketsPerSecond;
-                float killDelay = Mathf.Max(timePlay, playbackSeconds) + 1f;
-                PlaySounds(initiatorBotPlayer, target, Vector3.zero, 0, () => initiatorBotPlayer.Invoke(initiatorBotPlayer.AdminKill, killDelay));
-            }
-
-            public void StopPlayback()
-            {
-                StopStream();
-                if (initiatorBotPlayer) { initiatorBotPlayer.AdminKill(); initiatorBotPlayer = null; }
-            }
-            public void PlaySounds(BasePlayer initiator, BasePlayer target)
-            {
-                PlaySounds(initiator, target, Vector3.zero, 0, null);
-            }
-            public void PlaySounds(BasePlayer initiator, Vector3 position, float radius)
-            {
-                PlaySounds(initiator, null, position, radius, null);
-            }
-            private void PlaySounds(BasePlayer initiator, BasePlayer target, Vector3 position, float radius, UnityAction onSend)
-            {
-                if (HasSounds && initiator)
-                {
-                    if (initiator.IsInvoking(SendNextChunk)) initiator.CancelInvoke(SendNextChunk);
-                    _playSource = initiator;
-                    _playId = initiator.net.ID;
-                    _playTarget = target;
-                    _playPosition = position;
-                    _playRadius = radius;
-                    _playOnSend = onSend;
-                    _playIndex = 0;
-                    float interval = 1f / PacketsPerSecond;
-                    initiator.InvokeRepeating(SendNextChunk, interval, interval);
-                }
-            }
-            private void SendNextChunk()
-            {
-                if (_playSource == null || !HasSounds) return;
-                if (_playIndex < Sounds.Count)
-                {
-                    byte[] data = Sounds[_playIndex];
-                    if (_playTarget) SendToTarget(_playId, data, _playTarget);
-                    else SendToPosition(_playId, data, _playPosition, _playRadius);
-                    _playIndex++;
-                }
-                if (_playIndex >= Sounds.Count)
-                {
-                    _playSource.CancelInvoke(SendNextChunk);
-                    _playOnSend?.Invoke();
-                }
-            }
-            private void SendToPosition(NetworkableId initiator, byte[] data, Vector3 position, float radius)
-            {
-                if (position != Vector3.zero && radius > 0)
-                {
-                    NetWrite netWrite = Net.sv.StartWrite();
-                    netWrite.PacketID(Message.Type.VoiceData);
-                    netWrite.EntityID(initiator);
-                    netWrite.BytesWithSize(data);
-                    netWrite.Send(new SendInfo(BaseNetworkable.GetConnectionsWithin(position, radius))
-                    {
-                        priority = Priority.Immediate
-                    });
-                }
-            }
-            private void SendToTarget(NetworkableId initiator, byte[] data, BasePlayer target)
-            {
-                if (target.IsValid() && !target.IsNpc && target.userID.IsSteamId() && target.IsAlive() && target.IsConnected)
-                {
-                    NetWrite netWrite = Net.sv.StartWrite();
-                    netWrite.PacketID(Message.Type.VoiceData);
-                    netWrite.EntityID(initiator);
-                    netWrite.BytesWithSize(data);
-                    netWrite.Send(new SendInfo(target.Connection)
-                    {
-                        priority = Priority.Immediate
-                    });
-                }
-            }
-
-        }
-        #endregion
-
-        #region GUI
-
-        #region GUI: Session helpers
-        private bool TryGetRecSession(IPlayer pl, out BasePlayer player, out RecUiSession session)
-        {
-            player = pl?.Object as BasePlayer;
-            session = null;
-            return player != null && recSessions.TryGetValue(player, out session);
-        }
-        private static string JoinArgs(string[] args) => (args == null || args.Length == 0) ? string.Empty : string.Join(" ", args).Trim();
-        private static string FormatTime(float seconds)
-        {
-            if (seconds < 0f) seconds = 0f;
-            int total = Mathf.FloorToInt(seconds);
-            return $"{total / 60}:{total % 60:00}";
-        }
-        private void StartPulse(BasePlayer admin, RecUiSession session)
-        {
-            StopPulse(session);
-            session.PulseTimer = timer.Every(0.5f, () =>
-            {
-                if (admin == null || !admin.IsConnected || !recSessions.ContainsKey(admin)
-                    || !recordedPlayers.TryGetValue(admin, out var sv) || !sv.IsRecord)
-                {
-                    StopPulse(session);
-                    return;
-                }
-                session.PulseBright = !session.PulseBright;
-                DrawIndicator(admin, session);
-            });
-        }
-        private void StopPulse(RecUiSession session)
-        {
-            if (session?.PulseTimer != null)
-            {
-                session.PulseTimer.Destroy();
-                session.PulseTimer = null;
-            }
-        }
-        #endregion
-
-        #region GUI: Panel build
-        private static CuiRectTransformComponent RecRect(string anchorMin, string anchorMax, string offsetMin = "0 0", string offsetMax = "0 0")
-            => new CuiRectTransformComponent { AnchorMin = anchorMin, AnchorMax = anchorMax, OffsetMin = offsetMin, OffsetMax = offsetMax };
-
-        private static CuiElement RecElement(string parent, string name, string destroy, params ICuiComponent[] components)
-        {
-            var el = new CuiElement { Parent = parent, Name = name, DestroyUi = destroy };
-            for (int i = 0; i < components.Length; i++) el.Components.Add(components[i]);
-            return el;
-        }
-
-        private static string RecEscape(string s) => s == null ? null : s.Replace('<', '‹').Replace('>', '›');
-
-        internal void UnloadRec()
-        {
-            var keys = new List<BasePlayer>(recSessions.Keys);
-            for (int i = 0; i < keys.Count; i++) CloseRecUI(keys[i]);
-        }
-
-        internal void OpenRecUIPanel(BasePlayer admin, string ownerPlugin)
-        {
-            if (admin == null) return;
-            if (!recSessions.TryGetValue(admin, out var session))
-            {
-                session = new RecUiSession();
-                recSessions[admin] = session;
-            }
-            session.OwnerPlugin = ownerPlugin;
-            session.SelectedFile = null;
-            session.Search = string.Empty;
-
-            string owner = ownerPlugin;
-            container.Clear();
-
-            container.Add(RecElement(UI_layer, layer_rec, layer_rec,
-                RecRect("0 0", "1 1"),
-                new CuiNeedsCursorComponent()));
-
-            container.Add(RecElement(layer_rec, layer_panel, layer_panel,
-                RecRect("0.5 0.5", "0.5 0.5", "-362 -242", "362 242"),
-                new CuiImageComponent { Color = "0.09 0.075 0.06 0.985", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-
-            const string header = "rec.header";
-            container.Add(RecElement(layer_panel, header, header,
-                RecRect("0 1", "1 1", "0 -41", "0 0"),
-                new CuiImageComponent { Color = "0.16 0.135 0.10 1", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-            container.Add(RecElement(header, header + ".title", header + ".title",
-                RecRect("0 0", "1 1", "15 0", "-161 0"),
-                new CuiTextComponent { Text = GetLangText(admin.UserIDString, "rec_ui_title"), FontSize = 13, Align = TextAnchor.MiddleLeft, Color = "0.95 0.92 0.86 1" }));
-            container.Add(RecElement(header, header + ".owner", header + ".owner",
-                RecRect("0 0", "1 1", "150 0", "-40 0"),
-                new CuiTextComponent { Text = $"/ {owner}", FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.5 0.46 0.4 1" }));
-            string headerClose = header + ".close";
-            container.Add(RecElement(header, headerClose, headerClose,
-                RecRect("1 0.5", "1 0.5", "-31 -10", "-9 10"),
-                new CuiButtonComponent { Color = "0.22 0.12 0.10 1", Command = "close_rec", Close = layer_rec, Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-            container.Add(RecElement(headerClose, headerClose + ".text", headerClose + ".text",
-                RecRect("0 0", "1 1"),
-                new CuiTextComponent { Text = "X", FontSize = 10, Align = TextAnchor.MiddleCenter, Color = "0.85 0.55 0.5 1" }));
-
-            container.Add(RecElement(layer_panel, layer_left, layer_left,
-                RecRect("0 0", "0.6 1", "0 23", "0 -41"),
-                new CuiImageComponent { Color = "0.11 0.095 0.07 1", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-            container.Add(RecElement(layer_left, layer_left + ".title", layer_left + ".title",
-                RecRect("0 1", "1 1", "13 -28", "-56 -7"),
-                new CuiTextComponent { Text = GetLangText(admin.UserIDString, "rec_ui_saved_phrases"), FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.61 0.57 0.51 1" }));
-            const string search = "rec.search";
-            container.Add(RecElement(layer_left, search, search,
-                RecRect("0 1", "1 1", "13 -58", "-9 -33"),
-                new CuiImageComponent { Color = "0.07 0.06 0.04 1", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-            container.Add(RecElement(search, search + ".if", search + ".if",
-                RecRect("0 0", "1 1", "5 0", "-5 0"),
-                new CuiInputFieldComponent { Text = "", FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.85 0.8 0.72 1", CharsLimit = 64, Command = "recui_search", NeedsKeyboard = true }));
-
-            container.Add(RecElement(layer_panel, layer_right, layer_right,
-                RecRect("0.6 0", "1 1", "0 23", "0 -41"),
-                new CuiImageComponent { Color = "0.13 0.11 0.085 1", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-            container.Add(RecElement(layer_right, layer_right + ".stitle", layer_right + ".stitle",
-                RecRect("0 1", "1 1", "15 -28", "-15 -9"),
-                new CuiTextComponent { Text = GetLangText(admin.UserIDString, "rec_ui_rec_state"), FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.61 0.57 0.51 1" }));
-            container.Add(RecElement(layer_right, layer_right + ".vtitle", layer_right + ".vtitle",
-                RecRect("0 1", "1 1", "15 -145", "-15 -128"),
-                new CuiTextComponent { Text = GetLangText(admin.UserIDString, "rec_ui_save_rec"), FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.61 0.57 0.51 1" }));
-
-            const string saveInput = "rec.saveinput";
-            container.Add(RecElement(layer_right, saveInput, saveInput,
-                RecRect("0 1", "1 1", "15 -177", "-15 -152"),
-                new CuiImageComponent { Color = "0.07 0.06 0.04 1", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-            container.Add(RecElement(saveInput, saveInput + ".if", saveInput + ".if",
-                RecRect("0 0", "1 1", "5 0", "-5 0"),
-                new CuiInputFieldComponent { Text = "", FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.9 0.87 0.8 1", CharsLimit = 64, Command = "recui_save", NeedsKeyboard = true }));
-            container.Add(RecElement(layer_right, layer_right + ".savehint", layer_right + ".savehint",
-                RecRect("0 1", "1 1", "15 -197", "-15 -181"),
-                new CuiTextComponent { Text = GetLangText(admin.UserIDString, "rec_ui_enter_hint"), FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.42 0.39 0.33 1" }));
-
-            container.Add(RecElement(layer_right, layer_right + ".divider", layer_right + ".divider",
-                RecRect("0 1", "1 1", "12 -224", "-12 -222"),
-                new CuiImageComponent { Color = "0.35 0.30 0.24 0.7" }));
-
-            const string footer = "rec.footer";
-            container.Add(RecElement(layer_panel, footer, footer,
-                RecRect("0 0", "1 0", "0 0", "0 23"),
-                new CuiImageComponent { Color = "0.16 0.135 0.10 1", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-            container.Add(RecElement(footer, footer + ".hint", footer + ".hint",
-                RecRect("0 0", "0.55 1", "13 0", "0 0"),
-                new CuiTextComponent { Text = GetLangText(admin.UserIDString, "rec_ui_close_hint"), FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.42 0.39 0.33 1" }));
-            container.Add(RecElement(footer, footer + ".path", footer + ".path",
-                RecRect("0.45 0", "1 1", "0 0", "-13 0"),
-                new CuiTextComponent { Text = $"data/{owner}/Phrases/", FontSize = 9, Align = TextAnchor.MiddleRight, Color = "0.42 0.39 0.33 1" }));
-
-            CuiHelper.AddUi(admin, container);
-
-            DrawList(admin, session);
-            DrawIndicator(admin, session);
-            DrawRecControls(admin, session);
-            DrawMeta(admin, session);
-
-            if (recordedPlayers.TryGetValue(admin, out var svOpen) && svOpen.IsRecord) StartPulse(admin, session);
-        }
-
-        internal void CloseRecUI(BasePlayer admin)
-        {
-            if (admin == null) return;
-            if (recSessions.TryGetValue(admin, out var session))
-            {
-                StopPulse(session);
-                session.PlayingVoice?.StopPlayback();
-                recSessions.Remove(admin);
-            }
-            CuiHelper.DestroyUi(admin, layer_rec);
-        }
-        #endregion
-
-        #region GUI: Sub-layer draw
-        private const float RecRowH = 36f, RecRowPad = 5f, RecViewportH = 347f;
-
-        private List<string> GetFilteredSoundFiles(RecUiSession session)
-        {
-            var files = ListSoundFiles(session.OwnerPlugin);
-            if (!string.IsNullOrEmpty(session.Search))
-            {
-                var filtered = new List<string>();
-                for (int i = 0; i < files.Count; i++)
-                {
-                    if (files[i].IndexOf(session.Search, StringComparison.OrdinalIgnoreCase) >= 0) filtered.Add(files[i]);
-                }
-                files = filtered;
-            }
-            return files;
-        }
-
-        private void RedrawRow(BasePlayer admin, RecUiSession session, List<string> files, int idx)
-        {
-            if (idx < 0 || idx >= files.Count) return;
-            container.Clear();
-            AddPhraseRow(session, sub_list + ".sv.bg", files[idx], idx, admin.UserIDString);
-            CuiHelper.AddUi(admin, container);
-        }
-
-        private void SelectPhrase(BasePlayer admin, RecUiSession session, string name)
-        {
-            StopRecordingIfActive(admin, session);
-            string oldSel = session.SelectedFile;
-            session.SelectedFile = name;
-            if (oldSel != name)
-            {
-                var files = GetFilteredSoundFiles(session);
-                int oldIdx = oldSel == null ? -1 : files.IndexOf(oldSel);
-                int newIdx = files.IndexOf(name);
-                if (oldIdx >= 0) RedrawRow(admin, session, files, oldIdx);
-                if (newIdx >= 0) RedrawRow(admin, session, files, newIdx);
-            }
-            DrawMeta(admin, session);
-        }
-
-        private void ClearSelection(BasePlayer admin, RecUiSession session)
-        {
-            string old = session.SelectedFile;
-            if (old == null) return;
-            session.SelectedFile = null;
-            var files = GetFilteredSoundFiles(session);
-            int oldIdx = files.IndexOf(old);
-            if (oldIdx >= 0) RedrawRow(admin, session, files, oldIdx);
-            DrawMeta(admin, session);
-        }
-
-        private void StopRecordingIfActive(BasePlayer admin, RecUiSession session)
-        {
-            if (recordedPlayers.TryGetValue(admin, out var rec) && rec.IsRecord)
-            {
-                rec.IsRecord = false;
-                StopPulse(session);
-                DrawIndicator(admin, session);
-                DrawRecControls(admin, session);
-            }
-        }
-
-        private void DrawList(BasePlayer admin, RecUiSession session)
-        {
-            var files = GetFilteredSoundFiles(session);
-
-            float contentH = Mathf.Max(files.Count * (RecRowH + RecRowPad), RecViewportH);
-
-            container.Clear();
-
-            container.Add(RecElement(layer_left, sub_count, sub_count,
-                RecRect("1 1", "1 1", "-48 -28", "-9 -7"),
-                new CuiTextComponent { Text = files.Count.ToString(), FontSize = 9, Align = TextAnchor.MiddleRight, Color = "0.55 0.5 0.42 1" }));
-
-            container.Add(RecElement(layer_left, sub_list, sub_list,
-                RecRect("0 0", "1 1", "7 7", "-7 -64"),
-                new CuiImageComponent { Color = "0.08 0.07 0.05 0.6", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-            string scroll = sub_list + ".sv";
-            container.Add(RecElement(sub_list, scroll, scroll,
-                RecRect("0 0", "1 1"),
-                new CuiImageComponent { Color = "0.08 0.07 0.05 0.5", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled },
-                new CuiScrollViewComponent
-                {
-                    Horizontal = false, Vertical = true,
-                    MovementType = UnityEngine.UI.ScrollRect.MovementType.Clamped,
-                    ScrollSensitivity = 24f, Inertia = true, DecelerationRate = 0.135f,
-                    ContentTransform = new CuiRectTransform { AnchorMin = "0 1", AnchorMax = "1 1", OffsetMin = $"0 -{contentH}", OffsetMax = "0 0" },
-                    VerticalScrollbar = new CuiScrollbar { AutoHide = false, Size = 5, HandleColor = "0.50 0.16 0.13 1", HighlightColor = "0.65 0.22 0.17 1", PressedColor = "0.80 0.28 0.20 1", TrackColor = "0.04 0.04 0.04 0.6" },
-                }));
-
-            string backdrop = scroll + ".bg";
-            container.Add(RecElement(scroll, backdrop, backdrop,
-                RecRect("0 1", "1 1", $"0 -{contentH}", "0 0"),
-                new CuiImageComponent { Color = "0.09 0.08 0.06 0.35", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-
-            if (files.Count == 0)
-            {
-                container.Add(RecElement(backdrop, backdrop + ".empty", backdrop + ".empty",
-                    RecRect("0 1", "1 1", "9 -37", "-9 -7"),
-                    new CuiTextComponent { Text = GetLangText(admin.UserIDString, "rec_ui_empty"), FontSize = 9, Align = TextAnchor.MiddleCenter, Color = "0.5 0.46 0.4 1" }));
-            }
-            else
-            {
-                for (int i = 0; i < files.Count; i++) AddPhraseRow(session, backdrop, files[i], i, admin.UserIDString);
-            }
-
-            CuiHelper.AddUi(admin, container);
-        }
-
-        private void AddPhraseRow(RecUiSession session, string parent, string name, int idx, string userId)
-        {
-            float yTop = -idx * (RecRowH + RecRowPad);
-            float yBot = yTop - RecRowH;
-            string rowName = $"{parent}.r{idx}";
-            bool selected = session.SelectedFile == name;
-
-            int samples = 0;
-            float dur = 0f;
-            if (TryLoadSoundFile(session.OwnerPlugin, name, out var sv))
-            {
-                samples = sv.Sounds?.Count ?? 0;
-                dur = sv.timePlay;
-            }
-
-            container.Add(RecElement(parent, rowName, rowName,
-                RecRect("0 1", "1 1", $"3 {yBot}", $"-3 {yTop}"),
-                new CuiButtonComponent
-                {
-                    Color = selected ? "0.79 0.39 0.18 1" : (idx % 2 == 0 ? "0.18 0.16 0.12 1" : "0.12 0.105 0.08 1"),
-                    HighlightedColor = "0.85 0.42 0.20 0.40", PressedColor = "0.85 0.42 0.20 0.50", FadeDuration = 0.08f,
-                    Command = $"recui_select {name}",
-                    Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled
-                }));
-
-            string play = rowName + ".play";
-            container.Add(RecElement(rowName, play, play,
-                RecRect("0 0.5", "0 0.5", "7 -12", "29 12"),
-                new CuiButtonComponent { Color = "0.06 0.05 0.04 1", HighlightedColor = "0.79 0.39 0.18 1", Command = $"recui_playfile {name}", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-            container.Add(RecElement(play, play + ".text", play + ".text",
-                RecRect("0 0", "1 1"),
-                new CuiTextComponent { Text = ">", FontSize = 12, Align = TextAnchor.MiddleCenter, Color = "0.85 0.55 0.3 1" }));
-
-            string sampLabel = GetLangText(userId, "rec_ui_samples", samples);
-            container.Add(RecElement(rowName, rowName + ".text", rowName + ".text",
-                RecRect("0 0", "1 1", "36 0", "-7 0"),
-                new CuiTextComponent { Text = $"{RecEscape(name)}   <color=#8a8072>· {sampLabel} · {FormatTime(dur)}</color>", FontSize = 10, Align = TextAnchor.MiddleLeft, Color = "0.93 0.9 0.85 1" }));
-        }
-
-        private void DrawIndicator(BasePlayer admin, RecUiSession session)
-        {
-            recordedPlayers.TryGetValue(admin, out var sv);
-            bool recording = sv != null && sv.IsRecord;
-            float t = sv?.timePlay ?? 0f;
-
-            string ringColor = recording ? "0.85 0.28 0.23 0.14" : "0.16 0.14 0.11 0.7";
-            string dotColor = recording
-                ? (session.PulseBright ? "0.9 0.34 0.28 1" : "0.9 0.34 0.28 0.38")
-                : "0.42 0.39 0.33 1";
-            string stateText = recording ? GetLangText(admin.UserIDString, "rec_ui_recording") : GetLangText(admin.UserIDString, "rec_ui_idle");
-            string stateColor = recording ? "0.86 0.42 0.35 1" : "0.61 0.57 0.51 1";
-            string ringName = sub_indicator + ".ring";
-
-            container.Clear();
-            container.Add(RecElement(layer_right, sub_indicator, sub_indicator,
-                RecRect("0 1", "1 1", "15 -89", "-15 -36")));
-            container.Add(RecElement(sub_indicator, ringName, ringName,
-                RecRect("0 0.5", "0 0.5", "0 -22", "44 22"),
-                new CuiImageComponent { Color = ringColor }));
-            container.Add(RecElement(ringName, ringName + ".dot", ringName + ".dot",
-                RecRect("0.5 0.5", "0.5 0.5", "-7 -7", "7 7"),
-                new CuiImageComponent { Color = dotColor }));
-            container.Add(RecElement(sub_indicator, sub_indicator + ".state", sub_indicator + ".state",
-                RecRect("0 0.5", "1 1", "53 0", "0 -1"),
-                new CuiTextComponent { Text = stateText, FontSize = 10, Align = TextAnchor.LowerLeft, Color = stateColor }));
-            container.Add(RecElement(sub_indicator, sub_indicator + ".time", sub_indicator + ".time",
-                RecRect("0 0", "1 0.5", "53 1", "0 1"),
-                new CuiTextComponent { Text = FormatTime(t), FontSize = 17, Align = TextAnchor.UpperLeft, Color = recording ? "0.95 0.92 0.86 1" : "0.55 0.5 0.42 1" }));
-            CuiHelper.AddUi(admin, container);
-        }
-
-        private void DrawRecControls(BasePlayer admin, RecUiSession session)
-        {
-            recordedPlayers.TryGetValue(admin, out var sv);
-            bool recording = sv != null && sv.IsRecord;
-
-            container.Clear();
-            container.Add(RecElement(layer_right, sub_reccontrols, sub_reccontrols,
-                RecRect("0 1", "1 1", "15 -122", "-15 -93")));
-
-            string toggle = sub_reccontrols + ".toggle";
-            container.Add(RecElement(sub_reccontrols, toggle, toggle,
-                RecRect("0 0", "0.62 1", "0 0", "-3 0"),
-                new CuiButtonComponent { Color = recording ? "0.85 0.28 0.23 1" : "0.79 0.39 0.18 1", Command = "recui_toggle", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-            container.Add(RecElement(toggle, toggle + ".text", toggle + ".text",
-                RecRect("0 0", "1 1"),
-                new CuiTextComponent { Text = recording ? GetLangText(admin.UserIDString, "rec_ui_stop") : GetLangText(admin.UserIDString, "rec_ui_start"), FontSize = 9, Align = TextAnchor.MiddleCenter, Color = "0.12 0.07 0.04 1" }));
-
-            string replay = sub_reccontrols + ".replay";
-            container.Add(RecElement(sub_reccontrols, replay, replay,
-                RecRect("0.62 0", "1 1", "3 0", "0 0"),
-                new CuiButtonComponent { Color = "0.2 0.18 0.14 1", Command = "recui_replay", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-            container.Add(RecElement(replay, replay + ".text", replay + ".text",
-                RecRect("0 0", "1 1"),
-                new CuiTextComponent { Text = GetLangText(admin.UserIDString, "rec_ui_play"), FontSize = 9, Align = TextAnchor.MiddleCenter, Color = "0.85 0.8 0.72 1" }));
-            CuiHelper.AddUi(admin, container);
-        }
-
-        private void DrawMeta(BasePlayer admin, RecUiSession session)
-        {
-            string owner = session.OwnerPlugin;
-            container.Clear();
-            container.Add(RecElement(layer_right, sub_meta, sub_meta,
-                RecRect("0 0", "1 1", "15 9", "-15 -206"),
-                new CuiImageComponent { Color = "0.06 0.05 0.04 0.55", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-            container.Add(RecElement(sub_meta, sub_meta + ".title", sub_meta + ".title",
-                RecRect("0 1", "1 1", "0 -17", "0 0"),
-                new CuiTextComponent { Text = GetLangText(admin.UserIDString, "rec_ui_selected"), FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.61 0.57 0.51 1" }));
-
-            if (string.IsNullOrEmpty(session.SelectedFile) || !TryLoadSoundFile(owner, session.SelectedFile, out var sv))
-            {
-                container.Add(RecElement(sub_meta, sub_meta + ".empty", sub_meta + ".empty",
-                    RecRect("0 0", "1 1", "0 32", "0 -24"),
-                    new CuiTextComponent { Text = GetLangText(admin.UserIDString, "rec_ui_select_hint"), FontSize = 9, Align = TextAnchor.MiddleCenter, Color = "0.5 0.46 0.4 1" }));
-                CuiHelper.AddUi(admin, container);
-                return;
-            }
-
-            container.Add(RecElement(sub_meta, sub_meta + ".fk", sub_meta + ".fk",
-                RecRect("0 1", "0.32 1", "0 -45", "0 -24"),
-                new CuiTextComponent { Text = GetLangText(admin.UserIDString, "rec_ui_file"), FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.5 0.46 0.4 1" }));
-            string fbg = sub_meta + ".fvbg";
-            container.Add(RecElement(sub_meta, fbg, fbg,
-                RecRect("0.32 1", "1 1", "0 -47", "0 -23"),
-                new CuiImageComponent { Color = "0.07 0.06 0.04 1", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-            container.Add(RecElement(fbg, fbg + ".if", fbg + ".if",
-                RecRect("0 0", "1 1", "5 0", "-5 0"),
-                new CuiInputFieldComponent { Text = session.SelectedFile, FontSize = 9, Align = TextAnchor.MiddleRight, Color = "0.93 0.9 0.85 1", CharsLimit = 128, ReadOnly = true }));
-            AddMetaRow(1, GetLangText(admin.UserIDString, "rec_ui_duration"), FormatTime(sv.timePlay));
-            AddMetaRow(2, GetLangText(admin.UserIDString, "rec_ui_samples_lbl"), (sv.Sounds?.Count ?? 0).ToString());
-            AddMetaRow(3, GetLangText(admin.UserIDString, "rec_ui_status"), GetLangText(admin.UserIDString, "rec_ui_saved"));
-
-            string rnInput = sub_meta + ".rninput";
-            container.Add(RecElement(sub_meta, rnInput, rnInput,
-                RecRect("0 0", "1 0", "0 71", "0 95"),
-                new CuiImageComponent { Color = "0.07 0.06 0.04 1", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-            container.Add(RecElement(rnInput, rnInput + ".if", rnInput + ".if",
-                RecRect("0 0", "1 1", "5 0", "-5 0"),
-                new CuiInputFieldComponent { Text = "", FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.9 0.87 0.8 1", CharsLimit = 64, Command = "recui_rename", NeedsKeyboard = true }));
-            container.Add(RecElement(sub_meta, sub_meta + ".rnhint", sub_meta + ".rnhint",
-                RecRect("0 0", "1 0", "0 56", "0 68"),
-                new CuiTextComponent { Text = GetLangText(admin.UserIDString, "rec_ui_rename_hint"), FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.42 0.39 0.33 1" }));
-
-            string del = sub_meta + ".del";
-            container.Add(RecElement(sub_meta, del, del,
-                RecRect("0 0", "1 0", "0 28", "0 52"),
-                new CuiButtonComponent { Color = "0.5 0.18 0.15 1", Command = "recui_delete", Sprite = "assets/content/ui/ui.background.tile.psd", Material = "assets/icons/greyout.mat", ImageType = UnityEngine.UI.Image.Type.Tiled }));
-            container.Add(RecElement(del, del + ".text", del + ".text",
-                RecRect("0 0", "1 1"),
-                new CuiTextComponent { Text = GetLangText(admin.UserIDString, "rec_ui_delete"), FontSize = 9, Align = TextAnchor.MiddleCenter, Color = "0.95 0.85 0.82 1" }));
-
-            CuiHelper.AddUi(admin, container);
-        }
-
-        private void AddMetaRow(int idx, string k, string v)
-        {
-            const float rowH = 21f;
-            float yTop = -24f - idx * rowH;
-            float yBot = yTop - rowH;
-            string keyName = sub_meta + ".mk" + idx;
-            string valName = sub_meta + ".mv" + idx;
-            container.Add(RecElement(sub_meta, keyName, keyName,
-                RecRect("0 1", "0.5 1", $"0 {yBot}", $"0 {yTop}"),
-                new CuiTextComponent { Text = k, FontSize = 9, Align = TextAnchor.MiddleLeft, Color = "0.5 0.46 0.4 1" }));
-            container.Add(RecElement(sub_meta, valName, valName,
-                RecRect("0.5 1", "1 1", $"0 {yBot}", $"0 {yTop}"),
-                new CuiTextComponent { Text = v, FontSize = 9, Align = TextAnchor.MiddleRight, Color = "0.93 0.9 0.85 1" }));
-        }
-        #endregion
-
-        #region GUI: Commands
-        [Command("recui_toggle")]
-        private void CmdRecUiToggle(IPlayer pl, string command, string[] args)
-        {
-            if (!TryGetRecSession(pl, out var player, out var session)) return;
-            if (!recordedPlayers.TryGetValue(player, out var sv))
-            {
-                sv = new SoundVoice();
-                recordedPlayers[player] = sv;
-            }
-            if (!sv.IsRecord)
-            {
-                session.PlayingVoice?.StopPlayback();
-                ClearSelection(player, session);
-                sv.Sounds.Clear();
-                sv.timePlay = 0f;
-                sv.IsRecord = true;
-                StartPulse(player, session);
-            }
-            else
-            {
-                sv.IsRecord = false;
-                StopPulse(session);
-            }
-            DrawIndicator(player, session);
-            DrawRecControls(player, session);
-        }
-
-        [Command("recui_replay")]
-        private void CmdRecUiReplay(IPlayer pl, string command, string[] args)
-        {
-            if (!TryGetRecSession(pl, out var player, out var session)) return;
-            if (!recordedPlayers.TryGetValue(player, out var sv)) { ChatMessage(player, "not_recorded_voices"); return; }
-            if (sv.IsRecord)
-            {
-                sv.IsRecord = false;
-                StopPulse(session);
-                DrawIndicator(player, session);
-                DrawRecControls(player, session);
-            }
-            if (sv.HasSounds)
-            {
-                session.PlayingVoice?.StopPlayback();
-                sv.TestPlaySounds(player);
-                session.PlayingVoice = sv;
-                ChatMessage(player, "play_current_voices");
-            }
-            else ChatMessage(player, "not_recorded_voices");
-        }
-
-        [Command("recui_save")]
-        private void CmdRecUiSave(IPlayer pl, string command, string[] args)
-        {
-            if (!TryGetRecSession(pl, out var player, out var session)) return;
-            string name = JoinArgs(args);
-            string owner = session.OwnerPlugin;
-            if (string.IsNullOrWhiteSpace(name)) { ChatMessage(player, "rec_ui_enter_name"); return; }
-            if (ExistsFile(owner, name)) { ChatMessage(player, "exists_name_file", name); return; }
-            if (!recordedPlayers.TryGetValue(player, out var sv) || !sv.HasSounds) { ChatMessage(player, "not_recorded_voices"); return; }
-            if (sv.IsRecord) { sv.IsRecord = false; StopPulse(session); }
-            SaveSoundFile(owner, name, sv);
-            session.SelectedFile = name;
-            ChatMessage(player, "save_name_voices", name);
-            DrawIndicator(player, session);
-            DrawRecControls(player, session);
-            DrawList(player, session);
-            DrawMeta(player, session);
-        }
-
-        [Command("recui_playfile")]
-        private void CmdRecUiPlayFile(IPlayer pl, string command, string[] args)
-        {
-            if (!TryGetRecSession(pl, out var player, out var session)) return;
-            string name = JoinArgs(args);
-            if (string.IsNullOrEmpty(name)) return;
-            string owner = session.OwnerPlugin;
-            if (TryLoadSoundFile(owner, name, out var sv))
-            {
-                session.PlayingVoice?.StopPlayback();
-                sv.TestPlaySounds(player);
-                session.PlayingVoice = sv;
-                ChatMessage(player, "play_name_voices", name);
-            }
-            else ChatMessage(player, "not_name_file", name);
-            SelectPhrase(player, session, name);
-        }
-
-        [Command("recui_select")]
-        private void CmdRecUiSelect(IPlayer pl, string command, string[] args)
-        {
-            if (!TryGetRecSession(pl, out var player, out var session)) return;
-            string name = JoinArgs(args);
-            if (string.IsNullOrEmpty(name)) return;
-            SelectPhrase(player, session, name);
-        }
-
-        [Command("recui_rename")]
-        private void CmdRecUiRename(IPlayer pl, string command, string[] args)
-        {
-            if (!TryGetRecSession(pl, out var player, out var session)) return;
-            string oldName = session.SelectedFile;
-            string newName = JoinArgs(args);
-            string owner = session.OwnerPlugin;
-            if (string.IsNullOrEmpty(oldName)) { ChatMessage(player, "rec_ui_select_first"); return; }
-            if (string.IsNullOrWhiteSpace(newName)) { ChatMessage(player, "rec_ui_enter_name"); return; }
-            if (oldName == newName) return;
-            if (ExistsFile(owner, newName)) { ChatMessage(player, "exists_name_file", newName); return; }
-            if (!TryLoadSoundFile(owner, oldName, out var sv)) { ChatMessage(player, "not_name_file", oldName); return; }
-            SaveSoundFile(owner, newName, sv);
-            DeleteFile(owner, oldName);
-            session.SelectedFile = newName;
-            ChatMessage(player, "rec_ui_renamed", oldName, newName);
-            DrawList(player, session);
-            DrawMeta(player, session);
-        }
-
-        [Command("recui_delete")]
-        private void CmdRecUiDelete(IPlayer pl, string command, string[] args)
-        {
-            if (!TryGetRecSession(pl, out var player, out var session)) return;
-            string name = session.SelectedFile;
-            string owner = session.OwnerPlugin;
-            if (string.IsNullOrEmpty(name)) { ChatMessage(player, "rec_ui_select_first"); return; }
-            if (ExistsFile(owner, name))
-            {
-                DeleteFile(owner, name);
-                ChatMessage(player, "delete_name_voices", name);
-            }
-            else ChatMessage(player, "not_name_file", name);
-            session.SelectedFile = null;
-            DrawList(player, session);
-            DrawMeta(player, session);
-        }
-
-        [Command("recui_search")]
-        private void CmdRecUiSearch(IPlayer pl, string command, string[] args)
-        {
-            if (!TryGetRecSession(pl, out var player, out var session)) return;
-            session.Search = JoinArgs(args);
-            DrawList(player, session);
-        }
-        #endregion
-
         [Command("npcslog")]
         private void CmdNpcsLog(IPlayer iPlayer, string _, string[] args)
         {
@@ -34544,7 +33903,6 @@ namespace Oxide.Plugins
             Debug.SetFilter(filter);
             iPlayer.Reply(RU ? $"Фильтр логов: '{filter}' - показываются только строки с этой подстрокой (Log/LogTest; Error/Warning идут всегда)." : $"Log filter: '{filter}' - showing only lines containing this substring (Log/LogTest; Error/Warning always shown).");
         }
-
         #endregion
     }
     #endregion
@@ -34612,8 +33970,8 @@ namespace Oxide.Plugins
         private string WriteDiagnosticsReport(IPlayer requester, bool full, ReportSummary summary)
         {
             DateTime utc = DateTime.UtcNow;
-            float now = UnityEngine.Time.realtimeSinceStartup;
-            var sb = new System.Text.StringBuilder(256 * 1024);
+            float now = Time.realtimeSinceStartup;
+            var sb = new StringBuilder(256 * 1024);
             BasePlayer admin = requester?.Object as BasePlayer;
             List<ReportBot> bots = CollectReportBots();
             summary.Bots = bots.Count;
@@ -34635,13 +33993,13 @@ namespace Oxide.Plugins
             if (full) RunReportSection(sb, "9. Configs of family plugins", () => AppendConfigsSection(sb));
 
             string folder = System.IO.Path.Combine(Interface.Oxide.LogDirectory, ReportFolder);
-            System.IO.Directory.CreateDirectory(folder);
+            Directory.CreateDirectory(folder);
             string path = System.IO.Path.Combine(folder, "report-" + utc.ToString("yyyy-MM-dd-HH-mm-ss", ReportCulture) + ".txt");
-            System.IO.File.WriteAllText(path, sb.ToString());
+            File.WriteAllText(path, sb.ToString());
             return path;
         }
 
-        private static void RunReportSection(System.Text.StringBuilder sb, string title, Action section)
+        private static void RunReportSection(StringBuilder sb, string title, Action section)
         {
             sb.Append('\n').Append("=== ").Append(title).Append(" ===\n");
             try
@@ -34654,8 +34012,8 @@ namespace Oxide.Plugins
             }
         }
 
-        private static void ReportLine(System.Text.StringBuilder sb, string format, params object[] args) => sb.AppendFormat(ReportCulture, format, args).Append('\n');
-        private static void ReportLine(System.Text.StringBuilder sb, string text) => sb.Append(text).Append('\n');
+        private static void ReportLine(StringBuilder sb, string format, params object[] args) => sb.AppendFormat(ReportCulture, format, args).Append('\n');
+        private static void ReportLine(StringBuilder sb, string text) => sb.Append(text).Append('\n');
         private static string ReportPos(Vector3 p) => string.Format(ReportCulture, "({0:0.0}, {1:0.0}, {2:0.0})", p.x, p.y, p.z);
         private static string ReportDuration(float seconds)
         {
@@ -34664,7 +34022,7 @@ namespace Oxide.Plugins
                 ? string.Format(ReportCulture, "{0}d {1:00}:{2:00}:{3:00}", span.Days, span.Hours, span.Minutes, span.Seconds)
                 : string.Format(ReportCulture, "{0:00}:{1:00}:{2:00}", span.Hours, span.Minutes, span.Seconds);
         }
-        private static void ReportIndented(System.Text.StringBuilder sb, string indent, string text)
+        private static void ReportIndented(StringBuilder sb, string indent, string text)
         {
             if (string.IsNullOrEmpty(text)) return;
             foreach (string line in text.Split('\n'))
@@ -34678,7 +34036,7 @@ namespace Oxide.Plugins
             if (counts.Count == 0) return "-";
             var keys = new List<string>(counts.Keys);
             keys.Sort((a, b) => counts[b] != counts[a] ? counts[b].CompareTo(counts[a]) : string.CompareOrdinal(a, b));
-            var sb = new System.Text.StringBuilder();
+            var sb = new StringBuilder();
             for (int i = 0; i < keys.Count; i++)
             {
                 if (i > 0) sb.Append(", ");
@@ -34753,7 +34111,7 @@ namespace Oxide.Plugins
         }
 
         #region 1. Server
-        private static void AppendServerSection(System.Text.StringBuilder sb, DateTime utc, float now)
+        private static void AppendServerSection(StringBuilder sb, DateTime utc, float now)
         {
             ReportLine(sb, "Framework: {0}", DescribeFramework());
             ReportLine(sb, "Rust: {0}", DescribeRustBuild());
@@ -34818,7 +34176,7 @@ namespace Oxide.Plugins
         #endregion
 
         #region 2. Plugins
-        private void AppendPluginsSection(System.Text.StringBuilder sb, List<ReportBot> bots)
+        private void AppendPluginsSection(StringBuilder sb, List<ReportBot> bots)
         {
             ReportLine(sb, "NPCs Controller {0} by {1}, file {2}", Version, Author, Filename);
             ReportLine(sb, "VersionGuard: {0}", DescribeVersionGuard());
@@ -34855,7 +34213,7 @@ namespace Oxide.Plugins
             foreach (string name in KnownFamilyPlugins)
             {
                 string file = System.IO.Path.Combine(pluginDir, name + ".cs");
-                bool onDisk = System.IO.File.Exists(file);
+                bool onDisk = File.Exists(file);
                 int mentions = LogCapture.CountMentions(name);
                 string mentioned = mentions > 0 ? string.Format(ReportCulture, ", captured error/warning lines mention it: {0} (section 3)", mentions) : "";
                 if (loaded.Contains(name))
@@ -34865,7 +34223,7 @@ namespace Oxide.Plugins
                 }
                 else if (onDisk)
                 {
-                    var info = new System.IO.FileInfo(file);
+                    var info = new FileInfo(file);
                     ReportLine(sb, "  {0}: NOT LOADED, file present ({1} KB, modified {2:yyyy-MM-dd HH:mm:ss} UTC){3}", name, info.Length / 1024,
                         info.LastWriteTimeUtc, mentioned);
                 }
@@ -34883,7 +34241,7 @@ namespace Oxide.Plugins
         private static string ReadFileHead(string path)
         {
             var buffer = new char[16 * 1024];
-            using (var reader = new System.IO.StreamReader(path)) return new string(buffer, 0, reader.ReadBlock(buffer, 0, buffer.Length));
+            using (var reader = new StreamReader(path)) return new string(buffer, 0, reader.ReadBlock(buffer, 0, buffer.Length));
         }
         private string DescribeVersionGuard()
         {
@@ -34891,14 +34249,14 @@ namespace Oxide.Plugins
             string saved = System.IO.Path.Combine(folder, Name + ".cs");
             string marker = System.IO.Path.Combine(folder, "restore.txt");
             string text;
-            if (!System.IO.File.Exists(saved)) text = "no saved copy in data/" + VersionGuardFolder;
+            if (!File.Exists(saved)) text = "no saved copy in data/" + VersionGuardFolder;
             else if (!TryReadInfoVersion(ReadFileHead(saved), out VersionNumber savedVersion)) text = "saved copy has no readable version";
             else if (savedVersion > Version) text = string.Format(ReportCulture, "saved copy {0} is NEWER than the loaded {1} - a restore is pending or was refused", savedVersion, Version);
             else if (savedVersion < Version) text = string.Format(ReportCulture, "saved copy {0} is older than the loaded {1}", savedVersion, Version);
             else text = string.Format(ReportCulture, "saved copy {0} - same as loaded", savedVersion);
-            if (System.IO.File.Exists(marker))
-                text += string.Format(ReportCulture, "; restore marker '{0}' written {1:yyyy-MM-dd HH:mm:ss} UTC", System.IO.File.ReadAllText(marker).Trim(),
-                    System.IO.File.GetLastWriteTimeUtc(marker));
+            if (File.Exists(marker))
+                text += string.Format(ReportCulture, "; restore marker '{0}' written {1:yyyy-MM-dd HH:mm:ss} UTC", File.ReadAllText(marker).Trim(),
+                    File.GetLastWriteTimeUtc(marker));
             if (_superseded) text += "; this load stands down for a newer version";
             return text;
         }
@@ -34956,15 +34314,15 @@ namespace Oxide.Plugins
         private static List<string> FindUnloadedControllerPlugins(string pluginDir, HashSet<string> loaded)
         {
             var result = new List<string>();
-            if (string.IsNullOrEmpty(pluginDir) || !System.IO.Directory.Exists(pluginDir)) return result;
-            foreach (string file in System.IO.Directory.GetFiles(pluginDir, "*.cs"))
+            if (string.IsNullOrEmpty(pluginDir) || !Directory.Exists(pluginDir)) return result;
+            foreach (string file in Directory.GetFiles(pluginDir, "*.cs"))
             {
                 string name = System.IO.Path.GetFileNameWithoutExtension(file);
                 if (loaded.Contains(name) || Array.IndexOf(KnownFamilyPlugins, name) >= 0) continue;
                 try
                 {
                     if (!ReadFileHead(file).Contains(nameof(NPCsController))) continue;
-                    var info = new System.IO.FileInfo(file);
+                    var info = new FileInfo(file);
                     result.Add(string.Format(ReportCulture, "{0}.cs ({1} KB, modified {2:yyyy-MM-dd HH:mm:ss} UTC)", name, info.Length / 1024, info.LastWriteTimeUtc));
                 }
                 catch (Exception ex)
@@ -34977,24 +34335,24 @@ namespace Oxide.Plugins
         #endregion
 
         #region 3. Errors
-        private static void AppendErrorsSection(System.Text.StringBuilder sb, ReportSummary summary)
+        private static void AppendErrorsSection(StringBuilder sb, ReportSummary summary)
         {
             LogCapture.Append(sb, out summary.Errors, out summary.Warnings);
             AppendFrameworkLogScan(sb);
         }
 
-        private static void AppendFrameworkLogScan(System.Text.StringBuilder sb)
+        private static void AppendFrameworkLogScan(StringBuilder sb)
         {
             string dir = Interface.Oxide.LogDirectory;
-            if (string.IsNullOrEmpty(dir) || !System.IO.Directory.Exists(dir))
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
             {
                 ReportLine(sb, "Framework log folder not found: {0}", dir ?? "-");
                 return;
             }
-            var files = new List<System.IO.FileInfo>();
-            foreach (string file in System.IO.Directory.GetFiles(dir))
+            var files = new List<FileInfo>();
+            foreach (string file in Directory.GetFiles(dir))
             {
-                var info = new System.IO.FileInfo(file);
+                var info = new FileInfo(file);
                 string extension = info.Extension.ToLowerInvariant();
                 if (extension == ".txt" || extension == ".log") files.Add(info);
             }
@@ -35002,15 +34360,15 @@ namespace Oxide.Plugins
             string[] names = LogCapture.Names;
             for (int i = 0; i < files.Count && i < 2; i++)
             {
-                System.IO.FileInfo info = files[i];
+                FileInfo info = files[i];
                 var found = new List<string>();
                 try
                 {
-                    using (var stream = new System.IO.FileStream(info.FullName, System.IO.FileMode.Open, System.IO.FileAccess.Read,
-                               System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete))
+                    using (var stream = new FileStream(info.FullName, FileMode.Open, FileAccess.Read,
+                               FileShare.ReadWrite | FileShare.Delete))
                     {
-                        if (stream.Length > FrameworkLogTail) stream.Seek(-FrameworkLogTail, System.IO.SeekOrigin.End);
-                        using (var reader = new System.IO.StreamReader(stream))
+                        if (stream.Length > FrameworkLogTail) stream.Seek(-FrameworkLogTail, SeekOrigin.End);
+                        using (var reader = new StreamReader(stream))
                         {
                             string line;
                             while ((line = reader.ReadLine()) != null)
@@ -35039,7 +34397,7 @@ namespace Oxide.Plugins
         #endregion
 
         #region 4. Bots
-        private static void AppendBotsSection(System.Text.StringBuilder sb, List<ReportBot> bots, float now)
+        private static void AppendBotsSection(StringBuilder sb, List<ReportBot> bots, float now)
         {
             ReportLine(sb, "Controller bots alive: {0}", bots.Count);
             var owners = new List<string>();
@@ -35088,7 +34446,7 @@ namespace Oxide.Plugins
         #endregion
 
         #region 5. Navigation
-        private static void AppendNavigationSection(System.Text.StringBuilder sb)
+        private static void AppendNavigationSection(StringBuilder sb)
         {
             ReportLine(sb, "Game navmesh: Gen2, ready {0}", IsGameNavmeshReady() ? "yes" : "NO");
             ReportLine(sb, "Monuments known: {0}, roads known: {1}", HelperMonuments.Instance?.allMonuments.Count ?? 0, TerrainMeta.Path?.Roads?.Count ?? 0);
@@ -35113,7 +34471,7 @@ namespace Oxide.Plugins
         #endregion
 
         #region 6. Vehicle events
-        private static int AppendEventsSection(System.Text.StringBuilder sb, DateTime utc, float now)
+        private static int AppendEventsSection(StringBuilder sb, DateTime utc, float now)
         {
             int active = 0;
             var hosts = new List<CoreHost>();
@@ -35139,12 +34497,12 @@ namespace Oxide.Plugins
 
         internal interface IDiagnosticsReport
         {
-            int AppendDiagnostics(System.Text.StringBuilder sb);
+            int AppendDiagnostics(StringBuilder sb);
         }
         #endregion
 
         #region 7. Bot cards
-        private static void AppendBotCards(System.Text.StringBuilder sb, List<ReportBot> bots, BasePlayer admin, DateTime utc, float now)
+        private static void AppendBotCards(StringBuilder sb, List<ReportBot> bots, BasePlayer admin, DateTime utc, float now)
         {
             ReportBot looked = FindLookedAtBot(admin, bots);
             if (admin != null)
@@ -35188,7 +34546,7 @@ namespace Oxide.Plugins
             return null;
         }
 
-        private static void AppendBotCard(System.Text.StringBuilder sb, ReportBot bot, DateTime utc, float now)
+        private static void AppendBotCard(StringBuilder sb, ReportBot bot, DateTime utc, float now)
         {
             BaseCustomNpc npc = bot.Npc;
             try
@@ -35244,7 +34602,7 @@ namespace Oxide.Plugins
         #endregion
 
         #region 9. Configs
-        private void AppendConfigsSection(System.Text.StringBuilder sb)
+        private void AppendConfigsSection(StringBuilder sb)
         {
             ReportLine(sb, "Configs of the controller and known family plugins only.");
             var names = new List<string> { Name };
@@ -35254,8 +34612,8 @@ namespace Oxide.Plugins
             foreach (string name in names)
             {
                 string file = System.IO.Path.Combine(Interface.Oxide.ConfigDirectory, name + ".json");
-                if (!System.IO.File.Exists(file)) continue;
-                string text = System.IO.File.ReadAllText(file);
+                if (!File.Exists(file)) continue;
+                string text = File.ReadAllText(file);
                 ReportLine(sb, "----- {0}.json ({1} KB) -----", name, text.Length / 1024);
                 if (text.Length > ReportConfigLimit) text = text.Substring(0, ReportConfigLimit) + "\n[... truncated ...]";
                 sb.Append(text).Append('\n');
@@ -35410,13 +34768,13 @@ namespace Oxide.Plugins
                 if (trace != null) return trace;
                 trace = _pool.Count > 0 ? _pool.Pop() : new Trace();
                 trace.Stats = StatsOf(OwnerOf(npc));
-                trace.SpawnedAt = UnityEngine.Time.realtimeSinceStartup;
+                trace.SpawnedAt = Time.realtimeSinceStartup;
                 npc.DiagnosticsTrace = trace;
                 return trace;
             }
             private static Entry Make(BlackBoxKind kind, BaseCustomNpc npc, string owner, string a, string b, int code, Vector3 position, float value)
             {
-                float now = UnityEngine.Time.realtimeSinceStartup;
+                float now = Time.realtimeSinceStartup;
                 return new Entry
                 {
                     Time = now, First = now, Repeat = 1, Kind = kind, Id = NetId(npc), Code = code, Owner = owner, Subject = npc != null ? npc.displayName : null,
@@ -35479,7 +34837,7 @@ namespace Oxide.Plugins
             {
                 if (npc == null) return;
                 Trace trace = TraceOf(npc);
-                float now = UnityEngine.Time.realtimeSinceStartup;
+                float now = Time.realtimeSinceStartup;
                 Entry entry = Make(escalation ? BlackBoxKind.Escalation : BlackBoxKind.Stuck, npc, trace?.Stats?.Owner, null, null, (int)reason,
                     npc.transform.position, 0f);
                 if (trace != null)
@@ -35526,7 +34884,7 @@ namespace Oxide.Plugins
                 string by = killer is BasePlayer player ? player.displayName : killer != null ? killer.ShortPrefabName : null;
                 NoteBot(npc, BlackBoxKind.Death, by, (int)damage, npc.transform.position, 0f);
                 Stats stats = npc.DiagnosticsTrace?.Stats;
-                if (stats != null) Stats.Count(stats.DeathsBy, (int)damage, UnityEngine.Time.realtimeSinceStartup);
+                if (stats != null) Stats.Count(stats.DeathsBy, (int)damage, Time.realtimeSinceStartup);
             }
             internal static void Release(BaseCustomNpc npc)
             {
@@ -35535,7 +34893,7 @@ namespace Oxide.Plugins
                 Trace trace = npc.DiagnosticsTrace;
                 npc.DiagnosticsTrace = null;
                 if (trace == null) return;
-                if (trace.Stats != null && npc.IsAlive()) Stats.Count(trace.Stats.ByKind, (int)BlackBoxKind.Removed, UnityEngine.Time.realtimeSinceStartup);
+                if (trace.Stats != null && npc.IsAlive()) Stats.Count(trace.Stats.ByKind, (int)BlackBoxKind.Removed, Time.realtimeSinceStartup);
                 trace.Events.Clear();
                 trace.Stats = null;
                 trace.LastStuck = StuckReason.None;
@@ -35584,7 +34942,7 @@ namespace Oxide.Plugins
                 => counter == null ? "0/0" : string.Format(ReportCulture, "{0}/{1}", counter.Total, counter.LastHour(now));
             private static string ReasonCounters(Counter[] set, float now)
             {
-                var sb = new System.Text.StringBuilder();
+                var sb = new StringBuilder();
                 for (int i = 0; i < set.Length; i++)
                 {
                     if (set[i] == null) continue;
@@ -35593,7 +34951,7 @@ namespace Oxide.Plugins
                 }
                 return sb.Length > 0 ? sb.ToString() : "-";
             }
-            internal static void AppendBotCounters(System.Text.StringBuilder sb, string owner, float now)
+            internal static void AppendBotCounters(StringBuilder sb, string owner, float now)
             {
                 if (!_stats.TryGetValue(owner, out Stats stats))
                 {
@@ -35605,7 +34963,7 @@ namespace Oxide.Plugins
                 ReportLine(sb, "  warps {0}, swim rescues {1}, island escapes on foot {2}, removed alive {3}", CounterText(stats.ByKind[(int)BlackBoxKind.Warp], now),
                     CounterText(stats.ByKind[(int)BlackBoxKind.SwimRescue], now), CounterText(stats.ByKind[(int)BlackBoxKind.Escape], now),
                     CounterText(stats.ByKind[(int)BlackBoxKind.Removed], now));
-                var deaths = new System.Text.StringBuilder();
+                var deaths = new StringBuilder();
                 for (int i = 0; i < stats.DeathsBy.Length; i++)
                 {
                     if (stats.DeathsBy[i] == null) continue;
@@ -35614,7 +34972,7 @@ namespace Oxide.Plugins
                 }
                 ReportLine(sb, "  deaths {0}{1}", CounterText(stats.ByKind[(int)BlackBoxKind.Death], now), deaths.Length > 0 ? " (" + deaths + ")" : "");
             }
-            internal static void AppendEvents(System.Text.StringBuilder sb, DateTime utc, float now)
+            internal static void AppendEvents(StringBuilder sb, DateTime utc, float now)
             {
                 ReportLine(sb, "Vehicle event counters (since load / last hour):");
                 var owners = new List<string>();
@@ -35635,18 +34993,18 @@ namespace Oxide.Plugins
                 ReportLine(sb, "Recent event starts and ends ({0} of up to {1}, newest last):", _events.Count, EventCapacity);
                 AppendRing(sb, _events, "  ", utc, now, true);
             }
-            internal static void AppendGlobal(System.Text.StringBuilder sb, DateTime utc, float now)
+            internal static void AppendGlobal(StringBuilder sb, DateTime utc, float now)
             {
                 ReportLine(sb, "Escalations, warps, rescues, deaths and vehicle events of all bots ({0} of up to {1}, newest last). State changes are only in the bot cards.",
                     _global.Count, GlobalCapacity);
                 AppendRing(sb, _global, "  ", utc, now, true);
             }
-            internal static void AppendTrace(System.Text.StringBuilder sb, Trace trace, DateTime utc, float now)
+            internal static void AppendTrace(StringBuilder sb, Trace trace, DateTime utc, float now)
             {
                 ReportLine(sb, "  black box ({0} of up to {1}, newest last):", trace.Events.Count, BotCapacity);
                 AppendRing(sb, trace.Events, "    ", utc, now, false);
             }
-            private static void AppendRing(System.Text.StringBuilder sb, Ring ring, string indent, DateTime utc, float now, bool withSubject)
+            private static void AppendRing(StringBuilder sb, Ring ring, string indent, DateTime utc, float now, bool withSubject)
             {
                 for (int i = 0; i < ring.Count; i++)
                 {
@@ -35659,7 +35017,7 @@ namespace Oxide.Plugins
                 }
             }
             private static string Clock(float time, DateTime utc, float now) => (utc - TimeSpan.FromSeconds(Mathf.Max(0f, now - time))).ToString("HH:mm:ss", ReportCulture);
-            private static void AppendEntry(System.Text.StringBuilder sb, Entry e, bool withSubject)
+            private static void AppendEntry(StringBuilder sb, Entry e, bool withSubject)
             {
                 bool vehicleEvent = e.Kind >= BlackBoxKind.EventStart;
                 if (withSubject)
@@ -35734,7 +35092,7 @@ namespace Oxide.Plugins
             private sealed class Line
             {
                 public DateTime First, Last;
-                public UnityEngine.LogType Type;
+                public LogType Type;
                 public string Message, Stack;
                 public int Repeat;
             }
@@ -35783,13 +35141,13 @@ namespace Oxide.Plugins
             public static void Start()
             {
                 if (_hooked) return;
-                UnityEngine.Application.logMessageReceivedThreaded += OnLog;
+                Engine.Application.logMessageReceivedThreaded += OnLog;
                 _hooked = true;
             }
             public static void Stop()
             {
                 if (!_hooked) return;
-                UnityEngine.Application.logMessageReceivedThreaded -= OnLog;
+                Engine.Application.logMessageReceivedThreaded -= OnLog;
                 _hooked = false;
                 lock (_lock)
                 {
@@ -35813,12 +35171,12 @@ namespace Oxide.Plugins
                    || message.IndexOf("Failed compiling", StringComparison.OrdinalIgnoreCase) >= 0
                    || message.IndexOf("Failed to compile", StringComparison.OrdinalIgnoreCase) >= 0;
 
-            private static void OnLog(string message, string stack, UnityEngine.LogType type)
+            private static void OnLog(string message, string stack, LogType type)
             {
                 try
                 {
-                    bool warning = type == UnityEngine.LogType.Warning;
-                    if (!warning && type != UnityEngine.LogType.Error && type != UnityEngine.LogType.Exception && type != UnityEngine.LogType.Assert) return;
+                    bool warning = type == LogType.Warning;
+                    if (!warning && type != LogType.Error && type != LogType.Exception && type != LogType.Assert) return;
                     if (string.IsNullOrEmpty(message) || message.IndexOf(" Test log]: ", StringComparison.Ordinal) >= 0) return;
                     string[] names = _names;
                     if (!Mentions(message, names) && !Mentions(stack, names) && !IsCompileFailure(message)) return;
@@ -35869,7 +35227,7 @@ namespace Oxide.Plugins
                 return count;
             }
 
-            public static void Append(System.Text.StringBuilder sb, out int errors, out int warnings)
+            public static void Append(StringBuilder sb, out int errors, out int warnings)
             {
                 var errorLines = new List<Line>();
                 var warningLines = new List<Line>();
@@ -35897,7 +35255,7 @@ namespace Oxide.Plugins
                     into.Add(new Line { First = line.First, Last = line.Last, Type = line.Type, Message = line.Message, Stack = line.Stack, Repeat = line.Repeat });
                 }
             }
-            private static void AppendLine(System.Text.StringBuilder sb, Line line)
+            private static void AppendLine(StringBuilder sb, Line line)
             {
                 sb.AppendFormat(ReportCulture, "[{0:yyyy-MM-dd HH:mm:ss}] {1}", line.First, line.Type);
                 if (line.Repeat > 1) sb.AppendFormat(ReportCulture, " x{0} until {1:HH:mm:ss}", line.Repeat, line.Last);
@@ -36072,7 +35430,7 @@ namespace Oxide.Plugins
                     }
                 }
 
-                int walkMask = 1 << UnityEngine.AI.NavMesh.GetAreaFromName("Walkable");
+                int walkMask = 1 << NavMesh.GetAreaFromName("Walkable");
                 var groundRing = new List<HelperNavGraph.NavGraphNode>();
                 var navmeshRing = new List<HelperNavGraph.NavGraphNode>();
                 AddGroundPerimeterRing(groundBlocks, groundRing);
@@ -36200,7 +35558,7 @@ namespace Oxide.Plugins
 
                 var graph = new HelperNavGraph.NavGraph(nodes);
                 graph.EnsureBridgesSync();
-                EnsureSimpleGraphZone(buildingID, zoneCenterW, zoneSizeLocal, rot, graph, nodes, owner, doorNodes.Count);
+                EnsureSimpleGraphZone(buildingID, zoneCenterW, zoneSizeLocal, rot, graph, nodes, owner);
             }
 
             private static float TerrainHeightAtXZ(Vector3 p)
@@ -36387,7 +35745,7 @@ namespace Oxide.Plugins
             private static void TrySampleStreetNode(Vector3 probe, int walkMask, List<HelperNavGraph.NavGraphNode> streetNodes)
             {
                 float gy = TerrainHeightAtXZ(probe);
-                if (!Rust.Ai.Gen2.RustNavMeshHelpers.SamplePosition(new Vector3(probe.x, gy + 2f, probe.z), out UnityEngine.AI.NavMeshHit nh, 6f, walkMask)) return;
+                if (!RustNavMeshHelpers.SamplePosition(new Vector3(probe.x, gy + 2f, probe.z), out NavMeshHit nh, 6f, walkMask)) return;
                 if (nh.position.y - gy > GroundNearTerrain) return;
                 if (FindNodeNear(nh.position, streetNodes, SimpleRingPadding) != null) return;
                 streetNodes.Add(MakeGraphNode(nh.position, NodeRole.Street));
@@ -37087,14 +36445,14 @@ namespace Oxide.Plugins
             }
 
             private static void EnsureSimpleGraphZone(uint buildingID, Vector3 centerW, Vector3 sizeLocal, Quaternion rot, HelperNavGraph.NavGraph graph,
-                List<HelperNavGraph.NavGraphNode> nodes, Dictionary<HelperNavGraph.NavGraphNode, BuildingBlock> owner, int doorCount)
+                List<HelperNavGraph.NavGraphNode> nodes, Dictionary<HelperNavGraph.NavGraphNode, BuildingBlock> owner)
             {
                 Vector3 size = sizeLocal + new Vector3(SimpleZonePadding * 2f, 4f, SimpleZonePadding * 2f);
                 bool created = false;
                 if (!_simpleGraphs.TryGetValue(buildingID, out var sg) || sg == null || sg.Zone == null)
                 {
                     var go = new GameObject($"NPCsSimpleGraphZone_{buildingID}");
-                    go.layer = (int)Rust.Layer.Trigger;
+                    go.layer = (int)Layer.Trigger;
                     go.transform.SetParent(ServerObjectForPlugin.Instance.transform, false);
                     BoxCollider box = go.AddComponent<BoxCollider>();
                     box.isTrigger = true;
@@ -37319,14 +36677,14 @@ namespace Oxide.Plugins
             {
                 if (!_simpleGraphs.TryGetValue(buildingID, out var sg)) return;
                 _simpleGraphs.Remove(buildingID);
-                if (sg?.Zone != null) UnityEngine.Object.Destroy(sg.Zone.gameObject);
+                if (sg?.Zone != null) Engine.Object.Destroy(sg.Zone.gameObject);
                 BumpSimpleGraphVersion(buildingID);
             }
 
             private static void DestroyAllSimpleGraphs()
             {
                 foreach (var kv in _simpleGraphs)
-                    if (kv.Value?.Zone != null) UnityEngine.Object.Destroy(kv.Value.Zone.gameObject);
+                    if (kv.Value?.Zone != null) Engine.Object.Destroy(kv.Value.Zone.gameObject);
                 _simpleGraphs.Clear();
             }
 
@@ -37518,7 +36876,7 @@ namespace Oxide.Plugins
                         if (hosts[i] == null) continue;
                         try
                         {
-                            UnityEngine.Object.DestroyImmediate(hosts[i].gameObject);
+                            Engine.Object.DestroyImmediate(hosts[i].gameObject);
                         }
                         catch (Exception ex)
                         {
@@ -37654,7 +37012,7 @@ namespace Oxide.Plugins
                 if (vehicle == null)
                 {
                     Debug.LogError<VehicleEventsCore>("Prefab [{0}] is not a vehicle", prefab);
-                    UnityEngine.Object.Destroy(entity.gameObject);
+                    Engine.Object.Destroy(entity.gameObject);
                     return null;
                 }
                 vehicle.enableSaving = false;
@@ -37677,8 +37035,8 @@ namespace Oxide.Plugins
                 {
                     setFlags.Set(BaseEntity.Flags.Locked, true);
                 }
-                if (stash.TryGetComponent<DestroyOnGroundMissing>(out var destroyOnGroundMissing)) UnityEngine.Object.DestroyImmediate(destroyOnGroundMissing);
-                if (stash.TryGetComponent<GroundWatch>(out var groundWatch)) UnityEngine.Object.DestroyImmediate(groundWatch);
+                if (stash.TryGetComponent<DestroyOnGroundMissing>(out var destroyOnGroundMissing)) Engine.Object.DestroyImmediate(destroyOnGroundMissing);
+                if (stash.TryGetComponent<GroundWatch>(out var groundWatch)) Engine.Object.DestroyImmediate(groundWatch);
                 stash.SendNetworkUpdateImmediate();
                 EventEntities.RegisterStash(stash);
                 return stash;
@@ -37709,14 +37067,14 @@ namespace Oxide.Plugins
                 if (source == null) return;
                 for (int i = source.Count - 1; i > 0; i--)
                 {
-                    int j = UnityEngine.Random.Range(0, i + 1);
+                    int j = Random.Range(0, i + 1);
                     (source[i], source[j]) = (source[j], source[i]);
                 }
             }
             public static T GetRandom<T>(IList<T> source)
             {
                 if (source == null || source.Count == 0) return default;
-                return source[UnityEngine.Random.Range(0, source.Count)];
+                return source[Random.Range(0, source.Count)];
             }
             public static string ToKms(float ms) => $"{ms * 3.6f:0} km/h";
             public static string ToStringTime(float seconds)
@@ -37760,7 +37118,7 @@ namespace Oxide.Plugins
                 }
                 return result;
             }
-            public static bool CanChance(NPCsController.MinMax chance, float from, float to) => UnityEngine.Random.Range(from, to) <= chance.GetRandomFloat();
+            public static bool CanChance(NPCsController.MinMax chance, float from, float to) => Random.Range(from, to) <= chance.GetRandomFloat();
             public static float DistanceFlat(Vector3 a, Vector3 b)
             {
                 float x = a.x - b.x, z = a.z - b.z;
@@ -37773,7 +37131,7 @@ namespace Oxide.Plugins
                 float dx = a.x + abx * u - p.x, dz = a.z + abz * u - p.z;
                 return Mathf.Sqrt(dx * dx + dz * dz);
             }
-            public static bool Alive(object component) => component is UnityEngine.Object unityObject ? unityObject != null : component != null;
+            public static bool Alive(object component) => component is Engine.Object unityObject ? unityObject != null : component != null;
             public static float WaterDepth(Vector3 position) => Mathf.Max(0f, WaterSystem.OceanLevel - TerrainMeta.HeightMap.GetHeight(position));
             public const float AirSteerDamping = 0.06f;
             public static float DepthOver(Vector3 ground)
@@ -38071,7 +37429,7 @@ namespace Oxide.Plugins
                 if (eventController != null && !eventControllers.Contains(eventController)) eventControllers.Add(eventController);
             }
             public void RemoveController(BaseEventController<T> eventController) => eventControllers.Remove(eventController);
-            int IDiagnosticsReport.AppendDiagnostics(System.Text.StringBuilder sb)
+            int IDiagnosticsReport.AppendDiagnostics(StringBuilder sb)
             {
                 ReportLine(sb, "  manager {0}: paused {1}, events {2} (max {3}), restart delay {4:0} s, route modes {5}", GetType().Name, IsPause ? "yes" : "no",
                     eventControllers.Count, maxEvents, Cooldown, modePaths.Count > 0 ? string.Join(", ", modePaths) : "none");
@@ -38290,6 +37648,7 @@ namespace Oxide.Plugins
             public readonly List<NPCAutoTurret> Turrets = new();
             protected IItemContainerEntity storage;
             public EventRun CurrentRun { get; private set; }
+            private MapLabel _mapMarker;
             #endregion
 
             #region Route
@@ -38330,7 +37689,7 @@ namespace Oxide.Plugins
             public bool HasExplosive => Explosive != null && !Explosive.IsDestroyed;
             public bool IsChasing => _chasing;
             public BasePlayer ChaseTarget => currentTarget;
-            public float LifeTime => HasEvent ? UnityEngine.Time.time - _startedAt : 0f;
+            public float LifeTime => HasEvent ? Time.time - _startedAt : 0f;
             public ulong VehicleId => Vehicle != null && Vehicle.net != null ? Vehicle.net.ID.Value : 0UL;
             public CoreHost Host => VehicleCore.HostOf<T>();
             protected bool isInitController => eventManager != null;
@@ -38377,7 +37736,7 @@ namespace Oxide.Plugins
             protected virtual bool BlockAnyNonPlayerDamage => false;
             protected float ChaseAttackDistance => 5f;
             protected bool ChaseEnabled => ChaseSettings != null && ChaseSettings.Enable;
-            protected bool isAggressionTime => ChaseSettings != null && UnityEngine.Time.time - _lastAttackedAt < ChaseSettings.TimerAggression;
+            protected bool isAggressionTime => ChaseSettings != null && Time.time - _lastAttackedAt < ChaseSettings.TimerAggression;
             #endregion
 
             #region AbstractMethods
@@ -38464,7 +37823,7 @@ namespace Oxide.Plugins
                     eventManager.AddController(this);
                     StartEventToTimer(eventManager.timerResume);
                     eventManager.timerResume += 5f;
-                    _waitingSince = UnityEngine.Time.time;
+                    _waitingSince = Time.time;
                     InvokeRepeating(InfoEventUpdate, 0f, timerUpdateInfo);
                 }
                 else
@@ -38497,7 +37856,7 @@ namespace Oxide.Plugins
                 if (_shutdown || Host.IsUnloading) return;
                 if (IsInvoking(InvokeStart)) CancelInvoke(InvokeStart);
                 Invoke(InvokeStart, Mathf.Max(0.1f, timer));
-                _waitingSince = UnityEngine.Time.time;
+                _waitingSince = Time.time;
             }
             protected void SetPath(Vector3[] points)
             {
@@ -38553,7 +37912,7 @@ namespace Oxide.Plugins
                     return;
                 }
                 HasEvent = true;
-                _startedAt = UnityEngine.Time.time;
+                _startedAt = Time.time;
                 _retakeAttempts = 0;
                 _retakeRescues = 0;
                 PilotRetakes = 0;
@@ -38736,8 +38095,8 @@ namespace Oxide.Plugins
             private bool CrewReady(CrewNpc bot) => bot == null || !bot.IsAlive() || bot.IsDestroyed || bot.IsInitBot;
             private IEnumerator BoardCrew(EventRun run)
             {
-                float deadline = UnityEngine.Time.time + 5f;
-                while (UnityEngine.Time.time < deadline)
+                float deadline = Time.time + 5f;
+                while (Time.time < deadline)
                 {
                     yield return CoroutineEx.waitForSeconds(0.1f);
                     if (run != CurrentRun || !HasEvent) yield break;
@@ -38785,6 +38144,7 @@ namespace Oxide.Plugins
                 StartRoute();
                 InvokeRepeating(TickEvent, 0.25f, 0.25f);
                 Invoke(CheckEvent, 1f);
+                ShowMapMarker();
                 try
                 {
                     OnEventStarted();
@@ -39079,7 +38439,7 @@ namespace Oxide.Plugins
             {
                 if (!VehicleCore.IsRealPlayer(target) || !HasEvent) return;
                 if (!_targets.Contains(target)) _targets.Add(target);
-                _lastAttackedAt = UnityEngine.Time.time;
+                _lastAttackedAt = Time.time;
                 if (ChaseEnabled && !_chasing && Pilot != null && IsValidChaseTarget(target)) StartChase();
             }
             public bool IsTarget(BaseCombatEntity target) => target is BasePlayer player && _chasing && currentTarget == player;
@@ -39170,7 +38530,7 @@ namespace Oxide.Plugins
             #endregion
 
             #region End
-            public void EndEvent([System.Runtime.CompilerServices.CallerMemberName] string caller = null)
+            public void EndEvent([CallerMemberName] string caller = null)
             {
                 if (!HasEvent)
                 {
@@ -39178,6 +38538,7 @@ namespace Oxide.Plugins
                 }
                 NoteStop(BlackBoxKind.EventEnd, caller);
                 CancelInvokeEvent();
+                HideMapMarker();
                 StopBoarding();
                 if (CanDisableTurretToEndEvent)
                 {
@@ -39210,7 +38571,7 @@ namespace Oxide.Plugins
                         Explosive.Spawn();
                         Explosive.DoStick(vehicle.transform.position + offsetExplosive, Vector3.up, vehicle, null);
                         Explosive.SetFuse(fuseExplosive);
-                        _explosiveAt = UnityEngine.Time.time;
+                        _explosiveAt = Time.time;
                         _detonated.RemoveAll(x => x == null || x.IsDestroyed);
                         _detonated.Add(vehicle);
                         vehicle.Invoke(() =>
@@ -39248,11 +38609,12 @@ namespace Oxide.Plugins
                 }
                 if (eventManager != null) StartEventToTimer(eventManager.Cooldown);
             }
-            public void KillEventImmediate([System.Runtime.CompilerServices.CallerMemberName] string caller = null)
+            public void KillEventImmediate([CallerMemberName] string caller = null)
             {
                 bool hadEvent = HasEvent;
                 NoteStop(hadEvent ? BlackBoxKind.EventRemoved : BlackBoxKind.EventFailed, caller);
                 CancelInvokeEvent();
+                HideMapMarker();
                 StopBoarding();
                 if (CurrentRun != null) CurrentRun.Active = false;
                 Turrets.Clear();
@@ -39346,11 +38708,11 @@ namespace Oxide.Plugins
                 {
                     Vector3 offset = bot.transform.position - center;
                     offset.y = 0f;
-                    float bearing = offset.sqrMagnitude > 0.25f ? Mathf.Atan2(offset.x, offset.z) * Mathf.Rad2Deg : UnityEngine.Random.Range(0f, 360f);
+                    float bearing = offset.sqrMagnitude > 0.25f ? Mathf.Atan2(offset.x, offset.z) * Mathf.Rad2Deg : Random.Range(0f, 360f);
                     bearings.Add(new KeyValuePair<float, CrewNpc>(Mathf.Repeat(bearing, 360f), bot));
                 }
                 bearings.Sort((a, b) => a.Key.CompareTo(b.Key));
-                float[] headings = DisperseHeadings(center, bearings, out int dryRays);
+                float[] headings = DisperseHeadings(center, bearings, out _);
                 int jumpers = 0;
                 foreach (KeyValuePair<float, CrewNpc> pair in bearings)
                     if (pair.Value.IsParachute) jumpers++;
@@ -39389,7 +38751,7 @@ namespace Oxide.Plugins
                         sz += Mathf.Cos(d);
                     }
                     float start = sx * sx + sz * sz > 0.0001f ? Mathf.Atan2(sx, sz) * Mathf.Rad2Deg : bearings[0].Key;
-                    for (int i = 0; i < n; i++) result[i] = start + i * sector + UnityEngine.Random.Range(-0.2f, 0.2f) * sector;
+                    for (int i = 0; i < n; i++) result[i] = start + i * sector + Random.Range(-0.2f, 0.2f) * sector;
                     return result;
                 }
                 int bestRun = 0, bestEnd = 0, run = 0;
@@ -39416,7 +38778,7 @@ namespace Oxide.Plugins
                 }
                 float[] picks = new float[n];
                 for (int k = 0; k < n; k++)
-                    picks[k] = land[Mathf.Min(land.Count - 1, Mathf.FloorToInt((k + 0.5f) * land.Count / n))] + UnityEngine.Random.Range(-0.3f, 0.3f) * rayStep;
+                    picks[k] = land[Mathf.Min(land.Count - 1, Mathf.FloorToInt((k + 0.5f) * land.Count / n))] + Random.Range(-0.3f, 0.3f) * rayStep;
                 int bestShift = 0;
                 float bestCost = float.MaxValue;
                 for (int shift = 0; shift < n; shift++)
@@ -39497,7 +38859,24 @@ namespace Oxide.Plugins
                 CancelInvoke(TickEvent);
                 HasEvent = false;
             }
-            public float GetTimerExplode() => fuseExplosive - (UnityEngine.Time.time - _explosiveAt);
+            private void ShowMapMarker()
+            {
+                MapMarkerSettings settings = GetEventSettings()?.mapMarker;
+                if (settings == null || !settings.enabled || Vehicle == null) return;
+                _mapMarker = settings.Spawn(Vehicle.transform.position, NameEvent);
+                if (settings.refreshRate > 0f) InvokeRepeating(MoveMapMarker, settings.refreshRate, settings.refreshRate);
+            }
+            private void MoveMapMarker()
+            {
+                if (Vehicle != null) _mapMarker?.MoveTo(Vehicle.transform.position);
+            }
+            private void HideMapMarker()
+            {
+                CancelInvoke(MoveMapMarker);
+                _mapMarker?.Remove();
+                _mapMarker = null;
+            }
+            public float GetTimerExplode() => fuseExplosive - (Time.time - _explosiveAt);
             public bool IsInitiator(BasePlayer player) => IsTestController && admin == player;
             #endregion
 
@@ -39683,7 +39062,7 @@ namespace Oxide.Plugins
                     }
                     else if (!HasEvent)
                     {
-                        int dots = (int)((UnityEngine.Time.time - _waitingSince) % 4f);
+                        int dots = (int)((Time.time - _waitingSince) % 4f);
                         testUIInfo.SendInfo($"{NameEvent} #{number} starting{new string('.', dots)}");
                     }
                 }
@@ -39699,7 +39078,7 @@ namespace Oxide.Plugins
                 if (routeMode == RouteMode.Points) text += $"\nRoute: points {path?.Length ?? 0}, distance {CoreEx.Distance(path):0} m, dir {_routeDir}, window {_windowStart}-{_windowEnd}";
                 if (Vehicle != null) text += $"\nVehicle health: {Vehicle.Health():0.0} / {Vehicle.MaxHealth():0.0}\nSpeed: {CoreEx.ToKms(Vehicle.GetSpeed())}";
                 text += $"\nMode: {(_chasing ? "chase" : "route")}";
-                if (ChaseSettings != null && _targets.Count > 0) text += $"\nTimer aggression: {ChaseSettings.TimerAggression - (UnityEngine.Time.time - _lastAttackedAt):0}";
+                if (ChaseSettings != null && _targets.Count > 0) text += $"\nTimer aggression: {ChaseSettings.TimerAggression - (Time.time - _lastAttackedAt):0}";
                 text += $"\nCurrent target: {(currentTarget == null ? "null" : currentTarget.displayName)}";
                 if (currentTarget != null && Vehicle != null) text += $" distance = {Vector3.Distance(Vehicle.transform.position, currentTarget.transform.position):0.0}";
                 if (Pilot != null) text += $"\nPilot: {Pilot.GetType().Name} ({Pilot.Kind}), arrived={Pilot.Arrived}, target={Pilot.HasTarget}";
@@ -39709,7 +39088,7 @@ namespace Oxide.Plugins
                 text += $"\nCrew: driver={(DriverBot != null && DriverBot.IsAlive() ? "alive" : "none")}, companions={CompanionBot.Count}, attackers={CurrentRun?.Attackers.Count ?? 0}";
                 return text;
             }
-            int IDiagnosticsReport.AppendDiagnostics(System.Text.StringBuilder sb)
+            int IDiagnosticsReport.AppendDiagnostics(StringBuilder sb)
             {
                 if (!HasEvent || Vehicle == null)
                 {
@@ -40155,26 +39534,6 @@ namespace Oxide.Plugins
                     return Ground.Deck;
                 return Ground.Ledge;
             }
-            public static string ObstacleAt(Vector3 point)
-            {
-                float ground = TerrainMeta.HeightMap.GetHeight(point);
-                Vector3 probe = new Vector3(point.x, Mathf.Max(point.y, ground) + 0.5f, point.z);
-                int count = Physics.OverlapSphereNonAlloc(probe, 2f, _wideHits, ObstacleMask, QueryTriggerInteraction.Ignore);
-                string name = "slope or water";
-                float best = float.MaxValue;
-                for (int i = 0; i < count; i++)
-                {
-                    Collider collider = _wideHits[i];
-                    _wideHits[i] = null;
-                    if (collider == null || !CoreRoutes.RouteBlocks(collider)) continue;
-                    float distance = (collider.ClosestPointOnBounds(point) - point).sqrMagnitude;
-                    if (distance >= best) continue;
-                    best = distance;
-                    BaseEntity entity = collider.ToBaseEntity();
-                    name = entity != null ? entity.ShortPrefabName : collider.name;
-                }
-                return name;
-            }
             public static bool SolidAt(Vector3 point, GroundProfile profile)
             {
                 float ground = TerrainMeta.HeightMap.GetHeight(point);
@@ -40396,7 +39755,7 @@ namespace Oxide.Plugins
                         continue;
                     into.Add(footprint);
                 }
-                System.Array.Clear(_vehicleGrid, 0, _vehicleGrid.Length);
+                Array.Clear(_vehicleGrid, 0, _vehicleGrid.Length);
             }
             #endregion
         }
@@ -41114,7 +40473,7 @@ namespace Oxide.Plugins
                     Anchor(position, mode, gap);
                     return;
                 }
-                float now = UnityEngine.Time.time, stood = now - _standingSince;
+                float now = Time.time, stood = now - _standingSince;
                 if (stood >= Profile.ReplanAfter && ReplanStanding(position, stood)) return;
                 if (now < _teleportAt) return;
                 TeleportStuck($"made no progress along the route for {stood:0} s", false);
@@ -41128,7 +40487,7 @@ namespace Oxide.Plugins
             private StandMode ModeOf(bool onRoute) => IsChasing ? StandMode.Chase : onRoute ? StandMode.Route : StandMode.OffRoute;
             private void Anchor(Vector3 position, StandMode mode, float gap)
             {
-                _standingSince = UnityEngine.Time.time;
+                _standingSince = Time.time;
                 Rebase(position, mode, gap);
                 _teleportAt = _standingSince + Profile.TeleportAfter;
                 _teleportFails = 0;
@@ -41276,11 +40635,11 @@ namespace Oxide.Plugins
                 TakeLaneSpot(point);
             }
             private bool LaneSpotFree(Vector3 point)
-                => UnityEngine.Time.time - _laneAt >= ReplanRepeatAfter || CoreEx.DistanceFlat(point, _laneSpot) >= ReplanRepeatRadius;
+                => Time.time - _laneAt >= ReplanRepeatAfter || CoreEx.DistanceFlat(point, _laneSpot) >= ReplanRepeatRadius;
             private void TakeLaneSpot(Vector3 point)
             {
                 _laneSpot = point;
-                _laneAt = UnityEngine.Time.time;
+                _laneAt = Time.time;
             }
             private bool ReplanStanding(Vector3 position, float stood)
             {
@@ -41541,7 +40900,7 @@ namespace Oxide.Plugins
                 {
                     return false;
                 }
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 if (++_teleportFails > last)
                 {
                     _teleportFails = 0;
@@ -42026,7 +41385,7 @@ namespace Oxide.Plugins
                     _wetUntil.Clear();
                     _wetCheckAt.Clear();
                 }
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 if (!_wetCheckAt.TryGetValue(player, out float checkAt) || now >= checkAt)
                 {
                     _wetCheckAt[player] = now + ChaseWaterInterval;
@@ -42167,7 +41526,7 @@ namespace Oxide.Plugins
                         _waitSince = -1f;
                         return;
                     }
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     Vector3 position = _owner.Vehicle.transform.position;
                     MonumentInfo here = _owner.IsChasing ? null : TightMonumentAt(position);
                     MonumentInfo zone = here;
@@ -42217,7 +41576,7 @@ namespace Oxide.Plugins
                 private bool Oncoming(MonumentInfo zone, Vector3 heading)
                 {
                     if (!_claims.TryGetValue(zone, out List<Claim> claims)) return false;
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     Claim own = claims.Find(c => c.Owner == _owner);
                     float since = own != null ? own.Since : now;
                     foreach (Claim claim in claims)
@@ -42242,12 +41601,6 @@ namespace Oxide.Plugins
                 {
                     if (_claimed != null && _claims.TryGetValue(_claimed, out List<Claim> claims)) claims.RemoveAll(c => c.Owner == _owner);
                     _claimed = null;
-                }
-                private static string MonumentName(MonumentInfo monument)
-                {
-                    string name = monument.name;
-                    int slash = name.LastIndexOf('/');
-                    return slash >= 0 ? name.Substring(slash + 1) : name;
                 }
             }
 
@@ -42283,7 +41636,7 @@ namespace Oxide.Plugins
                     if (path != null && path.Length > 0)
                     {
                         _spot = path[_owner.RouteDirection > 0 ? path.Length - 1 : 0];
-                        _turnedAt = _awayAt = UnityEngine.Time.time;
+                        _turnedAt = _awayAt = Time.time;
                         _awayBest = 0f;
                     }
                     _waitDone = false;
@@ -42298,7 +41651,7 @@ namespace Oxide.Plugins
                 public void Tick()
                 {
                     if (!(_owner.Pilot is EventGroundPilot pilot) || _owner.Vehicle == null) return;
-                    float now = UnityEngine.Time.time;
+                    float now = Time.time;
                     Vector3 position = _owner.Vehicle.transform.position;
                     Approach at = Locate(position, now);
                     if (at.Left > QueueReach)
@@ -42310,8 +41663,7 @@ namespace Oxide.Plugins
                     }
                     bool stalled = at.Turned && at.Away > FreeDistance && now - _awayAt > StallTime;
                     Claim own = Take(at.Spot, at.Left, at.Away, at.Turned, stalled, now);
-                    BaseGroundEventController<T> first = null;
-                    int rank = at.Turned ? 0 : CountAhead(own, at.Spot, at.Left, position, now, out first);
+                    int rank = at.Turned ? 0 : CountAhead(own, at.Spot, at.Left, position, now);
                     if (rank == 0)
                     {
                         StopWaiting(pilot, true);
@@ -42359,10 +41711,9 @@ namespace Oxide.Plugins
                     if (CoreEx.DistanceFlat(position, at.Spot) <= QueueReach) at.Left = RouteLeft(at.End, position);
                     return at;
                 }
-                private int CountAhead(Claim own, Vector3 spot, float left, Vector3 position, float now, out BaseGroundEventController<T> first)
+                private int CountAhead(Claim own, Vector3 spot, float left, Vector3 position, float now)
                 {
                     int rank = 0;
-                    first = null;
                     float flat = CoreEx.DistanceFlat(position, spot);
                     foreach (Claim claim in _claims)
                     {
@@ -42374,7 +41725,6 @@ namespace Oxide.Plugins
                         }
                         else if (claim.Left > left || (claim.Left == left && claim.Owner.number > _owner.number)) continue;
                         rank++;
-                        if (first == null || claim.Turned) first = claim.Owner;
                     }
                     return rank;
                 }
@@ -42502,7 +41852,7 @@ namespace Oxide.Plugins
                     _of = null;
                     return 0f;
                 }
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 Vector3 position = target.transform.position;
                 if (!ReferenceEquals(target, _of))
                 {
@@ -42620,7 +41970,7 @@ namespace Oxide.Plugins
             }
             protected override void OnReleasing()
             {
-                if (_contacts != null) UnityEngine.Object.Destroy(_contacts);
+                if (_contacts != null) Engine.Object.Destroy(_contacts);
                 _contacts = null;
                 base.OnReleasing();
                 if (_vehicle is GroundVehicle ground && !ground.IsDestroyed && ground.HasFlag(BaseEntity.Flags.On)) ground.engineController?.StopEngine();
@@ -42666,7 +42016,7 @@ namespace Oxide.Plugins
                     if (!(vehicle is Bike) || vehicle.AnyMounted()) return false;
                     body = vehicle.rigidBody;
                 }
-                else if (entity is HotAirBalloon || entity is Drone || entity is Rust.Ai.Gen2.BaseNPC2 || entity is BaseNpc) return false;
+                else if (entity is HotAirBalloon || entity is Drone || entity is BaseNPC2 || entity is BaseNpc) return false;
                 if (body == null || body.isKinematic || body == own) return false;
                 return body.mass <= Mathf.Min(LightMass, ownMass * LightShare);
             }
@@ -42681,7 +42031,7 @@ namespace Oxide.Plugins
                 if (_contacts == null || !RamsLightObjects) return;
                 float ownMass = _vehicle.rigidBody != null ? _vehicle.rigidBody.mass : 0f;
                 if (ownMass < BarrelRamMass) return;
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 float speed = GetSpeed();
                 if (now >= _ramCheckAt)
                 {
@@ -42718,7 +42068,7 @@ namespace Oxide.Plugins
             private void PushTick()
             {
                 if (_contacts == null || _vehicle.rigidBody == null) return;
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 Transform t = _vehicle.transform;
                 Vector3 pos = t.position;
                 if ((pos - _stillFrom).sqrMagnitude > PushStillMove * PushStillMove)
@@ -42760,7 +42110,7 @@ namespace Oxide.Plugins
             private int _escapeSide;
             private float _escapeUntil, _escapeShift;
             private Vector3 _escapePoint;
-            private bool EscapeBias => _escapeSide != 0 && UnityEngine.Time.time < _escapeUntil;
+            private bool EscapeBias => _escapeSide != 0 && Time.time < _escapeUntil;
             private void WatchEscape()
             {
                 if (!EscapeBias) return;
@@ -42772,7 +42122,7 @@ namespace Oxide.Plugins
             protected override void OnReverseAborted()
             {
                 base.OnReverseAborted();
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 if (_plannedReverse <= now) return;
                 _plannedReverse = 0f;
                 RearAborted(now);
@@ -42856,7 +42206,7 @@ namespace Oxide.Plugins
             private bool ShuffleTick()
             {
                 if (!Shuffling) return false;
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 if (!HasTarget)
                 {
                     EndShuffle(now, null);
@@ -42949,7 +42299,7 @@ namespace Oxide.Plugins
                 if (_profile == null || _vehicle == null) return;
                 float cruise = _profile.CruiseSpeed;
                 float slow = Mathf.Min(cruise, Mathf.Max(MinEventSpeed, ObstacleSpeedKmh / 3.6f));
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 if (now >= _senseAt)
                 {
                     _senseAt = now + SenseInterval;
@@ -42972,7 +42322,7 @@ namespace Oxide.Plugins
             {
                 if (!(_vehicle is GroundVehicle vehicle) || vehicle.IsDestroyed || vehicle.engineController == null) return;
                 if (vehicle.HasFlag(BaseEntity.Flags.On)) return;
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 if (now < _engineTryAt) return;
                 _engineTryAt = now + EngineRetryInterval;
                 if (EngineCanStart(vehicle)) vehicle.engineController.FinishStartingEngine();
@@ -43054,7 +42404,7 @@ namespace Oxide.Plugins
             public float SteerClearance => SteerToAim && _own ? Mathf.Min(_ownClear, _noseClear) : Clearance;
             public bool LaneSteering => SteerToAim && _own;
             public float LaneShift => _shiftTarget;
-            public bool LaneBlocked => SteerToAim && UnityEngine.Time.time < _laneBlockedUntil;
+            public bool LaneBlocked => SteerToAim && Time.time < _laneBlockedUntil;
             public float CurveLimit => SteerToAim ? _curveLimit : float.MaxValue;
 
             public void SetRouteMargins(List<Vector2> margins)
@@ -43086,7 +42436,7 @@ namespace Oxide.Plugins
             }
             protected override void SendControl(float throttle, float steerDegrees, bool sharpSteer)
             {
-                if (SteerToAim && LaneSharpSteer && _own && _laneFrame == UnityEngine.Time.frameCount) sharpSteer = Mathf.Abs(_laneHeading) > 25f;
+                if (SteerToAim && LaneSharpSteer && _own && _laneFrame == Time.frameCount) sharpSteer = Mathf.Abs(_laneHeading) > 25f;
                 base.SendControl(throttle, steerDegrees, sharpSteer);
             }
 
@@ -43100,8 +42450,8 @@ namespace Oxide.Plugins
             }
             private float LaneHeadingTick(float fanHeading, float speed)
             {
-                if (_laneFrame == UnityEngine.Time.frameCount) return _own ? _laneHeading : fanHeading;
-                _laneFrame = UnityEngine.Time.frameCount;
+                if (_laneFrame == Time.frameCount) return _own ? _laneHeading : fanHeading;
+                _laneFrame = Time.frameCount;
                 if (_vehicle == null || _profile == null || !AvoidsObstacles || DistanceToEnd < FinalApproach) return NoLine(fanHeading);
                 Vector3 pos = _vehicle.transform.position;
                 Vector3 forward = _vehicle.transform.forward;
@@ -43109,7 +42459,7 @@ namespace Oxide.Plugins
                 if (forward.sqrMagnitude < 0.001f) return NoLine(fanHeading);
                 forward.Normalize();
                 float v = Mathf.Abs(speed);
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 if (Route.Count < 2)
                 {
                     _curveLimit = float.MaxValue;
@@ -43174,7 +42524,7 @@ namespace Oxide.Plugins
             };
             private float BlockedClear(float clear)
             {
-                if (!_blockedHasPoint || UnityEngine.Time.time >= _laneBlockedUntil || _vehicle == null) return clear;
+                if (!_blockedHasPoint || Time.time >= _laneBlockedUntil || _vehicle == null) return clear;
                 Transform vt = _vehicle.transform;
                 Vector3 forward = vt.forward;
                 forward.y = 0f;
@@ -43386,7 +42736,7 @@ namespace Oxide.Plugins
                 _blockedHasPoint = true;
                 _blockedPoint = here.Point;
             }
-            protected override float StuckBeforeReverse => UnityEngine.Time.time < _shuffleGraceUntil ? 1e6f : base.StuckBeforeReverse;
+            protected override float StuckBeforeReverse => Time.time < _shuffleGraceUntil ? 1e6f : base.StuckBeforeReverse;
             public void ResetManeuver()
             {
                 _reverseUntil = 0f;
@@ -43603,7 +42953,7 @@ namespace Oxide.Plugins
             private Vector3 _moversPos;
             private void CollectVehicles(Vector3 pos, float radius, float speed)
             {
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 if (now - _moversAt > MoversRefresh || Vector3.Distance(pos, _moversPos) + radius > _moversRadius)
                 {
                     _moversAt = now;
@@ -43629,7 +42979,7 @@ namespace Oxide.Plugins
                     {
                         int count = BaseEntity.Query.Server.GetInSphere(pos, radius + 30f, _moverBuffer, IsBigMover);
                         for (int i = 0; i < count; i++) _bigMovers.Add(_moverBuffer[i]);
-                        System.Array.Clear(_moverBuffer, 0, _moverBuffer.Length);
+                        Array.Clear(_moverBuffer, 0, _moverBuffer.Length);
                     }
                 }
                 for (int i = 0; i < _bigMovers.Count; i++)
@@ -43840,7 +43190,7 @@ namespace Oxide.Plugins
                 if (other == null || other is TerrainCollider) return;
                 if (GroundChecks.IsRoadMesh(other.name)) return;
                 if (other.ToBaseEntity() is LootContainer barrel && Rammed.Count < 8 && !Rammed.Contains(barrel)) Rammed.Add(barrel);
-                At = UnityEngine.Time.time;
+                At = Time.time;
                 Point = collision.GetContact(0).point;
                 Other = other;
             }
@@ -43934,7 +43284,7 @@ namespace Oxide.Plugins
                     return TightEnd(false);
                 }
                 forward.Normalize();
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 float error = Vector3.SignedAngle(forward, to, Vector3.up);
                 float speed = GetSpeed();
                 float yawRate = body.angularVelocity.y * Mathf.Rad2Deg;
@@ -44114,7 +43464,7 @@ namespace Oxide.Plugins
             private void ResetBaseStall()
             {
                 if (_vehicle == null) return;
-                _stuckSince = UnityEngine.Time.time;
+                _stuckSince = Time.time;
                 _lastPos = _vehicle.transform.position;
                 _reverseUntil = 0f;
             }
@@ -44147,7 +43497,7 @@ namespace Oxide.Plugins
             private bool TightEnd(bool cooldown, string why = null)
             {
                 if (_tight != Tight.None && why != null) HelperVehicles.Note(string.Format("{0}: tight-space maneuver cancelled - {1}", Debug.Id(_bot), why));
-                if (_tight != Tight.None && cooldown) _tightCooldown = UnityEngine.Time.time + TightCooldown;
+                if (_tight != Tight.None && cooldown) _tightCooldown = Time.time + TightCooldown;
                 if (_tight != Tight.None) ResetBaseStall();
                 _tight = Tight.None;
                 _tightConstrained = false;
@@ -44192,7 +43542,7 @@ namespace Oxide.Plugins
             }
             public int RecentGroundings(float seconds)
             {
-                float since = UnityEngine.Time.time - seconds;
+                float since = Time.time - seconds;
                 int count = 0;
                 for (int i = _groundings.Count - 1; i >= 0 && _groundings[i] >= since; i--) count++;
                 return count;
@@ -44237,7 +43587,7 @@ namespace Oxide.Plugins
                 float error = GunAim(Vector3.SignedAngle(forward, to, Vector3.up));
                 float yawRate = body.angularVelocity.y * Mathf.Rad2Deg;
                 float along = Vector3.Dot(body.linearVelocity, _vehicle.transform.forward);
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 float steer = Mathf.Clamp((error - yawRate * PivotLead) / PivotFullSteer, -1f, 1f) * SteerMaxPerFrame;
                 if (_pivoting && distance > PivotMaxRange)
                 {
@@ -44321,7 +43671,7 @@ namespace Oxide.Plugins
                 Vector3 forward = _vehicle.transform.forward;
                 forward.y = 0f;
                 Vector3 spot = position + (forward.sqrMagnitude > 0.001f ? forward.normalized * _profile.HalfLength : Vector3.zero);
-                float now = UnityEngine.Time.time, until = now + ShoalMemory;
+                float now = Time.time, until = now + ShoalMemory;
                 if (now - _aground > 3f)
                 {
                     if (_groundings.Count >= 16) _groundings.RemoveAt(0);
@@ -44347,7 +43697,7 @@ namespace Oxide.Plugins
             private bool NearShoal(Vector3 position, out Vector3 spot)
             {
                 spot = Vector3.zero;
-                float best = ShoalAvoidRange, now = UnityEngine.Time.time;
+                float best = ShoalAvoidRange, now = Time.time;
                 for (int i = 0; i < _shoals.Count; i++)
                 {
                     if (now >= _shoalsUntil[i]) continue;
@@ -44364,7 +43714,7 @@ namespace Oxide.Plugins
                 Vector3 forward = _vehicle.transform.forward;
                 forward.y = 0f;
                 if (forward.sqrMagnitude < 0.001f) return headingError;
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 for (int i = 0; i < _shoals.Count; i++)
                 {
                     if (now >= _shoalsUntil[i]) continue;
@@ -44705,9 +44055,9 @@ namespace Oxide.Plugins
                     float size = Mathf.Min(TerrainMeta.Size.x, TerrainMeta.Size.z) / 2f;
                     for (int i = 0; i < count; i++)
                     {
-                        Vector3 position = UnityEngine.Random.insideUnitSphere * size;
+                        Vector3 position = Random.insideUnitSphere * size;
                         position.y = TerrainMeta.HeightMap.GetHeight(position);
-                        result[i] = new NodeInfo { position = position, radius = UnityEngine.Random.Range(50f, 100f) };
+                        result[i] = new NodeInfo { position = position, radius = Random.Range(50f, 100f) };
                     }
                 }
                 return result;
@@ -44882,7 +44232,7 @@ namespace Oxide.Plugins
                 if (length < 4f || length > MaxLength) yield break;
                 string key = $"{points[a].x:0.0},{points[a].z:0.0}>{points[b].x:0.0},{points[b].z:0.0}#{b - a}/{request.Body:0.00}";
                 foreach (float lane in request.Lanes) key += $"/{lane:0.00}";
-                float now = UnityEngine.Time.realtimeSinceStartup;
+                float now = Time.realtimeSinceStartup;
                 if (_cache.TryGetValue(key, out KeyValuePair<float, Point[][]> cached) && now - cached.Key < CacheTime)
                 {
                     plan.Points = cached.Value;
@@ -44890,7 +44240,7 @@ namespace Oxide.Plugins
                 }
                 IEnumerator building = BuildSection(points, a, b, length, request, plan);
                 while (building.MoveNext()) yield return building.Current;
-                now = UnityEngine.Time.realtimeSinceStartup;
+                now = Time.realtimeSinceStartup;
                 if (_cache.Count >= 64)
                 {
                     List<string> stale = new List<string>();
@@ -45159,14 +44509,14 @@ namespace Oxide.Plugins
             public static readonly float[] Widths = { 40f, 100f, 200f };
             private static readonly float[] WholeMargin = { 200f };
 
-            private static readonly Rust.Ai.Gen2.RustNavMeshPath _navPath = new Rust.Ai.Gen2.RustNavMeshPath();
+            private static readonly RustNavMeshPath _navPath = new RustNavMeshPath();
 
             public static string Describe(Job job)
             {
                 if (job == null) return "-";
                 string time = string.Format("{0} frames, {1:0.0} s, work {2:0} ms, longest step {3:0.0} ms{4}", job.Steps, job.Seconds, job.WorkMs, job.MaxStepMs,
                     job.Queries > 0 ? $" (longest navmesh query {job.NavMaxMs:0.0} ms)" : "");
-                System.Text.StringBuilder text = new System.Text.StringBuilder();
+                StringBuilder text = new StringBuilder();
                 text.Append(job.Queries > 0 ? string.Format("navmesh path {0:0} m ({1} queries, {2})", job.NavLength, job.Queries, job.NavEnd) : job.NavEnd);
                 if (job.NavFound)
                 {
@@ -45191,7 +44541,7 @@ namespace Oxide.Plugins
             {
                 Clock clock = new Clock();
                 clock.Restart();
-                float startedAt = UnityEngine.Time.realtimeSinceStartup;
+                float startedAt = Time.realtimeSinceStartup;
                 Func<Vector3, Vector3, bool> passable = null;
                 if (job.Check != null)
                 {
@@ -45211,8 +44561,8 @@ namespace Oxide.Plugins
                 {
                     job.NavEnd = "";
                     corridor = new List<Vector3> { job.From };
-                    if (!Rust.Ai.Gen2.RustNavMeshHelpers.SamplePosition(job.From, out UnityEngine.AI.NavMeshHit fromHit, SnapRadius, -1)
-                        || !Rust.Ai.Gen2.RustNavMeshHelpers.SamplePosition(job.To, out UnityEngine.AI.NavMeshHit toHit, SnapRadius, -1))
+                    if (!RustNavMeshHelpers.SamplePosition(job.From, out NavMeshHit fromHit, SnapRadius, -1)
+                        || !RustNavMeshHelpers.SamplePosition(job.To, out NavMeshHit toHit, SnapRadius, -1))
                         job.NavEnd = "end off navmesh";
                     else
                     {
@@ -45227,7 +44577,7 @@ namespace Oxide.Plugins
                             }
                             job.Queries++;
                             double queryStart = clock.Ms;
-                            bool queried = Rust.Ai.Gen2.RustNavMeshHelpers.CalculatePath(a, goal, -1, _navPath);
+                            bool queried = RustNavMeshHelpers.CalculatePath(a, goal, -1, _navPath);
                             job.NavMaxMs = Math.Max(job.NavMaxMs, clock.Ms - queryStart);
                             if (!queried) { job.NavEnd = "query failed"; break; }
                             int count = _navPath.corners.Count;
@@ -45236,7 +44586,7 @@ namespace Oxide.Plugins
                                 Vector3 c = _navPath.corners[i].Value;
                                 if (CoreEx.DistanceFlat(c, corridor[corridor.Count - 1]) >= 0.5f) corridor.Add(c);
                             }
-                            if (_navPath.status == UnityEngine.AI.NavMeshPathStatus.PathComplete) { job.NavFound = true; break; }
+                            if (_navPath.status == NavMeshPathStatus.PathComplete) { job.NavFound = true; break; }
                             if (count == 0) { job.NavEnd = "no corners"; break; }
                             Vector3 stop = _navPath.corners[count - 1].Value;
                             if (Vector3.Distance(stop, goal) > Vector3.Distance(a, goal) - ChainMinGain) { job.NavEnd = "dead end"; break; }
@@ -45284,7 +44634,7 @@ namespace Oxide.Plugins
             private static void Finish(Job job, Clock clock, float startedAt)
             {
                 Account(job, clock);
-                job.Seconds = UnityEngine.Time.realtimeSinceStartup - startedAt;
+                job.Seconds = Time.realtimeSinceStartup - startedAt;
             }
 
             private static void Account(Job job, Clock clock)
@@ -45433,15 +44783,15 @@ namespace Oxide.Plugins
             public void OnEngage(BasePlayer target)
             {
                 if (target == null || Settings == null || !Settings.CanMovedToTarget) return;
-                if (UnityEngine.Time.time < _nextEngage) return;
-                _nextEngage = UnityEngine.Time.time + 1f;
+                if (Time.time < _nextEngage) return;
+                _nextEngage = Time.time + 1f;
                 if (Run != null && Run.IsCurrent) Run.Owner.SetTarget(target);
             }
             public void OnAttackedByPlayer(BasePlayer attacker)
             {
                 if (!VehicleCore.IsRealPlayer(attacker)) return;
                 Run?.AddAttacker(attacker);
-                _killTimerStart = UnityEngine.Time.time;
+                _killTimerStart = Time.time;
                 if (Run != null && Run.IsCurrent) Run.Owner.SetTarget(attacker);
             }
             #endregion
@@ -45502,17 +44852,17 @@ namespace Oxide.Plugins
                 float timedKill = Settings?.timedKill ?? 0f;
                 if (timedKill > 0f)
                 {
-                    _killTimerStart = UnityEngine.Time.time;
+                    _killTimerStart = Time.time;
                     if (!IsInvoking(TimerDead)) InvokeRepeating(TimerDead, 1f, 1f);
                 }
             }
             private void TimerDead()
             {
                 if (!HasBot || Settings == null) return;
-                if (UnityEngine.Time.time - _killTimerStart >= Settings.timedKill) KillWithLoot();
+                if (Time.time - _killTimerStart >= Settings.timedKill) KillWithLoot();
             }
             public bool HasTimedKill() => IsInvoking(TimerDead);
-            public float GetTimerKill() => Settings == null ? 0f : Settings.timedKill - (UnityEngine.Time.time - _killTimerStart);
+            public float GetTimerKill() => Settings == null ? 0f : Settings.timedKill - (Time.time - _killTimerStart);
 
             private BaseEntity _leaveEntity;
             private Vector3 _leaveFrom;
@@ -45525,15 +44875,15 @@ namespace Oxide.Plugins
                 _leaveEntity = vehicle;
                 _ownVehicle = vehicle;
                 _leaveFrom = vehicle.transform.position;
-                _leaveUntil = UnityEngine.Time.time + time;
+                _leaveUntil = Time.time + time;
                 _dangerUntil = _leaveUntil;
             }
             public void StopLeave() => _leaveUntil = 0f;
-            public bool WantsLeave => HasBot && UnityEngine.Time.time < _leaveUntil;
+            public bool WantsLeave => HasBot && Time.time < _leaveUntil;
             public bool FarFromDanger => CoreEx.DistanceFlat(transform.position, LeaveFrom) >= CrewLeaveState.SafeDistance - 2f;
             public bool CrossesDanger(Vector3 from, Vector3 to)
             {
-                if (UnityEngine.Time.time >= _dangerUntil) return false;
+                if (Time.time >= _dangerUntil) return false;
                 Vector3 c = LeaveFrom;
                 Vector2 a = new Vector2(from.x, from.z), b = new Vector2(to.x, to.z), p = new Vector2(c.x, c.z);
                 Vector2 ab = b - a;
@@ -45620,8 +44970,8 @@ namespace Oxide.Plugins
                 DisperseBase = DisperseHeading = Mathf.Repeat(heading, 360f);
             }
             public bool HasDisperse => _disperse;
-            public bool WantsDisperse => _disperse && HasBot && UnityEngine.Time.time >= _disperseRetryAt;
-            public void DelayDisperse(float seconds) => _disperseRetryAt = UnityEngine.Time.time + seconds;
+            public bool WantsDisperse => _disperse && HasBot && Time.time >= _disperseRetryAt;
+            public void DelayDisperse(float seconds) => _disperseRetryAt = Time.time + seconds;
             public Vector3 DisperseDirection => Quaternion.Euler(0f, DisperseHeading, 0f) * Vector3.forward;
             public Vector3 LeaveFrom
             {
@@ -45679,12 +45029,12 @@ namespace Oxide.Plugins
             private Vector3 _swimMark;
             private void CheckSwimming(Vector3 position)
             {
-                if (!_onFoot || !IsInWater || IsWading || IsParachute || (brain != null && brain.StateMachine != null && brain.StateMachine.CurrentStateName == "Battle"))
+                if (!_onFoot || !IsInWater || IsWading || IsParachute || InBattle)
                 {
                     _swimSince = -1f;
                     return;
                 }
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 if (_swimSince < 0f)
                 {
                     _swimSince = now;
@@ -45742,8 +45092,7 @@ namespace Oxide.Plugins
             private bool LeaveSafeZone(Vector3 position)
             {
                 IEventController owner = Event;
-                if (owner == null || !owner.CrewLeavesSafeZone || !_onFoot || IsParachute
-                    || (brain != null && brain.StateMachine != null && brain.StateMachine.CurrentStateName == "Battle")) return false;
+                if (owner == null || !owner.CrewLeavesSafeZone || !_onFoot || IsParachute || InBattle) return false;
                 if (!SwimShore(position, out Vector3 point, SafeZoneExitRings)) return false;
                 if (Event != null && Event.CanUseNavMesh) HelperVehicles.MoveBot(this, point);
                 else
@@ -45766,7 +45115,7 @@ namespace Oxide.Plugins
                 {
                     IEventController owner = Event;
                     return owner != null && owner.CrewWalksOutOfSafeZone && HasBot && _onFoot && !isMounted && !IsParachute
-                           && UnityEngine.Time.time >= ZoneExitRetryAt && InSafeZoneNow;
+                           && Time.time >= ZoneExitRetryAt && InSafeZoneNow;
                 }
             }
             private bool WalksOutOfSafeZone(Vector3 position)
@@ -45777,7 +45126,7 @@ namespace Oxide.Plugins
                     _zoneSince = -1f;
                     return false;
                 }
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 float depth = ZoneDepth(position);
                 if (_zoneSince < 0f)
                 {
@@ -45797,7 +45146,7 @@ namespace Oxide.Plugins
                     _zoneDepthAt = now;
                 }
                 if (now - _zoneSince <= ZoneWalkMax && now - _zoneMarkAt <= ZoneWalkStall && now - _zoneDepthAt > ZoneEdgeStall
-                    && WalksFullPathOut(out Vector3 exit))
+                    && WalksFullPathOut(out _))
                 {
                     _zoneDepthAt = now;
                 }
@@ -46220,7 +45569,7 @@ namespace Oxide.Plugins
                 Stop();
                 _variant++;
                 if (Pick(crew)) return ResponseFromUpdateState.NONE;
-                crew.ZoneExitRetryAt = UnityEngine.Time.time + RetryDelay;
+                crew.ZoneExitRetryAt = Time.time + RetryDelay;
                 return ResponseFromUpdateState.Failure;
             }
             private bool Pick(CrewNpc crew)
@@ -46495,7 +45844,7 @@ namespace Oxide.Plugins
                 base.UpdateState(delta);
                 CrewNpc crew = Crew;
                 if (crew == null || !crew.HasBot) return ResponseFromUpdateState.Failure;
-                float now = UnityEngine.Time.time;
+                float now = Time.time;
                 if (_escapeUntil > 0f)
                 {
                     if (now < _escapeUntil && Navigator.Moving && !IsStuck) return ResponseFromUpdateState.NONE;
@@ -46528,8 +45877,8 @@ namespace Oxide.Plugins
                         _moving = false;
                         _failures = 0;
                         crew.DisperseStages++;
-                        crew.DisperseHeading = Mathf.Repeat(crew.DisperseBase + UnityEngine.Random.Range(-20f, 20f), 360f);
-                        _nextPick = now + UnityEngine.Random.Range(1f, 4f);
+                        crew.DisperseHeading = Mathf.Repeat(crew.DisperseBase + Random.Range(-20f, 20f), 360f);
+                        _nextPick = now + Random.Range(1f, 4f);
                         NewPick();
                         return ResponseFromUpdateState.NONE;
                     }
@@ -46541,7 +45890,7 @@ namespace Oxide.Plugins
                         _moving = false;
                         if (++_failures >= MaxFailures) return GiveUp(crew, "stages cannot be completed");
                         if (water && AwayFromWater(crew.transform.position, out float away)) crew.DisperseHeading = away;
-                        else crew.DisperseHeading = Mathf.Repeat(crew.DisperseHeading + (UnityEngine.Random.value < 0.5f ? -1f : 1f) * UnityEngine.Random.Range(60f, 100f), 360f);
+                        else crew.DisperseHeading = Mathf.Repeat(crew.DisperseHeading + (Random.value < 0.5f ? -1f : 1f) * Random.Range(60f, 100f), 360f);
                         _nextPick = now + 3f;
                         NewPick();
                     }
@@ -46773,8 +46122,8 @@ namespace Oxide.Plugins
             {
                 _try = 0;
                 _pass = 0;
-                System.Array.Clear(_rejects, 0, _rejects.Length);
-                _length = UnityEngine.Random.Range(StageMin, StageMax);
+                Array.Clear(_rejects, 0, _rejects.Length);
+                _length = Random.Range(StageMin, StageMax);
                 _layerChecks = LayerChecksPerPick;
                 _onLayer = Owner != null && Navigator != null && Navigator.IsOnLayerSurface(Owner.transform.position);
             }
@@ -46829,7 +46178,7 @@ namespace Oxide.Plugins
             }
             private string RejectSummary()
             {
-                System.Text.StringBuilder sb = new System.Text.StringBuilder();
+                StringBuilder sb = new StringBuilder();
                 for (int i = 0; i < _rejects.Length; i++)
                 {
                     if (_rejects[i] == 0) continue;
@@ -47687,7 +47036,7 @@ namespace Oxide.Plugins
                 CrewSettings result = hasFile ? FromConfigFile(configs) : null;
                 if (result != null)
                 {
-                    DateTime changed = System.IO.File.GetLastWriteTime(System.IO.Path.Combine(Interface.Oxide.ConfigDirectory, ConfigFileName + ".json"));
+                    DateTime changed = File.GetLastWriteTime(System.IO.Path.Combine(Interface.Oxide.ConfigDirectory, ConfigFileName + ".json"));
                     source = string.Format("config/DriverController.json of {0:yyyy-MM-dd HH:mm}", changed);
                     return result;
                 }
@@ -47767,7 +47116,7 @@ namespace Oxide.Plugins
                 try
                 {
                     if (!configs.ExistsDatafile(name)) return null;
-                    return configs.ReadObject<Newtonsoft.Json.Linq.JObject>(name)[RU ? CrewSettings.JsonKeyRu : CrewSettings.JsonKeyEn]?.ToObject<CrewSettings>();
+                    return configs.ReadObject<JObject>(name)[RU ? CrewSettings.JsonKeyRu : CrewSettings.JsonKeyEn]?.ToObject<CrewSettings>();
                 }
                 catch (Exception ex)
                 {
@@ -47951,11 +47300,11 @@ namespace Oxide.Plugins
                 try
                 {
                     string source = plugin.Config.Filename;
-                    if (string.IsNullOrEmpty(source) || !System.IO.File.Exists(source)) return null;
+                    if (string.IsNullOrEmpty(source) || !File.Exists(source)) return null;
                     string folder = System.IO.Path.Combine(Interface.Oxide.DataDirectory, plugin.Name, "ReserveConfig");
-                    System.IO.Directory.CreateDirectory(folder);
+                    Directory.CreateDirectory(folder);
                     string target = System.IO.Path.Combine(folder, string.Format("config_backup_{0:yyyyMMdd_HHmmss}.json", DateTime.Now));
-                    System.IO.File.Copy(source, target, true);
+                    File.Copy(source, target, true);
                     return target;
                 }
                 catch (Exception ex)
@@ -48125,6 +47474,21 @@ namespace Oxide.Plugins
             [JsonProperty(RU ? "Уничтожать события этого плагина, если включается пауза?" : "Destroy events of this plugin when pause is enabled?", Order = order + 70)]
             public bool destroyEventsFromPause = true;
 
+            [JsonProperty(RU ? "Название события" : "Event name", Order = order + 80)]
+            public string NameEvent;
+            [JsonProperty(RU ? "Название события для маркера" : "Event name for the marker")]
+            private string NameEventOld { set => NameEvent ??= value; }
+
+            [JsonProperty(RU ? "Отладочные подписи событий: цвет текста" : "Debug event labels: text color", Order = order + 81)]
+            public UIColor labelColor = UIColor.green(1f);
+
+            [JsonProperty(RU ? "Отладочные подписи событий: размер текста (8 - 50)" : "Debug event labels: text size (8 - 50)", Order = order + 82)]
+            private int labelSize = 16;
+            [JsonIgnore] public int LabelSize => Mathf.Clamp(labelSize, 8, 50);
+
+            [JsonProperty(RU ? "Маркер на карте" : "Map marker settings", Order = order + 90)]
+            public MapMarkerSettings mapMarker = new();
+
             public struct ConvoyPluginSetup
             {
                 [JsonProperty(RU ? "Ставить на паузу события, при запуске Convoy?" : "Pause events when Convoy starts?")]
@@ -48134,6 +47498,129 @@ namespace Oxide.Plugins
                 {
                     CanPause = canPause;
                 }
+            }
+        }
+        public class MapMarkerSettings
+        {
+            [JsonProperty(RU ? "Включить маркер на карте?" : "Enable map marker?")]
+            public bool enabled = false;
+
+            [JsonProperty(RU ? "Отображаемое имя (используйте {name} для имени события)" : "Display name (use {name} for event name)")]
+            public string displayName = "{name}";
+
+            [JsonProperty(RU ? "Частота обновления позиции (сек)" : "Refresh rate (sec)")]
+            public float refreshRate = 1f;
+
+            [JsonProperty(RU ? "Радиус" : "Radius")]
+            public float radius = 0.2f;
+
+            [JsonProperty(RU ? "Цвет 1" : "Color 1")]
+            public string color1 = "#D53E0F";
+
+            [JsonProperty(RU ? "Цвет 2" : "Color 2")]
+            public string color2 = "#9B0F06";
+
+            [JsonProperty(RU ? "Прозрачность" : "Alpha")]
+            public float alpha = 0.75f;
+
+            public MapLabel Spawn(Vector3 position, string eventName)
+            {
+                ColorUtility.TryParseHtmlString(color1, out Color main);
+                ColorUtility.TryParseHtmlString(color2, out Color outline);
+                return MapLabel.Create(position, (displayName ?? "{name}").Replace("{name}", eventName), radius, main, outline, alpha);
+            }
+        }
+        public sealed class MapLabel
+        {
+            private static readonly Dictionary<BaseNetworkable, MapLabel> _private = new();
+            private readonly Func<BasePlayer, bool> _visibleTo;
+            private VendingMachineMapMarker _label;
+            private MapMarkerGenericRadius _circle;
+
+            private MapLabel(Func<BasePlayer, bool> visibleTo) => _visibleTo = visibleTo;
+
+            public static MapLabel Create(Vector3 position, string text, float radius, Color color1, Color color2, float alpha, Func<BasePlayer, bool> visibleTo = null)
+            {
+                MapLabel marker = new(visibleTo);
+                marker.Place(position, text, radius, color1, color2, alpha);
+                return marker;
+            }
+
+            private void Place(Vector3 position, string text, float radius, Color color1, Color color2, float alpha)
+            {
+                _label = GameManager.server.CreateEntity("assets/prefabs/deployable/vendingmachine/vending_mapmarker.prefab", position) as VendingMachineMapMarker;
+                if (_label != null)
+                {
+                    _label.markerShopName = text;
+                    _label.enableSaving = false;
+                    _label.enabled = false;
+                    Restrict(_label);
+                    _label.Spawn();
+                }
+                _circle = GameManager.server.CreateEntity("assets/prefabs/tools/map/genericradiusmarker.prefab", position) as MapMarkerGenericRadius;
+                if (_circle != null)
+                {
+                    _circle.color1 = color1;
+                    _circle.color2 = color2;
+                    _circle.radius = radius;
+                    _circle.alpha = alpha;
+                    _circle.enableSaving = false;
+                    Restrict(_circle);
+                    _circle.Spawn();
+                    _circle.SendUpdate();
+                }
+            }
+
+            private void Restrict(MapMarker marker)
+            {
+                if (_visibleTo == null) return;
+                marker.appType = ProtoBuf.AppMarkerType.Undefined;
+                if (_private.Count == 0) Instance?.Subscribe(nameof(CanNetworkTo));
+                _private[marker] = this;
+            }
+
+            public void MoveTo(Vector3 position)
+            {
+                BaseEntity anchor = _circle != null ? _circle : _label;
+                if (anchor == null || (anchor.transform.position - position).sqrMagnitude < 1f) return;
+                if (_label != null)
+                {
+                    _label.transform.position = position;
+                    _label.SendNetworkUpdate();
+                }
+                if (_circle != null)
+                {
+                    _circle.transform.position = position;
+                    _circle.SendUpdate();
+                    _circle.SendNetworkUpdate();
+                }
+            }
+
+            public void Refresh()
+            {
+                if (_label != null && !_label.IsDestroyed) _label.SendNetworkUpdate();
+                if (_circle != null && !_circle.IsDestroyed)
+                {
+                    _circle.SendNetworkUpdate();
+                    _circle.SendUpdate();
+                }
+            }
+
+            public void Remove()
+            {
+                if (_label != null) _private.Remove(_label);
+                if (_circle != null) _private.Remove(_circle);
+                if (_private.Count == 0) Instance?.Unsubscribe(nameof(CanNetworkTo));
+                if (_label.IsValid() && !_label.IsDestroyed) _label.Kill();
+                if (_circle.IsValid() && !_circle.IsDestroyed) _circle.Kill();
+                _label = null;
+                _circle = null;
+            }
+
+            internal static object CanNetworkTo(BaseNetworkable entity, BasePlayer target)
+            {
+                if (entity == null || !_private.TryGetValue(entity, out MapLabel marker)) return null;
+                return target != null && marker._visibleTo(target) ? null : (object)false;
             }
         }
         public class DriverSettings : CompanionSettings { }
@@ -48426,7 +47913,7 @@ namespace Oxide.Plugins
                 var b = byte.Parse(str.Substring(4, 2), System.Globalization.NumberStyles.HexNumber);
                 var a = byte.Parse(str.Substring(6, 2), System.Globalization.NumberStyles.HexNumber);
 
-                UnityEngine.Color color = new Color32(r, g, b, a);
+                Color color = new Color32(r, g, b, a);
 
                 return string.Format("{0:F2} {1:F2} {2:F2} {3:F2}", color.r, color.g, color.b, color.a);
             }
@@ -49588,6 +49075,13 @@ namespace Oxide.Plugins
 
             public static int MoveItem(Item item, ItemContainer target, int amount = int.MaxValue) => Move(item, amount, target, null);
 
+            public static bool IsGatherTool(BaseEntity held, bool forTree)
+            {
+                if (held is not BaseMelee melee || melee.gathering == null) return false;
+                float tree = melee.gathering.Tree.gatherDamage, ore = melee.gathering.Ore.gatherDamage;
+                return forTree ? tree > 0f && ore <= 0f : ore > 0f && tree <= 0f;
+            }
+
             public static int CountOnBot(BaseCustomNpc bot, int itemId)
             {
                 if (bot?.inventory == null) return 0;
@@ -49653,7 +49147,7 @@ namespace Oxide.Plugins
 
             public HeldEntity HeldEntity => Held?.GetHeldEntity() as HeldEntity;
 
-            public bool IsReady => UnityEngine.Time.realtimeSinceStartup >= _readyAt;
+            public bool IsReady => Time.realtimeSinceStartup >= _readyAt;
 
             public bool Hold(BaseCustomNpc bot, ItemDefinition def, bool create)
             {
@@ -49665,11 +49159,7 @@ namespace Oxide.Plugins
                     if (bot.GetActiveItem() != held) Equip(bot, held);
                     return true;
                 }
-                if (!_borrowed)
-                {
-                    _borrowed = true;
-                    _previousActive = bot.GetActiveItem()?.uid ?? default;
-                }
+                Borrow(bot);
                 PutAway(bot);
                 Item item = belt.FindItemByItemID(def.itemid);
                 if (item == null)
@@ -49684,7 +49174,7 @@ namespace Oxide.Plugins
                         item.text = CreatedMark;
                         created = true;
                     }
-                    if (!PutInBelt(bot, belt, main, item))
+                    if (!PutInBelt(belt, main, item))
                     {
                         if (created) item.Remove();
                         return false;
@@ -49694,6 +49184,31 @@ namespace Oxide.Plugins
                 _held = item;
                 Equip(bot, item);
                 return true;
+            }
+
+            public bool Hold(BaseCustomNpc bot, Item item)
+            {
+                ItemContainer belt = bot?.inventory?.containerBelt, main = bot?.inventory?.containerMain;
+                if (item == null || belt == null || main == null) return false;
+                if (Held == item && item.parent == belt)
+                {
+                    if (bot.GetActiveItem() != item) Equip(bot, item);
+                    return true;
+                }
+                Borrow(bot);
+                PutAway(bot);
+                if (item.parent == main && !PutInBelt(belt, main, item)) return false;
+                if (item.parent != belt) return false;
+                _held = item;
+                Equip(bot, item);
+                return true;
+            }
+
+            private void Borrow(BaseCustomNpc bot)
+            {
+                if (_borrowed) return;
+                _borrowed = true;
+                _previousActive = bot.GetActiveItem()?.uid ?? default;
             }
 
             public void Release(BaseCustomNpc bot)
@@ -49737,10 +49252,10 @@ namespace Oxide.Plugins
             private void Equip(BaseCustomNpc bot, Item item)
             {
                 bot.EquipWeapon(item.position, false);
-                _readyAt = UnityEngine.Time.realtimeSinceStartup + DrawSeconds;
+                _readyAt = Time.realtimeSinceStartup + DrawSeconds;
             }
 
-            private bool PutInBelt(BaseCustomNpc bot, ItemContainer belt, ItemContainer main, Item item)
+            private bool PutInBelt(ItemContainer belt, ItemContainer main, Item item)
             {
                 for (int free = 0; free < belt.capacity; free++)
                     if (belt.GetSlot(free) == null) return item.MoveToContainer(belt, free, false);
@@ -50082,6 +49597,13 @@ namespace Oxide.Plugins
             public static bool InReach(BaseCustomNpc medic, BasePlayer patient) =>
                 medic != null && patient != null && (patient.transform.position - medic.transform.position).sqrMagnitude < Reach * Reach;
 
+            private const float AttendHold = 1f;
+
+            public static void Attend(BasePlayer patient)
+            {
+                if (patient is BaseCustomNpc bot) bot.AttendedUntil = Time.time + AttendHold;
+            }
+
             public static bool Revive(BaseCustomNpc medic, BasePlayer patient)
             {
                 if (!NeedsRevive(patient) || !InReach(medic, patient)) return false;
@@ -50188,7 +49710,7 @@ namespace Oxide.Plugins
                         BaseProjectile weapon = turret.GetAttachedWeapon();
                         if (weapon?.primaryMagazine == null || turret.inventory == null) return false;
                         ammo = weapon.primaryMagazine.ammoType;
-                        loaded = turret.GetTotalAmmo();
+                        loaded = turret.GetTotalAmmo() + weapon.primaryMagazine.contents;
                         return ammo != null;
                     case GunTrap trap:
                         ammo = trap.ammoType;
@@ -50240,7 +49762,7 @@ namespace Oxide.Plugins
 }
 namespace Oxide.Plugins.NPCsControllerEx
 {
-    using Color = UnityEngine.Color;
+    using Color = Engine.Color;
     using IAIPathNode = Oxide.Plugins.NPCsController.IAIPathNode;
     using NodeHint = Oxide.Plugins.NPCsController.NodeHint;
 
@@ -50276,13 +49798,13 @@ namespace Oxide.Plugins.NPCsControllerEx
         public static bool SampleNavTyped(Vector3 position, float radius, int agentTypeID, int areaMask, out Vector3 onMesh)
         {
             onMesh = position;
-            if(!Rust.Ai.Gen2.RustNavMeshHelpers.SamplePosition(position, out NavMeshHit hit, radius, areaMask)) return false;
+            if(!RustNavMeshHelpers.SamplePosition(position, out NavMeshHit hit, radius, areaMask)) return false;
             onMesh = hit.position;
             return true;
         }
 
         public static bool CalculateNavPathTyped(Vector3 from, Vector3 to, int agentTypeID, int areaMask, RustNavMeshPath path)
-            => Rust.Ai.Gen2.RustNavMeshHelpers.CalculatePath(from, to, areaMask, path);
+            => RustNavMeshHelpers.CalculatePath(from, to, areaMask, path);
 
         public static bool NavPathCompleteTyped(Vector3 from, Vector3 to, float sampleRadius, int agentTypeID, int areaMask)
         {
@@ -50307,7 +49829,7 @@ namespace Oxide.Plugins.NPCsControllerEx
                 float z = Random.Range(-size.z, size.z);
                 Vector3 position = new Vector3(x, 0, z);
                 ToGroundPoint(ref position);
-                if (Rust.Ai.Gen2.RustNavMeshHelpers.SamplePosition(position, out var hit, 1f, areaMask))
+                if (RustNavMeshHelpers.SamplePosition(position, out var hit, 1f, areaMask))
                 {
                     position = hit.position;
                 }
@@ -50449,7 +49971,7 @@ namespace Oxide.Plugins.NPCsControllerEx
             terrainY = TerrainMeta.HeightMap.GetHeight(position);
             if (position.y < terrainY - maxUnderTerrain) return RestorePositionCheck.UnderTerrain;
             int areaMask = 1 << NavMesh.GetAreaFromName("Walkable");
-            if (!Rust.Ai.Gen2.RustNavMeshHelpers.SamplePosition(position, out _, navRadius, areaMask)) return RestorePositionCheck.NoNavmesh;
+            if (!RustNavMeshHelpers.SamplePosition(position, out _, navRadius, areaMask)) return RestorePositionCheck.NoNavmesh;
             if (!IsConnectedToWorld(position, NPCsController.BaseCustomNpc.NavAgentTypeID)) return RestorePositionCheck.Isolated;
             return RestorePositionCheck.Ok;
         }
@@ -50516,11 +50038,11 @@ namespace Oxide.Plugins.NPCsControllerEx
             }
 
             private readonly HashSet<IAIPathNode> _linked = new();
-            private List<Oxide.Plugins.NPCsController.PathEdge> _edges;
+            private List<NPCsController.PathEdge> _edges;
             public Vector3 Position => position;
             public bool Straightaway => false;
             public IEnumerable<IAIPathNode> Linked => _linked;
-            public IEnumerable<Oxide.Plugins.NPCsController.PathEdge> Edges => _edges ?? (IEnumerable<Oxide.Plugins.NPCsController.PathEdge>)System.Array.Empty<Oxide.Plugins.NPCsController.PathEdge>();
+            public IEnumerable<NPCsController.PathEdge> Edges => _edges ?? (IEnumerable<NPCsController.PathEdge>)Array.Empty<NPCsController.PathEdge>();
 
             public Door LinkedDoor { get; set; }
             public PressButton LinkedButton { get; set; }
@@ -50532,25 +50054,11 @@ namespace Oxide.Plugins.NPCsControllerEx
                 _linked.Add(link);
             }
 
-            public void AddEdge(Oxide.Plugins.NPCsController.PathEdge edge)
+            public void AddEdge(NPCsController.PathEdge edge)
             {
                 if (edge.Target == null) return;
-                _edges ??= new List<Oxide.Plugins.NPCsController.PathEdge>();
+                _edges ??= new List<NPCsController.PathEdge>();
                 _edges.Add(edge);
-            }
-
-            public bool RemoveEdge(IAIPathNode target)
-            {
-                if (_edges == null || target == null) return false;
-                for (int i = 0; i < _edges.Count; i++)
-                {
-                    if (ReferenceEquals(_edges[i].Target, target))
-                    {
-                        _edges.RemoveAt(i);
-                        return true;
-                    }
-                }
-                return false;
             }
 
             public bool IsValid()
@@ -50682,25 +50190,6 @@ namespace Oxide.Plugins.NPCsControllerEx
                 if (Contains(area, point, extra) && IsTurretActive(area.Turret)) return true;
             }
             return false;
-        }
-
-        public static AutoTurret FindTurretInRange(Vector3 point, out float distance)
-        {
-            Refresh();
-            distance = 0f;
-            AutoTurret best = null;
-            float bestSqr = float.MaxValue;
-            for (int i = 0; i < _turrets.Count; i++)
-            {
-                Zone area = _turrets[i];
-                if (!Contains(area, point, 0f) || !IsTurretActive(area.Turret)) continue;
-                float sqr = (point - area.Center).sqrMagnitude;
-                if (sqr >= bestSqr) continue;
-                bestSqr = sqr;
-                best = area.Turret;
-            }
-            if (best != null) distance = Mathf.Sqrt(bestSqr);
-            return best;
         }
 
         public static void NoteTurret(AutoTurret turret)
@@ -50942,7 +50431,7 @@ namespace Oxide.Plugins.NPCsControllerEx
         {
             List<TriggerSafeZone> source = TriggerSafeZone.allSafeZones;
             int count = source != null ? source.Count : 0;
-            float now = UnityEngine.Time.time;
+            float now = Time.time;
             bool sourceChanged = count != _sourceCount;
             if (sourceChanged || now >= _nextTurretRefresh)
             {
@@ -51192,7 +50681,6 @@ namespace Oxide.Plugins.NPCsControllerEx
         private struct Entry
         {
             public CollectibleEntity Entity;
-            public Vector3 Position;
         }
 
         private static Dictionary<long, List<Entry>> _cells;
@@ -51254,7 +50742,7 @@ namespace Oxide.Plugins.NPCsControllerEx
             Vector3 position = entity.transform.position;
             long key = Key(Cell(position.x), Cell(position.z));
             if (!_cells.TryGetValue(key, out List<Entry> cell)) _cells[key] = cell = new List<Entry>();
-            cell.Add(new Entry { Entity = entity, Position = position });
+            cell.Add(new Entry { Entity = entity });
             _cellOf[entity] = key;
         }
 
@@ -51281,7 +50769,7 @@ namespace Oxide.Plugins.NPCsControllerEx
         public static bool TryGetCurrentAITarget(this BaseNPC2 npc, out BaseEntity target)
         {
             target = null;
-            Rust.Ai.Gen2.SenseComponent sense = npc.GetComponent<Rust.Ai.Gen2.SenseComponent>();
+            SenseComponent sense = npc.GetComponent<SenseComponent>();
             return sense != null && sense.FindTarget(out target);
         }
 
@@ -51312,17 +50800,9 @@ namespace Oxide.Plugins.NPCsControllerEx
         {
             return fsm != null && fsm.IsValid;
         }
-        public static bool IsValid(this NPCsController.BaseBrainCustomNpc brain)
-        {
-            return brain != null && brain.baseEntity.IsValid() && brain.baseEntity.IsInitBot;
-        }
         public static bool IsValid(this NPCsController.FSM.IStatePlayerNpc state)
         {
             return state != null && state.IsValid;
-        }
-        public static bool IsValid(this NPCsController.INavigator navigator)
-        {
-            return navigator != null;
         }
         public static bool CanSeePlayerEnemy(this BasePlayer player, BasePlayer target, int layerMask, float radius = 0.02f, float maxDistance = 200f)
             => player.CanSeePlayerEnemy(target, layerMask, out _, radius, maxDistance);
@@ -51368,7 +50848,7 @@ namespace Oxide.Plugins.NPCsControllerEx
             return Vector3.Angle(entityForward, toTarget) <= fieldOfViewAngleDegrees * 0.5f;
         }
         public static bool IsPlayerLivestock(this BaseEntity entity) =>
-            entity is Rust.Ai.Gen2.LivestockAnimal livestock
+            entity is LivestockAnimal livestock
             && (livestock.OwnerID != 0
                 || (livestock.BestFamiliarity(out ulong trusted) >= ConVar.Livestock.trustToLead && trusted != 0)
                 || !livestock.IsPopulationSpawn());
@@ -51633,6 +51113,12 @@ namespace Oxide.Plugins.NPCsControllerEx
             }, sourceToken.Token);
         }
 
+        public static void Start(Func<Task> action)
+        {
+            action().ContinueWith(t => Interface.Oxide.NextTick(() => Debug.LogError("PluginTask.Start: exception: {0}", t.Exception.GetBaseException())),
+                TaskContinuationOptions.OnlyOnFaulted);
+        }
+
         public static Task Run(Func<Task> action, CancellationTokenSource sourceToken)
         {
             if (sourceToken == null || tokensSource == null) return Task.CompletedTask;
@@ -51720,13 +51206,6 @@ namespace Oxide.Plugins.NPCsControllerEx
         public static void LogWarning(string message, params object[] args) => LogMessage(NamePlugin, TypeDebug.LogWarning, message, args);
         public static void LogWarning<T>(string message, params object[] args) => LogMessage(typeof(T).FullName, TypeDebug.LogWarning, message, args);
 
-        public static float GetTimeMethod(UnityAction action)
-        {
-            TimeSince timer = 0;
-            action?.Invoke();
-            return timer.TotalMilliseconds;
-        }
-
         #region Visualization Methods (3D Debug Drawing)
         public static int DdrawBudgetPerSecond = 250;
 
@@ -51741,7 +51220,7 @@ namespace Oxide.Plugins.NPCsControllerEx
 
         private static DdrawWindow GetDdrawWindow(ulong id)
         {
-            float now = UnityEngine.Time.realtimeSinceStartup;
+            float now = Time.realtimeSinceStartup;
             if (!_ddrawWindows.TryGetValue(id, out DdrawWindow w))
             {
                 w = new DdrawWindow();
@@ -51783,8 +51262,6 @@ namespace Oxide.Plugins.NPCsControllerEx
         { if (!TakeDrawSlot(player)) return; player.SendConsoleCommand("ddraw.line", duration, color, start, end, distanceFade, zTest); }
         public static void DrawSphere(BasePlayer player, float duration, Color color, Vector3 position, float radius = 0.5f, float distanceFade = 0)
         { if (!TakeDrawSlot(player)) return; player.SendConsoleCommand("ddraw.sphere", duration, color, position, radius, distanceFade); }
-        public static void DrawCapsule(BasePlayer player, float duration, Color color, Vector3 position, Vector3 rotation, float radius = 0.5f, float height = 2f, float distanceFade = 0)
-        { if (!TakeDrawSlot(player)) return; player.SendConsoleCommand("ddraw.capsule", duration, color, position, rotation, radius, height, distanceFade); }
         public static void DrawBox(BasePlayer player, float duration, Color color, Vector3 position, Vector3 size, Vector3 rotation, float distanceFade = 0, bool zTest = false)
         { if (!TakeDrawSlot(player)) return; player.SendConsoleCommand("ddraw.box", duration, color, position, size, rotation, distanceFade, zTest); }
         #endregion
@@ -51797,17 +51274,17 @@ namespace Oxide.Plugins.NPCsControllerEx
                 if (formatted.IndexOf(_filter, StringComparison.OrdinalIgnoreCase) < 0) return;
                 switch (typeDebug)
                 {
-                    case TypeDebug.Log: UnityEngine.Debug.Log($"[{namePlugin} Log]: " + formatted); break;
-                    case TypeDebug.Test: UnityEngine.Debug.LogWarning($"[{namePlugin} Test log]: " + formatted); break;
+                    case TypeDebug.Log: break;
+                    case TypeDebug.Test: Engine.Debug.LogWarning($"[{namePlugin} Test log]: " + formatted); break;
                 }
                 return;
             }
             switch (typeDebug)
             {
-                case TypeDebug.Log: UnityEngine.Debug.Log($"[{namePlugin} Log]: " + string.Format(message, args)); break;
-                case TypeDebug.LogError: UnityEngine.Debug.LogError($"[{namePlugin} Error]: " + string.Format(message, args)); break;
-                case TypeDebug.LogWarning: UnityEngine.Debug.LogWarning($"[{namePlugin} Warning]: " + string.Format(message, args)); break;
-                case TypeDebug.Test: UnityEngine.Debug.LogWarning($"[{namePlugin} Test log]: " + string.Format(message, args)); break;
+                case TypeDebug.Log: break;
+                case TypeDebug.LogError: Engine.Debug.LogError($"[{namePlugin} Error]: " + string.Format(message, args)); break;
+                case TypeDebug.LogWarning: Engine.Debug.LogWarning($"[{namePlugin} Warning]: " + string.Format(message, args)); break;
+                case TypeDebug.Test: Engine.Debug.LogWarning($"[{namePlugin} Test log]: " + string.Format(message, args)); break;
             }
         }
 
@@ -51832,7 +51309,7 @@ namespace Oxide.Plugins.NPCsControllerEx
     }
     public static class PooledCollection
     {
-        public static void ClearAllPooledCollection<T>(this T plugin, out string response, bool ruResponse = false) where T : Oxide.Core.Plugins.Plugin
+        public static void ClearAllPooledCollection<T>(this T plugin, out string response, bool ruResponse = false) where T : Plugin
         {
             var allNestedTypes = GetAllNestedTypes(plugin.GetType());
 

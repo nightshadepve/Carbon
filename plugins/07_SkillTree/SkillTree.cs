@@ -16,10 +16,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Reflection;
 using System.Text;
-using System.Xml.Linq;
 using UnityEngine;
 using UnityEngine.Tilemaps;
 using WebSocketSharp;
@@ -47,30 +45,14 @@ using static Oxide.Plugins.SkillTree.Configuration.WipeUpdate;
  */
 
 
-/* 1.8.3
- * Added a setting to stop the ultimate messages being sent when a player connects. They are still sent when an ultimate is first unlocked and when a player toggles one, and the default is to keep sending them on connect.
- * Respecs and profiles can now be paid for with scrap or the custom currency item inside a worn backpack, to match the December Rust update.
- * Fixed profiles being created or swapped for free when the respec payment failed.
- * Respec costs that are not whole numbers are now rounded up for every currency except Economics. They used to round to the nearest whole number when charged, so a cost of 0.5 was free.
- * Fixed respecs being free when the respec currency in the config is misspelled. They are now refused, and a warning is printed when the plugin loads.
- */
-
-/* 1.8.2
- * Added the 30 teas that were missing from the Tea Looter drop table, so the creamy and milky variants and the cooling, warming, harvesting and crafting teas can now drop. Existing configs keep their own weights and only gain the entries they did not have. Set a tea to 0 to stop it dropping.
- * Added a Teas xp source: a dictionary of tea shortname to xp, covering all 52 teas in the game, each defaulting to 0 so nothing changes until a server sets a value. The list is written to the config on the first load of this version. Setting any tea above 0 keeps the consume hook subscribed for as long as it is needed; leaving them all at 0 costs nothing.
- * Fixed granting or revoking a skilltree permission on a large group locking the server up for a long time. Updating a group walked every user that had ever joined, and the pending list was checked with Contains before each add, so the cost grew with the square of the group size. Only connected players could ever be updated, so the group is now walked through the online players and the pending list is a set. Reported with timings by a server owner on a 50k member default group.
- * Fixed Impatient Rancher having no usable effect since the November livestock update. It shortened the single timer that was running when you harvested, but the new system regrows each stored milking or fleece quadrant on its own clock at the full interval, and reports that full interval to the client, so the reduction was invisible. It now scales the cow's milk interval and the sheep's shear interval for the animal's owner, so every charge regrows faster and the time shown on the animal matches.
- * Replaced the "Exclude critters from animal tracking" setting with a blacklist of short prefab names that the tracking perk will ignore. It defaults to the critters that setting used to cover (rabbit, squirrel, frog, crabs, crab_single, seaturtle, jellyfish) and is populated on the first load of this version.
- * Fixed the Bee Keeper skill not preventing bee damage. A bee swarm deals mostly Bite damage with a small BeeSting component, so the majority damage type is Bite and the skill was never consulted. Bee damage is now detected by the presence of BeeSting damage, the same way the game detects it.
- * Removed the admin flag toggle that was used to display ddraw text for the mining, skinning (stag), raiding and sonar ultimates, the forager, trap spotter and loot spotter perks, and sixth sense. ddraw no longer requires the client to hold the admin flag, and the repeated flag changes could crash nearby players' clients.
- * Fixed the extra pockets button staying on screen for online players when stresetalldata or strespecallplayers was run. Both commands now remove it, as resetting a single player already did.
- * Fixed the Max button overlapping the Respec button. The Level Up button is slightly shorter and the Max button is thinner with a smaller font, so both now sit clear of each other and of the respec row.
- * The Max confirmation prompt now draws the same darkened background that the respec confirmation uses, so its text is readable and the panels behind it can no longer be clicked.
+/* 1.8.5
+ * Fixed being unable to scroll down through trees with more than four rows of nodes. The amount the node panel could scroll vertically was worked out from the panel's width rather than its height, so widening the panel stopped the lower rows from being reachable. The scroll bar also now appears whenever the rows do not fit, instead of only once a tree has more than four of them, so raising "Space between each node in the UI" no longer hides the bottom row.
+ * Levels and prestige titles show in chat again on servers running Chat Translator. Chat Translator rebuilds every message once for each player it sends it to, and rebuilding it dropped any title that another plugin had added. The title is now handed to Better Chat directly, so it survives being rebuilt. Nothing needs to be configured, and the title is unchanged on servers that do not use Chat Translator.
  */
 
 namespace Oxide.Plugins
 {
-    [Info("Skill Tree", "imthenewguy", "1.8.3")]
+    [Info("Skill Tree", "imthenewguy", "1.8.5")]
     [Description("Skills on a tree!")]
     class SkillTree : RustPlugin
     {
@@ -806,6 +788,12 @@ namespace Oxide.Plugins
 
                 [JsonProperty("Allow players to get xp from their turrets?")]
                 public bool allowTurretXP = false;
+
+                [JsonProperty("Prevent xp from produce animals that are owned by a player?")]
+                public bool block_owned_produce_animal_xp = false;
+
+                [JsonProperty("Prevent xp from chickens that are in a coop or inside an active building privilege?")]
+                public bool block_owned_chicken_xp = false;
 
                 [JsonProperty("Experience sources - Set xp value to 0 to disable for that type", ObjectCreationHandling = ObjectCreationHandling.Replace)]
                 public XPSources xp_sources = new XPSources();
@@ -1936,12 +1924,27 @@ namespace Oxide.Plugins
 
             [JsonProperty("Buff Info Settings")]
             public BuffInfoSettings buffInfoSettings = new BuffInfoSettings();
+
+            [JsonProperty("Background Settings")]
+            public BackgroundSettings backgroundSettings = new BackgroundSettings();
+        }
+
+        public class BackgroundSettings
+        {
+            [JsonProperty("Url of an image to use as the menu background [leave blank to use the plain background colour]")]
+            public string background_image_url = "";
+
+            [JsonProperty("Opacity of the background image [0 = invisible, 1 = fully opaque]")]
+            public float background_image_opacity = 1f;
+
+            [JsonProperty("Colour of the plain background, used when no image is set or the image has not downloaded yet [r g b a]")]
+            public string background_colour = "0 0 0 0.98";
         }
 
         public class NodeSettings
         {
             [JsonProperty("Node panel width")]
-            public float width = 310;
+            public float width = 540;
 
             [JsonProperty("Space between each node in the UI")]
             public float NodeSpace = 10;
@@ -1954,6 +1957,21 @@ namespace Oxide.Plugins
 
             [JsonProperty("Width of the horizontal scroll bar on the nodes panel [0 = no bar]")]
             public float horizontalScrollBarWidth = 2;
+
+            [JsonProperty("Draw connecting lines between each row of nodes?")]
+            public bool draw_node_links = false;
+
+            [JsonProperty("Thickness of the connecting lines")]
+            public float node_link_width = 2;
+
+            [JsonProperty("Colour of the connecting lines when the row below is unlocked [r g b a]")]
+            public string node_link_colour = "0.3882353 0.6 0.1333333 1";
+
+            [JsonProperty("Colour of the connecting lines when the row below is still locked [r g b a]")]
+            public string node_link_colour_locked = "0.5333334 0.5294118 0.5058824 1";
+
+            [JsonProperty("Colour of the line going into a node that the player has not met the requirements for [r g b a]")]
+            public string node_link_colour_node_locked = "0.7843137 0.2156863 0.2156863 1";
         }
 
         public class BuffInfoSettings
@@ -2962,6 +2980,9 @@ namespace Oxide.Plugins
 
         public const int UltimateLevel = 100;
 
+        const float OldDefaultNodePanelWidth = 310f;
+        const float NodePanelHeight = 321f;
+
         Dictionary<string, Configuration.TreeInfo> DefaultTrees
         {
             get
@@ -3231,6 +3252,10 @@ namespace Oxide.Plugins
                 if (config == null)
                 {
                     LoadDefaultConfig();
+                }
+                else if (config.misc_settings.uiSettings.nodeSettings.width == OldDefaultNodePanelWidth)
+                {
+                    config.misc_settings.uiSettings.nodeSettings.width = 540f;
                 }
                 SaveConfig();
             }
@@ -3977,21 +4002,30 @@ namespace Oxide.Plugins
                 }
             }
 
+            static readonly Comparison<KeyValuePair<ulong, ScoreInfo>> ScoreComparison = CompareScores;
+
+            static int CompareScores(KeyValuePair<ulong, ScoreInfo> a, KeyValuePair<ulong, ScoreInfo> b)
+            {
+                var prestige = b.Value.prestige.CompareTo(a.Value.prestige);
+                if (prestige != 0) return prestige;
+
+                var xp = b.Value.xp.CompareTo(a.Value.xp);
+                if (xp != 0) return xp;
+
+                return a.Key.CompareTo(b.Key);
+            }
+
             public void UpdateScores()
             {
                 orderedList.Clear();
-                if (Instance.config.misc_settings.scoreBoardSettings.maxScores > 0)
-                {
-                    var count = 0;
-                    foreach (var score in data.OrderByDescending(x => x.Value.prestige).ThenByDescending(x => x.Value.xp))
-                    {
-                        orderedList.Add(score);
-                        count++;
-                        if (count >= Instance.config.misc_settings.scoreBoardSettings.maxScores)
-                            break;
-                    }
-                }
-                else orderedList.AddRange(data.OrderByDescending(x => x.Value.prestige).ThenByDescending(x => x.Value.xp));
+                if (data == null) return;
+
+                foreach (var score in data) orderedList.Add(score);
+
+                orderedList.Sort(ScoreComparison);
+
+                var maxScores = Instance.config.misc_settings.scoreBoardSettings.maxScores;
+                if (maxScores > 0 && orderedList.Count > maxScores) orderedList.RemoveRange(maxScores, orderedList.Count - maxScores);
             }
 
             public void Wipe()
@@ -4738,7 +4772,7 @@ namespace Oxide.Plugins
         void LoadMessages()
         {
             List<Buff> buffs = Pool.Get<List<Buff>>();
-            buffs.AddRange(Enum.GetValues(typeof(Buff)).Cast<Buff>());
+            buffs.AddRange((Buff[])Enum.GetValues(typeof(Buff)));
             Dictionary<string, string> buffMessages = new Dictionary<string, string>();
             foreach (var buff in buffs)
             {
@@ -5864,7 +5898,7 @@ namespace Oxide.Plugins
             var item = ItemManager.Create(plant.Properties.CloneItem, guaranteedYield);
             GrowableGeneEncoding.EncodeGenesToItem(plant, item);
 
-            player.GiveItem(item);
+            player.GiveItem(item, BaseEntity.GiveItemReason.ResourceHarvested, GiveItemOptions.BackpackOverflow);
             return null;
         }
 
@@ -6473,7 +6507,7 @@ namespace Oxide.Plugins
             if (entity is BasePlayer player)
             {
                 if (player.IsNpc || !player.userID.IsSteamId()) return true;
-                if (config.misc_settings.botRespawnSettings.BotRespawn_IsNPC && BotReSpawn != null && BotReSpawn.IsLoaded && Convert.ToBoolean(BotReSpawn.Call("IsBotReSpawn", player.userID.Get()))) return true;
+                if (config.misc_settings.botRespawnSettings.BotRespawn_IsNPC && BotReSpawn != null && BotReSpawn.IsLoaded && Convert.ToBoolean(BotReSpawn.Call("IsBotReSpawn", (ulong)player.userID))) return true;
             }            
             
             return false;
@@ -7031,12 +7065,12 @@ namespace Oxide.Plugins
                 //}
                 if (bd.GetBuff(Buff.Woodcutting_Coal, out buffValue) && RollSuccessful((buffValue * gather_modifier)))
                 {
-                    GiveItem(player, ItemManager.CreateByName("charcoal", item.amount + bonusItemAmount));
+                    player.GiveItem(ItemManager.CreateByName("charcoal", item.amount + bonusItemAmount), BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                     //player.GiveItem(ItemManager.CreateByName("charcoal", item.amount));
                 }
                 if (bonusItemAmount > 0)
                     if (config.buff_settings.additiveYields) item.amount += bonusItemAmount;
-                    else player.GiveItem(ItemManager.CreateByItemID(item.info.itemid, bonusItemAmount));
+                    else player.GiveItem(ItemManager.CreateByItemID(item.info.itemid, bonusItemAmount), BaseEntity.GiveItemReason.ResourceHarvested, GiveItemOptions.BackpackOverflow);
             }
             if (dispenser.gatherType == ResourceDispenser.GatherType.Ore)
             {
@@ -7072,7 +7106,7 @@ namespace Oxide.Plugins
                 }
                 if (bonusItemAmount > 0)
                     if (config.buff_settings.additiveYields) item.amount += bonusItemAmount;
-                    else player.GiveItem(ItemManager.CreateByItemID(item.info.itemid, bonusItemAmount));
+                    else player.GiveItem(ItemManager.CreateByItemID(item.info.itemid, bonusItemAmount), BaseEntity.GiveItemReason.ResourceHarvested, GiveItemOptions.BackpackOverflow);
             }
             if (dispenser.gatherType == ResourceDispenser.GatherType.Flesh)
             {
@@ -7113,7 +7147,7 @@ namespace Oxide.Plugins
                         {
                             var newItem = ItemManager.CreateByName(r.itemDef.shortname, bonus_amount);
                             Interface.CallHook("OnInstantGatherTriggered", player, dispenser, newItem, this.Name);
-                            GiveItem(player, newItem);
+                            player.GiveItem(newItem, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                         }
 
                         r.amount = 0;
@@ -7125,7 +7159,7 @@ namespace Oxide.Plugins
                 {
                     var randomItem = GetSharkLoot().GetRandom();
                     var _item = ItemManager.CreateByName(randomItem.shortname, UnityEngine.Random.Range(randomItem.min, randomItem.max + 1));
-                    player.GiveItem(_item);
+                    player.GiveItem(_item, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                     Player.Message(player, String.Format(lang.GetMessage("SharkStomachFound", this, player.UserIDString), _item.amount > 1 ? lang.GetMessage("some", this, player.UserIDString) : lang.GetMessage("a", this, player.UserIDString), _item.info.displayName.english), config.misc_settings.ChatID);
                 }
                 if (bd.GetBuff(Buff.Skin_Cook, out value) && RollSuccessful((value * luck_modifier)))
@@ -7133,7 +7167,7 @@ namespace Oxide.Plugins
                     var cooked = GetCookedMeat(item.info.shortname);
                     if (!string.IsNullOrEmpty(cooked))
                     {
-                        GiveItem(player, ItemManager.CreateByName(cooked, item.amount + bonusItemAmount));
+                        player.GiveItem(ItemManager.CreateByName(cooked, item.amount + bonusItemAmount), BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                         //player.GiveItem(ItemManager.CreateByName(cooked, item.amount));
                         item.amount = 0;
                         item.Remove();
@@ -7150,7 +7184,7 @@ namespace Oxide.Plugins
                         if (randomitem != null)
                         {
                             if (config.notification_settings.chatMessageNotificationSettings.SkinningLuck_Proc && NotificationsOn(player)) Player.Message(player, string.Format(lang.GetMessage("ItemFound", this, player.UserIDString), randomitem.amount, randomitem.name ?? randomitem.info.displayName.english, "corpse"), config.misc_settings.ChatID);
-                            if (randomitem != null) player.GiveItem(randomitem);
+                            if (randomitem != null) player.GiveItem(randomitem, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                         }
                     }
                     //if (def != null) player.GiveItem(ItemManager.CreateByName(randomitem.Key, quantity));                    
@@ -7158,7 +7192,7 @@ namespace Oxide.Plugins
 
                 if (bonusItemAmount > 0)
                     if (config.buff_settings.additiveYields) item.amount += bonusItemAmount;
-                    else player.GiveItem(ItemManager.CreateByItemID(item.info.itemid, bonusItemAmount));
+                    else player.GiveItem(ItemManager.CreateByItemID(item.info.itemid, bonusItemAmount), BaseEntity.GiveItemReason.ResourceHarvested, GiveItemOptions.BackpackOverflow);
 
                 if (PassWhitelistCheck(player, tool, GatherSourceType.Skinning) && (config.xp_settings.skinning_xp_blacklist == null || dispenser.baseEntity == null || !config.xp_settings.skinning_xp_blacklist.Contains(dispenser.baseEntity.ShortPrefabName))) AwardXP(player, (isFinalHit ? config.xp_settings.xp_sources.SkinHitFinal : config.xp_settings.xp_sources.SkinHit) * xp_modifier, dispenser.baseEntity, false, false, isFinalHit ? nameof(config.xp_settings.xp_sources.SkinHitFinal) : nameof(config.xp_settings.xp_sources.SkinHit));
             }
@@ -7197,7 +7231,7 @@ namespace Oxide.Plugins
             var refined = GetRefinedMaterial(item.info.shortname);
             if (!string.IsNullOrEmpty(refined))
             {
-                GiveItem(player, ItemManager.CreateByName(refined, Math.Max(item.amount + bonusAmount, 1)));
+                player.GiveItem(ItemManager.CreateByName(refined, Math.Max(item.amount + bonusAmount, 1)), BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                 item.amount = 0;
                 item.Remove();
             }
@@ -7244,7 +7278,7 @@ namespace Oxide.Plugins
                 {
                     var newItem = ItemManager.CreateByName(r.itemDef.shortname, bonus_amount);
                     Interface.CallHook("OnInstantGatherTriggered", player, dispenser, newItem, this.Name);
-                    GiveItem(player, newItem);
+                    player.GiveItem(newItem, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                 }
 
                 r.amount = 0;
@@ -7271,7 +7305,7 @@ namespace Oxide.Plugins
                 {
                     var newItem = ItemManager.CreateByName(r.itemDef.shortname, bonus_amount);
                     Interface.CallHook("OnInstantGatherTriggered", player, dispenser, newItem, this.Name);
-                    GiveItem(player, newItem);
+                    player.GiveItem(newItem, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                 }
 
                 r.amount = 0;
@@ -7414,7 +7448,7 @@ namespace Oxide.Plugins
                         if (randomitem != null)
                         {
                             if (config.notification_settings.chatMessageNotificationSettings.WoodcuttingLuck_Proc && NotificationsOn(player)) Player.Message(player, string.Format(lang.GetMessage("ItemFound", this, player.UserIDString), randomitem.amount, randomitem.name ?? randomitem.info.displayName.english, "tree"), config.misc_settings.ChatID);
-                            player.GiveItem(randomitem);
+                            player.GiveItem(randomitem, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                         }
                     }
                     //if (def != null) player.GiveItem(ItemManager.CreateByName(randomitem.Key, quantity));                    
@@ -7474,7 +7508,7 @@ namespace Oxide.Plugins
                         if (randomitem != null)
                         {
                             if (config.notification_settings.chatMessageNotificationSettings.MiningLuck_Proc && NotificationsOn(player)) Player.Message(player, string.Format(lang.GetMessage("ItemFound", this, player.UserIDString), randomitem.amount, randomitem.name ?? randomitem.info.displayName.english, "node"), config.misc_settings.ChatID);
-                            player.GiveItem(randomitem);
+                            player.GiveItem(randomitem, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                         }
                     }
                     //if (def != null) player.GiveItem(ItemManager.CreateByName(randomitem.Key, quantity));                    
@@ -7672,7 +7706,7 @@ namespace Oxide.Plugins
             if (extraFish < 1) return;
             if (config.notification_settings.chatMessageNotificationSettings.Extra_Fish_Proc && NotificationsOn(player)) Player.Message(player, string.Format(lang.GetMessage("ExtraFish", this, player.UserIDString), extraFish, fish.info.displayName.english), config.misc_settings.ChatID);
             if (config.buff_settings.additiveYields) fish.amount += extraFish;
-            else player.GiveItem(ItemManager.Create(fish.info, extraFish, fish.skin));
+            else player.GiveItem(ItemManager.Create(fish.info, extraFish, fish.skin), BaseEntity.GiveItemReason.ResourceHarvested, GiveItemOptions.BackpackOverflow);
         }
 
         void OnFishCatch(Item item, BaseFishingRod rod, BasePlayer player)
@@ -7692,7 +7726,7 @@ namespace Oxide.Plugins
             if (randomitem != null)
             {
                 if (config.notification_settings.chatMessageNotificationSettings.FishingLuck_Proc && NotificationsOn(player)) Player.Message(player, string.Format(lang.GetMessage("ItemFound", this, player.UserIDString), randomitem.amount, randomitem.name ?? randomitem.info.displayName.english, item.info.displayName.english), config.misc_settings.ChatID);
-                player.GiveItem(randomitem);
+                player.GiveItem(randomitem, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
             }
         }
 
@@ -7755,7 +7789,7 @@ namespace Oxide.Plugins
                         var amount = Mathf.RoundToInt((yieldValue * item.amount) + (TOD_Sky.Instance.IsNight ? (config.xp_settings.night_settings.night_harvesting_yield_modifier - 1) * item.amount : 0));
                         if (amount >= 1)
                             if (config.buff_settings.additiveYields) item.amount += amount;
-                            else player.GiveItem(ItemManager.Create(item.itemDef, amount));
+                            else player.GiveItem(ItemManager.Create(item.itemDef, amount), BaseEntity.GiveItemReason.ResourceHarvested, GiveItemOptions.BackpackOverflow);
                     }
                 }
             }
@@ -7767,7 +7801,7 @@ namespace Oxide.Plugins
                     var amount = Convert.ToInt32(Math.Round(TOD_Sky.Instance.IsNight ? (config.xp_settings.night_settings.night_harvesting_yield_modifier - 1) * item.amount : 0, 0, MidpointRounding.AwayFromZero));
                     if (amount >= 1)
                         if (config.buff_settings.additiveYields) item.amount += amount;
-                        else player.GiveItem(ItemManager.Create(item.itemDef, amount));
+                        else player.GiveItem(ItemManager.Create(item.itemDef, amount), BaseEntity.GiveItemReason.ResourceHarvested, GiveItemOptions.BackpackOverflow);
                 }
             }
             if (HasAnimalBuff(player, AnimalBuff.Boar) && !string.IsNullOrEmpty(entity.PrefabName) && (entity.PrefabName.StartsWith("assets/content/nature/plants/mushroom/") || entity.PrefabName.StartsWith("assets/bundled/prefabs/autospawn/collectable/"))) RollBoarLoot(player, entity);
@@ -7780,7 +7814,7 @@ namespace Oxide.Plugins
                     if (randomitem != null)
                     {
                         if (config.notification_settings.chatMessageNotificationSettings.HarvestingLuck_Proc && NotificationsOn(player)) Player.Message(player, string.Format(lang.GetMessage("ItemFoundOnly", this, player.UserIDString), randomitem.amount, randomitem.name ?? randomitem.info.displayName.english), config.misc_settings.ChatID);
-                        player.GiveItem(randomitem);
+                        player.GiveItem(randomitem, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                     }
                 }
                 //if (def != null) player.GiveItem(ItemManager.CreateByName(randomitem.Key, quantity));
@@ -7938,7 +7972,7 @@ namespace Oxide.Plugins
                             if (nitem == null) continue;
                             if (!player.inventory.containerBelt.IsFull() || !player.inventory.containerMain.IsFull())
                             {
-                                GiveItem(player, nitem);
+                                player.GiveItem(nitem, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                                 //player.inventory.GiveItem(nitem);
                             }
                             else nitem.DropAndTossUpwards(player.transform.position);
@@ -8051,7 +8085,7 @@ namespace Oxide.Plugins
                 if (amount < 1) return;
 
                 if (config.buff_settings.additiveYields) item.amount += amount;
-                else player.GiveItem(ItemManager.Create(item.info, amount, item.skin));
+                else player.GiveItem(ItemManager.Create(item.info, amount, item.skin), BaseEntity.GiveItemReason.ResourceHarvested, GiveItemOptions.BackpackOverflow);
             }
             else
             {
@@ -8059,7 +8093,7 @@ namespace Oxide.Plugins
                 if (amount < 1) return;
 
                 if (config.buff_settings.additiveYields) item.amount += amount;
-                else player.GiveItem(ItemManager.Create(item.info, amount, item.skin));
+                else player.GiveItem(ItemManager.Create(item.info, amount, item.skin), BaseEntity.GiveItemReason.ResourceHarvested, GiveItemOptions.BackpackOverflow);
             }
         }
 
@@ -8072,7 +8106,7 @@ namespace Oxide.Plugins
             var randomitem = CreateDropItem(randProfile);
             if (randomitem == null) return;
             if (config.notification_settings.chatMessageNotificationSettings.HarvestingLuck_Proc && NotificationsOn(player)) Player.Message(player, string.Format(lang.GetMessage("ItemFoundOnly", this, player.UserIDString), randomitem.amount, randomitem.name ?? randomitem.info.displayName.english), config.misc_settings.ChatID);
-            player.GiveItem(randomitem);
+            player.GiveItem(randomitem, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
         }
 
         public static bool ContainsTopology(TerrainTopology.Enum mask, Vector3 position)
@@ -8257,6 +8291,9 @@ namespace Oxide.Plugins
         void OnLootEntity(BasePlayer player, LootContainer entity)
         {
             if (entity == null || entity.net == null) return;
+
+            HandleContainerLootBonus(player, entity);
+
             switch (entity.ShortPrefabName)
             {
                 case "codelockedhackablecrate_oilrig":
@@ -8438,7 +8475,7 @@ namespace Oxide.Plugins
             bool result;
             if (LastMagnetSuccess.TryGetValue(player, out result) && result && GetBuffDetails(player.userID, out bd) && bd.GetBuff(Buff.Loot_Pickup, out _))
             {
-                GiveItem(player, item);
+                player.GiveItem(item, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
             }
 
         }
@@ -8502,7 +8539,7 @@ namespace Oxide.Plugins
                                     var parent = item.GetOwnerPlayer();
                                     if (parent == null)
                                     {
-                                        GiveItem(_player, item);
+                                        _player.GiveItem(item, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                                     }
                                 }
                                 LastMagnetSuccess[player] = false;
@@ -8529,6 +8566,21 @@ namespace Oxide.Plugins
             Vector3 targetPosition = playerPosition + offset;
 
             return new Vector3(targetPosition.x, TerrainMeta.HeightMap.GetHeight(targetPosition), targetPosition.z);
+        }
+
+        bool BlockOwnedProduceAnimalXP(BaseEntity entity)
+        {
+            if (!config.xp_settings.block_owned_produce_animal_xp) return false;
+            var animal = entity as LivestockAnimal;
+            return animal != null && animal.OwnerID != 0;
+        }
+
+        bool BlockOwnedChickenXP(BaseEntity entity)
+        {
+            if (!config.xp_settings.block_owned_chicken_xp) return false;
+            if (entity.GetParentEntity() is ChickenCoop) return true;
+            var priv = entity.GetBuildingPrivilege();
+            return priv != null && priv.AnyAuthed();
         }
 
         void OnEntityDeath(BaseEntity entity, HitInfo info)
@@ -8604,7 +8656,7 @@ namespace Oxide.Plugins
                     HandleLootPickup(player, (LootContainer)entity);
                     break;
                 case "chicken":
-                    AwardXP(player, config.xp_settings.xp_sources.SmallAnimal, entity as Chicken, false, false, nameof(config.xp_settings.xp_sources.SmallAnimal));
+                    if (!BlockOwnedChickenXP(entity)) AwardXP(player, config.xp_settings.xp_sources.SmallAnimal, entity as Chicken, false, false, nameof(config.xp_settings.xp_sources.SmallAnimal));
                     AddAnimalBuff(player, AnimalBuff.Chicken);
                     break;
                 case "snake.entity":
@@ -8648,12 +8700,14 @@ namespace Oxide.Plugins
                     break;
                 case "cow":
                 case "bull":
+                    if (BlockOwnedProduceAnimalXP(entity)) break;
                     AwardXP(player, config.xp_settings.xp_sources.LargeProduceAnimal, entity, false, false, nameof(config.xp_settings.xp_sources.LargeProduceAnimal));
                     break;
                 case "sheep":
                 case "lamb":
                 case "calf":
                 case "calfmale":
+                    if (BlockOwnedProduceAnimalXP(entity)) break;
                     AwardXP(player, config.xp_settings.xp_sources.MediumProduceAnimal, entity, false, false, nameof(config.xp_settings.xp_sources.MediumProduceAnimal));
                     break;
                 case "rabbit":
@@ -8908,7 +8962,7 @@ namespace Oxide.Plugins
                 if (item.name != null) refunded_item.name = item.name;
                 if (item.text != null) refunded_item.text = item.text;
                 if (item.instanceData != null && refunded_item.instanceData != null && item.info.GetComponent<ItemModFoodSpoiling>() != null) refunded_item.instanceData.dataFloat = item.instanceData.dataFloat;
-                GiveItem(player, refunded_item);
+                player.GiveItem(refunded_item, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                 //player.GiveItem(refunded_item);                   
                 if (config.notification_settings.chatMessageNotificationSettings.Rationed_Proc && NotificationsOn(player)) Player.Message(player, string.Format(lang.GetMessage("Rationed", this, player.UserIDString), item.name ?? item.info.displayName.english), config.misc_settings.ChatID);
             }
@@ -9511,7 +9565,7 @@ namespace Oxide.Plugins
                 if (amount <= 0) continue;
                 var item = ItemManager.Create(itemAmount.itemDef, amount);
                 if (item == null) continue;
-                GiveItem(player, item);
+                player.GiveItem(item, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
             }
         }
 
@@ -10049,7 +10103,7 @@ namespace Oxide.Plugins
             if (!BuffsOn && GlobalToggleDisabledPlayers.Add(player.userID)) DisableBuffs(player.userID);
         }
 
-        List<ulong> looted_containers = new List<ulong>();
+        HashSet<ulong> looted_containers = new HashSet<ulong>();
         List<ItemDefinition> component_item_list = new List<ItemDefinition>();
         List<ItemDefinition> electrical_item_list = new List<ItemDefinition>();
         List<ItemDefinition> boar_item_list = new List<ItemDefinition>();
@@ -10085,7 +10139,7 @@ namespace Oxide.Plugins
             if (!item.MoveToContainer(container.inventory)) item.Remove();
         }
 
-        void CanLootEntity(BasePlayer player, LootContainer container)
+        void HandleContainerLootBonus(BasePlayer player, LootContainer container)
         {
             if (container == null || container.net == null || player == null) return;
 
@@ -10165,7 +10219,7 @@ namespace Oxide.Plugins
         }
 
         [PluginReference]
-        private Plugin ImageLibrary, Economics, ServerRewards, ShoppyStock, EventManager, BotReSpawn, Cooking, UINotify, EventHelper, RaidableBases, LootDefender, SkillTreeXPEvent, ZoneManager, VirtualRecycler, NotificationSystem;
+        private Plugin ImageLibrary, Economics, ServerRewards, ShoppyStock, EventManager, BotReSpawn, Cooking, UINotify, EventHelper, RaidableBases, LootDefender, SkillTreeXPEvent, ZoneManager, VirtualRecycler, NotificationSystem, BetterChat;
 
         Dictionary<Buff, BuffType> BuffBuffType = new Dictionary<Buff, BuffType>();
 
@@ -10525,7 +10579,7 @@ namespace Oxide.Plugins
             List<YieldTypes> yieldTypes = Pool.Get<List<YieldTypes>>();
             try
             {
-                yieldTypes.AddRange(Enum.GetValues(typeof(YieldTypes)).Cast<YieldTypes>());
+                yieldTypes.AddRange((YieldTypes[])Enum.GetValues(typeof(YieldTypes)));
 
                 foreach (var yieldType in yieldTypes)
                 {
@@ -10751,6 +10805,7 @@ namespace Oxide.Plugins
             loadOrder.Add("arrow_left_single", "https://www.dropbox.com/s/ht2pol52oc4q5k9/arrow_left_single.png?dl=1");
             loadOrder.Add("arrow_right_single", "https://www.dropbox.com/s/aixjnroopq9vess/arrow_right_single.png?dl=1");
             loadOrder.Add("arrow_up_single", "https://www.dropbox.com/s/ud9fnx07bv724v2/arrow_up_single.png?dl=1");
+            if (!string.IsNullOrEmpty(config.misc_settings.uiSettings.backgroundSettings.background_image_url) && !loadOrder.ContainsKey(config.misc_settings.uiSettings.backgroundSettings.background_image_url)) loadOrder.Add(config.misc_settings.uiSettings.backgroundSettings.background_image_url, config.misc_settings.uiSettings.backgroundSettings.background_image_url);
             if (loadOrder.Count > 0)
             {
                 Puts($"Loading {loadOrder.Count} images into ImageLibrary");
@@ -11104,7 +11159,7 @@ namespace Oxide.Plugins
         void SendNotify(BasePlayer player, string message, int type)
         {
             if (UINotify == null || !UINotify.IsLoaded || string.IsNullOrEmpty(message)) return;
-            UINotify.Call("SendNotify", player.userID.Get(), type, message);
+            UINotify.Call("SendNotify", (ulong)player.userID, type, message);
         }
 
         void SendNotificationSystemMsg(ulong id, string title, string message, List<(string, bool)> commands = null)
@@ -11633,63 +11688,6 @@ namespace Oxide.Plugins
             return result;
         }
 
-        void GiveItem(BasePlayer player, Item item)
-        {
-            if (item == null) return;
-            if (player == null)
-            {
-                item.Remove();
-                return;
-            }
-
-            try
-            {
-                if (player.inventory.containerMain.itemList != null)
-                {
-                    var moved = false;
-                    int amount = item.amount;
-                    foreach (var _item in player.inventory.containerMain.itemList)
-                    {
-                        if (_item.info.stackable < 2) continue;
-                        if (_item.skin == item.skin && _item.info.shortname == item.info.shortname)
-                        {
-                            if ((item.name != null || _item.name != null) && item.name != _item.name) continue;
-                            if (item.MoveToContainer(player.inventory.containerMain, _item.position, allowSwap: false)) moved = true;
-                        }
-                        if (moved)
-                        {
-                            player.Command("note.inv", new object[] { item.info.itemid, amount, item.name != null ? item.name : String.Empty, (int)BaseEntity.GiveItemReason.PickedUp });
-                            return;
-                        }
-
-                    }
-
-                    foreach (var _item in player.inventory.containerBelt.itemList)
-                    {
-                        if (_item.info.stackable < 2) continue;
-                        if (_item.skin == item.skin && _item.info.shortname == item.info.shortname)
-                        {
-                            if ((item.name != null || _item.name != null) && item.name != _item.name) continue;
-                            if (item.MoveToContainer(player.inventory.containerBelt, _item.position, allowSwap: false)) moved = true;
-                        }
-                        if (moved)
-                        {
-                            player.Command("note.inv", new object[] { item.info.itemid, amount, item.name != null ? item.name : String.Empty, (int)BaseEntity.GiveItemReason.PickedUp });
-                            return;
-                        }
-
-                    }
-
-                    player.GiveItem(item, BaseEntity.GiveItemReason.PickedUp);
-                }
-            }
-            catch
-            {
-                player.GiveItem(item, BaseEntity.GiveItemReason.PickedUp);
-            }
-
-        }
-
         void LoggingOff(BasePlayer player, bool saveData)
         {
             PlayerInfo pi;
@@ -11909,6 +11907,7 @@ namespace Oxide.Plugins
         void OnPluginLoaded(Plugin name)
         {
             if (name == SkillTreeXPEvent) IsSkillTreeXPEventLoaded = true;
+            else if (name != null && name.Name == "BetterChat") RegisterBetterChatTitle(name);
         }
 
         void OnPluginUnloaded(Plugin name)
@@ -13314,7 +13313,7 @@ namespace Oxide.Plugins
 
                     foreach (var item in giveItems)
                     {
-                        GiveItem(player, item);
+                        player.GiveItem(item, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                         //player.GiveItem(item);
                     }
                     playerData.pouch_items.Clear();
@@ -13332,6 +13331,9 @@ namespace Oxide.Plugins
 
         private void SkillTreeBackPanel(BasePlayer player)
         {
+            var backgroundSettings = config.misc_settings.uiSettings.backgroundSettings;
+            var useBackgroundImage = !string.IsNullOrEmpty(backgroundSettings.background_image_url) && ImageLibrary != null && ImageLibrary.IsLoaded && Convert.ToBoolean(ImageLibrary.Call("HasImage", backgroundSettings.background_image_url));
+
             var container = new CuiElementContainer();
             container.Add(new CuiElement
             {
@@ -13341,7 +13343,9 @@ namespace Oxide.Plugins
                 Components =
                 {
                     new CuiNeedsCursorComponent(),
-                    new CuiImageComponent{ Color = "0 0 0 0.98" },
+                    useBackgroundImage ?
+                    new CuiRawImageComponent { Color = $"1 1 1 {backgroundSettings.background_image_opacity}", Png = (string)ImageLibrary.Call("GetImage", backgroundSettings.background_image_url) } :
+                    new CuiImageComponent{ Color = backgroundSettings.background_colour },
                     new CuiRectTransformComponent{ AnchorMin = "0 0", AnchorMax = "1 1" }
                 }
             });
@@ -13821,13 +13825,13 @@ namespace Oxide.Plugins
                     SendPlayerMessage(player, lang.GetMessage("EconNotLoaded", this, player.UserIDString), config.misc_settings.messageSettings.RespecFail);
                     return false;
                 }
-                var playerBalance = Convert.ToDouble(Economics?.Call("Balance", player.userID.Get()));
+                var playerBalance = Convert.ToDouble(Economics?.Call("Balance", (ulong)player.userID));
                 if (playerBalance < cost)
                 {
                     SendPlayerMessage(player, lang.GetMessage("EconNoCash", this, player.UserIDString), config.misc_settings.messageSettings.RespecFail);
                     return false;
                 }
-                if (!Convert.ToBoolean(Economics?.Call("Withdraw", player.userID.Get(), cost)))
+                if (!Convert.ToBoolean(Economics?.Call("Withdraw", (ulong)player.userID, cost)))
                 {
                     SendPlayerMessage(player, lang.GetMessage("EconErrorCash", this, player.UserIDString), config.misc_settings.messageSettings.RespecFail);
                     return false;
@@ -13840,14 +13844,14 @@ namespace Oxide.Plugins
                     SendPlayerMessage(player, lang.GetMessage("SRNotLoaded", this, player.UserIDString), config.misc_settings.messageSettings.RespecFail);
                     return false;
                 }
-                var balance = Convert.ToInt32(ServerRewards?.Call("CheckPoints", player.userID.Get()));
+                var balance = Convert.ToInt32(ServerRewards?.Call("CheckPoints", (ulong)player.userID));
                 if (balance < cost)
                 {
                     SendPlayerMessage(player, lang.GetMessage("SRNoPoints", this, player.UserIDString), config.misc_settings.messageSettings.RespecFail);
                     return false;
                 }
                 var intCost = Convert.ToInt32(cost);
-                if (!Convert.ToBoolean(ServerRewards?.Call("TakePoints", player.userID.Get(), intCost)))
+                if (!Convert.ToBoolean(ServerRewards?.Call("TakePoints", (ulong)player.userID, intCost)))
                 {
                     SendPlayerMessage(player, lang.GetMessage("SRPointError", this, player.UserIDString), config.misc_settings.messageSettings.RespecFail);
                     return false;
@@ -14873,6 +14877,7 @@ namespace Oxide.Plugins
                 RunResetCommands(target.UserIDString, Math.Max(offlineData.current_level, offlineData.achieved_level));
                 RevokeNodePermissions(target.UserIDString, offlineData);
                 File.Delete(NewDirectory + $"{target.userID}.json");
+                if (ScoreBoard.data != null && ScoreBoard.data.Remove(target.userID)) ScoreBoard.UpdateScores();
                 return;
             }
             if (target.isMounted) target.EnsureDismounted();
@@ -14890,6 +14895,7 @@ namespace Oxide.Plugins
             CuiHelper.DestroyUi(target, "ExtraPocketsButton");
 
             File.Delete(NewDirectory + $"{target.userID}.json");
+            if (ScoreBoard.data != null && ScoreBoard.data.Remove(target.userID)) ScoreBoard.UpdateScores();
 
             HandleNewConnection(target);
             LoadBuffs();
@@ -14945,6 +14951,7 @@ namespace Oxide.Plugins
             TreeData.Clear();
             ClearPrestigeGroup();
             DeleteAllPlayerFiles();
+            ScoreBoard?.Wipe();
             if (fromConsole)
             {
                 if (player == null) Puts("Reset all data.");
@@ -14961,6 +14968,7 @@ namespace Oxide.Plugins
             }
             SaveData();
             LoadBuffs();
+            UpdateScoreBoard(false);
         }
 
         void DeleteAllPlayerFiles()
@@ -15162,7 +15170,7 @@ namespace Oxide.Plugins
                 amount += amount * teaMod;
                 if (amount < 1) continue;
 
-                player.GiveItem(ItemManager.CreateByItemID(r.itemDef.itemid, Mathf.FloorToInt(amount)));
+                player.GiveItem(ItemManager.CreateByItemID(r.itemDef.itemid, Mathf.FloorToInt(amount)), BaseEntity.GiveItemReason.ResourceHarvested, GiveItemOptions.BackpackOverflow);
             }
         }
 
@@ -15559,7 +15567,7 @@ namespace Oxide.Plugins
                 if (item.name != null) refunded_item.name = item.name;
                 if (item.text != null) refunded_item.text = item.text;
                 if (item.instanceData != null && refunded_item.instanceData != null && item.info.GetComponent<ItemModFoodSpoiling>() != null) refunded_item.instanceData.dataFloat = item.instanceData.dataFloat;
-                GiveItem(player, refunded_item);
+                player.GiveItem(refunded_item, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                 if (config.notification_settings.chatMessageNotificationSettings.Rationed_Proc && NotificationsOn(player)) Player.Message(player, string.Format(lang.GetMessage("Rationed", this, player.UserIDString), item.name ?? item.info.displayName.english), config.misc_settings.ChatID);
             }
         }
@@ -15639,14 +15647,20 @@ namespace Oxide.Plugins
             }
         }
 
-        private object OnBetterChat(Dictionary<string, object> data)
+        void RegisterBetterChatTitle(Plugin betterChat)
         {
-            var player = (IPlayer)data["Player"];
-            if (permission.UserHasPermission(player.Id, "skilltree.notitles")) return null;
+            if (betterChat == null || !betterChat.IsLoaded) return;
+            betterChat.Call("API_RegisterThirdPartyTitle", this, new Func<IPlayer, string>(GetBetterChatTitle));
+        }
 
-            if (!ulong.TryParse(player.Id, out var id)) return null;
-            if (!pcdData.pEntity.TryGetValue(id, out var playerData)) return null;
-            if (!playerData.better_chat_enabled) return null;
+        string GetBetterChatTitle(IPlayer player)
+        {
+            if (player == null) return string.Empty;
+            if (permission.UserHasPermission(player.Id, "skilltree.notitles")) return string.Empty;
+
+            if (!ulong.TryParse(player.Id, out var id)) return string.Empty;
+            if (!pcdData.pEntity.TryGetValue(id, out var playerData)) return string.Empty;
+            if (!playerData.better_chat_enabled) return string.Empty;
 
             string title = "";
 
@@ -15661,9 +15675,17 @@ namespace Oxide.Plugins
                 title += string.Format(config.betterchat_settings.better_title_format, col, config.general_settings.max_player_level > 0 && playerData.current_level > config.general_settings.max_player_level ? config.general_settings.max_player_level : playerData.current_level);
             }
 
+            return title;
+        }
+
+        private object OnBetterChat(Dictionary<string, object> data)
+        {
+            var title = GetBetterChatTitle(data["Player"] as IPlayer);
             if (string.IsNullOrEmpty(title)) return null;
 
             var titles = (List<string>)data["Titles"];
+            if (titles.Contains(title)) return null;
+
             titles.Add(title);
             data["Titles"] = titles;
             return data;
@@ -16084,7 +16106,6 @@ namespace Oxide.Plugins
             [nameof(OnPayForUpgrade)] = new Subscription(false, new List<Buff>() { Buff.Upgrade_Refund }),
             [nameof(OnPlayerInput)] = new Subscription(false, new List<Buff>() { Buff.Boat_Speed }),
             [nameof(OnResearchCostDetermine)] = new Subscription(false, new List<Buff>() { Buff.Research_Refund }),
-            [nameof(CanLootEntity)] = new Subscription(false, new List<Buff>() { Buff.Component_Chest, Buff.Electronic_Chest, Buff.Extra_Scrap_Crate, Buff.DeepSeaLooter, Buff.Tea_Looter }),
             [nameof(OnPlayerRespawned)] = new Subscription(false, new List<Buff>() { Buff.Medical_Ultimate, Buff.Spawn_Health }),
             [nameof(OnItemRepair)] = new Subscription(false, new List<Buff>() { Buff.MaxRepair, Buff.Free_Repairs }),
             [nameof(CanUseLockedEntity)] = new Subscription(false, new List<Buff>() { Buff.Lock_Picker }),
@@ -19035,7 +19056,7 @@ namespace Oxide.Plugins
                     var itemDef = items.GetRandom();
 
                     Player.Message(player, string.Format(lang.GetMessage("BoarLootMsg", this, player.UserIDString), (entity.PrefabName.StartsWith("assets/content/nature/plants/mushroom/") ? lang.GetMessage("Mushroom", this, player.UserIDString) : lang.GetMessage("BerryBush", this, player.UserIDString))), config.misc_settings.ChatID);
-                    player.GiveItem(ItemManager.CreateByName(itemDef.shortname, UnityEngine.Random.Range(config.ultimate_settings.ultimate_skinning.boar_min_quantity, config.ultimate_settings.ultimate_skinning.boar_max_quantity + 1)));
+                    player.GiveItem(ItemManager.CreateByName(itemDef.shortname, UnityEngine.Random.Range(config.ultimate_settings.ultimate_skinning.boar_min_quantity, config.ultimate_settings.ultimate_skinning.boar_max_quantity + 1)), BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                 }
                 finally
                 {
@@ -20683,7 +20704,7 @@ namespace Oxide.Plugins
                 [2] = new PermissionInfo(new Dictionary<string, string>() { ["cooking.instant"] = "Instant Cooking", ["cooking.free"] = "Free Cooking" })
             })));
 
-            config.trees["Cooking"].nodes.Add("Test perms node 2", new Configuration.TreeInfo.NodeInfo(false, 2, 2, 1, new KeyValuePair<Buff, BuffType>(Buff.Permission, BuffType.Permission), "https://www.dropbox.com/s/6blc3eiarm07rku/cooking%20tree%20example.v1.png?dl=1", 1796319603, new Permissions("This is a test node. You can add your description here. Level 1 gives 6 backpack slots. Level 2 gives 12 backpack slots.", new Dictionary<int, PermissionInfo>()
+            config.trees["Cooking"].nodes.Add("Test perms node 2", new Configuration.TreeInfo.NodeInfo(false, 2, 2, 1, new KeyValuePair<Buff, BuffType>(Buff.Permission, BuffType.Permission), "https://www.dropbox.com/s/6blc3eiarm07rku/cooking%20tree%20example.v1.png?dl=1", 1797691493, new Permissions("This is a test node. You can add your description here. Level 1 gives 6 backpack slots. Level 2 gives 12 backpack slots.", new Dictionary<int, PermissionInfo>()
             {
                 [1] = new PermissionInfo(new Dictionary<string, string>() { ["backpacks.size.6"] = "6 Backpack slots" }),
                 [2] = new PermissionInfo(new Dictionary<string, string>() { ["backpacks.size.12"] = "12 Backpack slots" })
@@ -21012,6 +21033,7 @@ namespace Oxide.Plugins
         {
             Saving = Pool.Get<List<KeyValuePair<ulong, PlayerInfo>>>();
             LoadData();
+            RegisterBetterChatTitle(BetterChat);
         }
 
         bool ShieldPatchActive = false;
@@ -21451,7 +21473,7 @@ namespace Oxide.Plugins
                 {
                     var _luckItem = LuckItem.item;
                     LuckItem.RemoveItem();
-                    player.GiveItem(_luckItem, BaseEntity.GiveItemReason.PickedUp);
+                    player.GiveItem(_luckItem, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                 }
 
                 if (flag.Collision != null) flag.Collision.enabled = false;
@@ -21460,7 +21482,7 @@ namespace Oxide.Plugins
                 {
                     var pickupItem = dItem.item;
                     dItem.RemoveItem();
-                    player.GiveItem(pickupItem, BaseEntity.GiveItemReason.PickedUp);
+                    player.GiveItem(pickupItem, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                 }
                 player.ProcessMissionEvent(BaseMission.MissionEventType.METAL_DETECTOR_FIND, new BaseMission.MissionEventPayload { WorldPosition = flag.transform.position }, 1f);
                 return true;
@@ -22209,7 +22231,7 @@ namespace Oxide.Plugins
 
                     foreach (var item in giveItems)
                     {
-                        GiveItem(player, item);
+                        player.GiveItem(item, BaseEntity.GiveItemReason.PickedUp, GiveItemOptions.BackpackOverflow);
                         //player.GiveItem(item);
                     }
                     playerData.pouch_items.Clear();
@@ -23166,13 +23188,13 @@ namespace Oxide.Plugins
                 }
             }
 
-            if (config.misc_settings.presetSettings.setupCosts.econ > 0 && Convert.ToDouble(Economics?.Call("Balance", player.userID.Get())) < config.misc_settings.presetSettings.setupCosts.econ + (config.general_settings.respec_currency.Equals("economics", StringComparison.OrdinalIgnoreCase) ? cost : 0))
+            if (config.misc_settings.presetSettings.setupCosts.econ > 0 && Convert.ToDouble(Economics?.Call("Balance", (ulong)player.userID)) < config.misc_settings.presetSettings.setupCosts.econ + (config.general_settings.respec_currency.Equals("economics", StringComparison.OrdinalIgnoreCase) ? cost : 0))
             {
                 SendMessage(player, lang.GetMessage("PresetNotEnoughEcon", this, player.UserIDString), config.misc_settings.messageSettings.cuiCols.CUIWarn);
                 return false;
             }
 
-            if (config.misc_settings.presetSettings.setupCosts.srp > 0 && Convert.ToInt32(ServerRewards?.Call("CheckPoints", player.userID.Get())) < config.misc_settings.presetSettings.setupCosts.srp + (config.general_settings.respec_currency.Equals("srp", StringComparison.OrdinalIgnoreCase) ? cost : 0))
+            if (config.misc_settings.presetSettings.setupCosts.srp > 0 && Convert.ToInt32(ServerRewards?.Call("CheckPoints", (ulong)player.userID)) < config.misc_settings.presetSettings.setupCosts.srp + (config.general_settings.respec_currency.Equals("srp", StringComparison.OrdinalIgnoreCase) ? cost : 0))
             {
                 SendMessage(player, lang.GetMessage("PresetNotEnoughSR", this, player.UserIDString), config.misc_settings.messageSettings.cuiCols.CUIWarn);
                 return false;
@@ -23226,12 +23248,12 @@ namespace Oxide.Plugins
         {
             if (!PaidForRespec(player, cost)) return false;
 
-            if (config.misc_settings.presetSettings.setupCosts.econ > 0) Economics?.Call("Withdraw", player.userID.Get(), config.misc_settings.presetSettings.setupCosts.econ);
+            if (config.misc_settings.presetSettings.setupCosts.econ > 0) Economics?.Call("Withdraw", (ulong)player.userID, config.misc_settings.presetSettings.setupCosts.econ);
 
             if (config.misc_settings.presetSettings.setupCosts.srp > 0)
             {
                 var intCost = Convert.ToInt32(config.misc_settings.presetSettings.setupCosts.srp);
-                ServerRewards?.Call("TakePoints", player.userID.Get(), intCost);
+                ServerRewards?.Call("TakePoints", (ulong)player.userID, intCost);
             }
 
             if (config.misc_settings.presetSettings.setupCosts.shoppyStock > 0)
@@ -23323,8 +23345,8 @@ namespace Oxide.Plugins
 
             if (config.misc_settings.presetSettings.swapCost.additionalEconCost > 0)
             {
-                if ((config.general_settings.respec_currency.Equals("economics", StringComparison.OrdinalIgnoreCase) && cost + config.misc_settings.presetSettings.swapCost.additionalEconCost > Convert.ToDouble(Economics?.Call("Balance", player.userID.Get()))) ||
-                    config.misc_settings.presetSettings.swapCost.additionalEconCost > Convert.ToDouble(Economics?.Call("Balance", player.userID.Get())))
+                if ((config.general_settings.respec_currency.Equals("economics", StringComparison.OrdinalIgnoreCase) && cost + config.misc_settings.presetSettings.swapCost.additionalEconCost > Convert.ToDouble(Economics?.Call("Balance", (ulong)player.userID))) ||
+                    config.misc_settings.presetSettings.swapCost.additionalEconCost > Convert.ToDouble(Economics?.Call("Balance", (ulong)player.userID)))
                 {
                     SendMessage(player, lang.GetMessage("PresetNotEnoughEconSwap", this, player.UserIDString), config.misc_settings.messageSettings.cuiCols.CUIWarn);
                     return false;
@@ -23333,8 +23355,8 @@ namespace Oxide.Plugins
 
             if (config.misc_settings.presetSettings.swapCost.additionalSRCost > 0)
             {
-                if ((config.general_settings.respec_currency.Equals("srp", StringComparison.OrdinalIgnoreCase) && cost + config.misc_settings.presetSettings.swapCost.additionalSRCost > Convert.ToInt32(ServerRewards?.Call("CheckPoints", player.userID.Get()))) ||
-                    config.misc_settings.presetSettings.swapCost.additionalSRCost > Convert.ToInt32(ServerRewards?.Call("CheckPoints", player.userID.Get())))
+                if ((config.general_settings.respec_currency.Equals("srp", StringComparison.OrdinalIgnoreCase) && cost + config.misc_settings.presetSettings.swapCost.additionalSRCost > Convert.ToInt32(ServerRewards?.Call("CheckPoints", (ulong)player.userID))) ||
+                    config.misc_settings.presetSettings.swapCost.additionalSRCost > Convert.ToInt32(ServerRewards?.Call("CheckPoints", (ulong)player.userID)))
                 {
                     SendMessage(player, lang.GetMessage("PresetNotEnoughSRSwap", this, player.UserIDString), config.misc_settings.messageSettings.cuiCols.CUIWarn);
                     return false;
@@ -23385,11 +23407,11 @@ namespace Oxide.Plugins
 
         void TakeAdditionalCosts(BasePlayer player)
         {
-            if (config.misc_settings.presetSettings.swapCost.additionalEconCost > 0) Economics?.Call("Withdraw", player.userID.Get(), config.misc_settings.presetSettings.swapCost.additionalEconCost);
+            if (config.misc_settings.presetSettings.swapCost.additionalEconCost > 0) Economics?.Call("Withdraw", (ulong)player.userID, config.misc_settings.presetSettings.swapCost.additionalEconCost);
             if (config.misc_settings.presetSettings.swapCost.additionalSRCost > 0)
             {
                 var intCost = Convert.ToInt32(config.misc_settings.presetSettings.swapCost.additionalSRCost);
-                ServerRewards?.Call("TakePoints", player.userID.Get(), intCost);
+                ServerRewards?.Call("TakePoints", (ulong)player.userID, intCost);
             }
             if (config.misc_settings.presetSettings.swapCost.additionalShoppyStockCost > 0)
             {
@@ -23445,11 +23467,11 @@ namespace Oxide.Plugins
             switch (config.general_settings.respec_currency?.ToLowerInvariant())
             {
                 case "economics":
-                    var playerBalance = Convert.ToDouble(Economics?.Call("Balance", player.userID.Get()));
+                    var playerBalance = Convert.ToDouble(Economics?.Call("Balance", (ulong)player.userID));
                     return playerBalance >= cost;
 
                 case "srp":
-                    var balance = Convert.ToInt32(ServerRewards?.Call("CheckPoints", player.userID.Get()));
+                    var balance = Convert.ToInt32(ServerRewards?.Call("CheckPoints", (ulong)player.userID));
                     return balance >= cost;
 
                 case "shoppystock":
@@ -25093,7 +25115,7 @@ namespace Oxide.Plugins
                 Elasticity = 0,
                 DecelerationRate = 0.3f,
                 ScrollSensitivity = 24f,
-                ContentTransform = new CuiRectTransform { AnchorMin = "0 0", AnchorMax = "1 1", OffsetMin = $"{(Math.Max(width - config.misc_settings.uiSettings.nodeSettings.width - config.misc_settings.uiSettings.nodeSettings.NodeSpace, 0)) * -1} {((Math.Max(height - config.misc_settings.uiSettings.nodeSettings.width - config.misc_settings.uiSettings.nodeSettings.NodeSpace, 0))) * -1}", OffsetMax = "0 0" }, // We need to reduce width by 283.58 (panel width) + 30 (spacing). Set it to 0 as a min.
+                ContentTransform = new CuiRectTransform { AnchorMin = "0 0", AnchorMax = "1 1", OffsetMin = $"{(Math.Max(width - config.misc_settings.uiSettings.nodeSettings.width - config.misc_settings.uiSettings.nodeSettings.NodeSpace, 0)) * -1} {((Math.Max(height - NodePanelHeight - config.misc_settings.uiSettings.nodeSettings.NodeSpace, 0))) * -1}", OffsetMax = "0 0" }, // We need to reduce width by 283.58 (panel width) + 30 (spacing). Set it to 0 as a min.
                                                                                                                                                                                                                                                                                                                                                                                     //VerticalScrollbar = scrollBarWidth > 0 ? new CuiScrollbar() { Size = scrollBarWidth, AutoHide = true } : null, // Remove this to remove the scroll bar and just have it scrollable with mwheel
             };
             if (width > config.misc_settings.uiSettings.nodeSettings.width)
@@ -25156,12 +25178,14 @@ namespace Oxide.Plugins
                 Components = {
                     new CuiTextComponent { Text = lang.GetMessage(tree, this, player.UserIDString).ToUpper(), Font = "robotocondensed-bold.ttf", FontSize = 26, Align = TextAnchor.MiddleCenter, Color = "1 1 1 1" },
                     new CuiOutlineComponent { Color = "0 0 0 0.5", Distance = "1 -1" },
-                    new CuiRectTransformComponent { AnchorMin = "0.5 1", AnchorMax = "0.5 1", OffsetMin = "-184.789 73.48", OffsetMax = "175.211 133.48" }
+                    new CuiRectTransformComponent { AnchorMin = "0 1", AnchorMax = "0 1", OffsetMin = "-39.211 73.48", OffsetMax = "320.789 133.48" }
                 }
             });
 
             var lengths = GetRows(nodes);
-            AddScrollElement(container, "STSkillScrollPanel", lengths.Item1 * (config.misc_settings.uiSettings.nodeSettings.NodeSize + config.misc_settings.uiSettings.nodeSettings.NodeSpace), lengths.Item2 * (config.misc_settings.uiSettings.nodeSettings.NodeSize + config.misc_settings.uiSettings.nodeSettings.NodeSpace), config.misc_settings.uiSettings.nodeSettings.horizontalScrollBarWidth, lengths.Item1 > 4, config.misc_settings.uiSettings.nodeSettings.verticalScrollBarWidth); 
+            var nodeStep = config.misc_settings.uiSettings.nodeSettings.NodeSize + config.misc_settings.uiSettings.nodeSettings.NodeSpace;
+            var nodeRowsHeight = lengths.Item1 * nodeStep;
+            AddScrollElement(container, "STSkillScrollPanel", nodeRowsHeight, lengths.Item2 * nodeStep, config.misc_settings.uiSettings.nodeSettings.horizontalScrollBarWidth, nodeRowsHeight - config.misc_settings.uiSettings.nodeSettings.NodeSpace > NodePanelHeight, config.misc_settings.uiSettings.nodeSettings.verticalScrollBarWidth); 
 
             SendNodes(player, "STSkillScrollPanel_Scroll_Element_Area", tree, container, nodes, null);
 
@@ -25228,6 +25252,29 @@ namespace Oxide.Plugins
             return result;
         }
 
+        bool NodeTierUnlocked(NodesInfo nodes, int tier)
+        {
+            return !(nodes.point_requirements.TryGetValue(tier, out var req) && nodes.points_spent < req);
+        }
+
+        string NodeLinkColour(NodesInfo nodes, int tier)
+        {
+            return NodeTierUnlocked(nodes, tier) ? config.misc_settings.uiSettings.nodeSettings.node_link_colour : config.misc_settings.uiSettings.nodeSettings.node_link_colour_locked;
+        }
+
+        void AddNodeLink(CuiElementContainer container, string parent, string colour, float xMin, float yMin, float xMax, float yMax)
+        {
+            container.Add(new CuiElement
+            {
+                Parent = parent,
+                Components =
+                {
+                    new CuiImageComponent { Color = colour },
+                    new CuiRectTransformComponent { AnchorMin = "0 1", AnchorMax = "0 1", OffsetMin = $"{xMin} {yMin}", OffsetMax = $"{xMax} {yMax}" }
+                }
+            });
+        }
+
         void SendNodes(BasePlayer player, string parent, string tree, CuiElementContainer container, NodesInfo nodes, PlayerInfo playerData)
         {
             if (playerData == null && !pcdData.pEntity.TryGetValue(player.userID, out playerData)) return;
@@ -25243,13 +25290,33 @@ namespace Oxide.Plugins
             var nodeRows = GetNodes(player, tree, nodes);
 
             var count = 0;
+            var nodeSettings = config.misc_settings.uiSettings.nodeSettings;
+            var linkStep = nodeSettings.NodeSize + nodeSettings.NodeSpace;
+            var linkHalf = (nodeSettings.NodeSpace + 1) / 2f;
+            var linkEdge = nodeSettings.node_link_width / 2f;
+            var prevRowVisible = 0;
             for (int j = 0; j < nodeRows.Count; j++)
             {
                 int lengthMod = 0; // Represents nodes that were actually shown to the user and not excluded using ShouldShowNode.
                 var nodeColumns = nodeRows[j];
+                var tierUnlocked = NodeTierUnlocked(nodes, nodeColumns.Key);
+                var linkColour = tierUnlocked ? nodeSettings.node_link_colour : nodeSettings.node_link_colour_locked;
+                var nextLinkColour = j < nodeRows.Count - 1 ? NodeLinkColour(nodes, nodeRows[j + 1].Key) : linkColour;
                 foreach (var node in nodeColumns.Value)
                 {
                     if (!ShouldShowNode(player, playerData, node.Value)) continue;
+
+                    var errorText = NodeUnlocked(player, node.Value, playerData);
+
+                    if (nodeSettings.draw_node_links)
+                    {
+                        var linkX = 1 + (lengthMod * linkStep) + (nodeSettings.NodeSize / 2f);
+                        var linkTop = -2 - (j * linkStep);
+                        var linkBottom = (-nodeSettings.NodeSize - 1) - (j * linkStep);
+                        var inboundColour = tierUnlocked && !string.IsNullOrEmpty(errorText) ? nodeSettings.node_link_colour_node_locked : linkColour;
+                        if (prevRowVisible > 0) AddNodeLink(container, parent, inboundColour, linkX - linkEdge, linkTop, linkX + linkEdge, linkTop + linkHalf);
+                        if (j < nodeRows.Count - 1) AddNodeLink(container, parent, nextLinkColour, linkX - linkEdge, linkBottom - linkHalf, linkX + linkEdge, linkBottom);
+                    }
 
                     container.Add(new CuiElement
                     {
@@ -25279,8 +25346,6 @@ namespace Oxide.Plugins
                         new CuiRectTransformComponent { AnchorMin = "0 0", AnchorMax = "1 1", OffsetMin = "2 2", OffsetMax = "-2 -2" }
                     }
                     });
-                    var errorText = NodeUnlocked(player, node.Value, playerData);
-                    
                     if (!string.IsNullOrEmpty(errorText) || (nodes.point_requirements.TryGetValue(node.Value.tier, out var reqPoints) && nodes.points_spent < reqPoints))
                     {
                         container.Add(new CuiElement
@@ -25329,6 +25394,15 @@ namespace Oxide.Plugins
                     count++;
                     lengthMod++;
                 }
+
+                if (nodeSettings.draw_node_links && prevRowVisible > 0 && lengthMod > 0)
+                {
+                    var railSpan = Math.Max(prevRowVisible, lengthMod);
+                    var railY = -2 - (j * linkStep) + linkHalf;
+                    AddNodeLink(container, parent, linkColour, 1 + (nodeSettings.NodeSize / 2f) - linkEdge, railY - linkEdge, 1 + ((railSpan - 1) * linkStep) + (nodeSettings.NodeSize / 2f) + linkEdge, railY + linkEdge);
+                }
+
+                prevRowVisible = lengthMod;
             }
             nodeRows.Clear();
             if (send) CuiHelper.AddUi(player, container);

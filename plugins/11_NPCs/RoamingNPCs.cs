@@ -14,18 +14,25 @@ using Oxide.Plugins.NPCsControllerEx;
 using Rust;
 using Rust.Ai.Gen2;
 using UnityEngine;
+#if FERRITE
+using Ferrite;
+using Ferrite.AI;
+using Color = Ferrite.Color;
+using Random = Ferrite.Random;
+#else
 using UnityEngine.AI;
+using Color = UnityEngine.Color;
+using Random = UnityEngine.Random;
+#endif
 using Oxide.Plugins.RoamingNPCex;
 using static Oxide.Plugins.NPCsController;
-using Color = UnityEngine.Color;
 using Debug = Oxide.Plugins.NPCsControllerEx.Debug;
-using Random = UnityEngine.Random;
 using PersonalityBot = Oxide.Plugins.NPCsController.FSM.IAttackState.PersonalityBot;
 using DeadCorpse = Oxide.Plugins.NPCsController.BaseCustomNpc.DeadCorpse;
 
 namespace Oxide.Plugins
 {
-    [Info("Roaming NPCs", "walkinrey & Max39ru", "1.0.6")]
+    [Info("Roaming NPCs", "walkinrey & Max39ru", "1.1.2")]
     public class RoamingNPCs : CovalencePlugin
     {
         #region Fields And Properties
@@ -46,6 +53,7 @@ namespace Oxide.Plugins
         private readonly Dictionary<string, string> _presetAliases = new();
         private readonly Dictionary<ulong, List<BaseEntity>> _botStashes = new();
         private readonly Dictionary<BaseEntity, ulong> _stashOwner = new();
+        private readonly HashSet<Recycler> _recyclers = new();
         private List<string> _nicknames = new();
 
         [PluginReference]
@@ -1171,6 +1179,9 @@ namespace Oxide.Plugins
             [JsonProperty(RU ? "Настройка переполнение инвентаря" : "Inventory overflow")]
             public SetupFullInventory FullState = new();
 
+            [JsonProperty(RU ? "Настройка переработки добычи на переработчиках карты" : "Recycling loot at map recyclers")]
+            public SetupRecycling RecyclerState = new();
+
             [JsonProperty(RU ? "Настройка посещения рт" : "Monuments visit setup")]
             public SetupResearcher ResearcherState = new();
 
@@ -1227,6 +1238,8 @@ namespace Oxide.Plugins
                 ItemsButcher.Items ??= new();
                 ItemsMedical.Items ??= new();
                 FullState ??= new();
+                RecyclerState ??= new();
+                RecyclerState.Exclude ??= new();
                 ResearcherState ??= new();
 
                 itemsGiveBot.Clear();
@@ -1749,6 +1762,23 @@ namespace Oxide.Plugins
 
             }
         }
+        public class SetupRecycling
+        {
+            [JsonProperty(RU ? "Включить переработку?" : "Enable recycling?", Order = 0)]
+            public bool Enable = true;
+
+            [JsonProperty(RU ? "Радиус поиска переработчика (м)" : "Recycler search radius (m)", Order = 1)]
+            public float Radius = 300f;
+
+            [JsonProperty(RU ? "Сколько стопок добычи для переработки нужно, чтобы идти к переработчику" : "Stacks of loot to recycle needed to go to a recycler", Order = 2)]
+            public int MinStacks = 3;
+
+            [JsonProperty(RU ? "Перерабатывать только компоненты (шестерни, трубы, пружины и т.п.; иначе всю добычу, которую берёт переработчик)?" : "Recycle components only (gears, pipes, springs and so on; otherwise all loot the recycler accepts)?", Order = 3)]
+            public bool ComponentsOnly = true;
+
+            [JsonProperty(RU ? "Не перерабатывать (shortname)" : "Do not recycle (shortname)", Order = 4, ObjectCreationHandling = ObjectCreationHandling.Replace)]
+            public List<string> Exclude = new();
+        }
         public class SetupHunting
         {
             private static readonly string[] DefaultBlockListPrefabHunting =
@@ -1840,6 +1870,9 @@ namespace Oxide.Plugins
             [JsonProperty(RU ? "Шанс приседа во время боя для уворота" : "Chance of crouching during fight to dodge")]
             public float _duckChance = 50f;
 
+            [JsonProperty(RU ? "Разброс стрельбы (1 - обычный, 0.5 - вдвое точнее, 0 - без разброса)" : "Shooting spread (1 - default, 0.5 - twice as accurate, 0 - no spread)")]
+            public float _aimConeScale = 1f;
+
             [JsonProperty(RU ? "Игнорировать ботов в транспорте? (TrafficDrivers, BikeDrivers, HeliPilots и другие)" : "Ignore bots in vehicles? (TrafficDrivers, BikeDrivers, HeliPilots and etc.)")]
             public bool _ignoreBotsInVehicles = true;
 
@@ -1869,6 +1902,7 @@ namespace Oxide.Plugins
             [JsonIgnore] public float ForgetTimer => Mathf.Max(1f, _forgetTimer);
             [JsonIgnore] public float AbandonBanDuration => Mathf.Max(1f, _abandonBanDuration);
             [JsonIgnore] public float DuckChance => Mathf.Clamp(_duckChance, 0f, 100f);
+            [JsonIgnore] public float AimConeScale => Mathf.Max(0f, _aimConeScale);
         }
         public class SetupMining
         {
@@ -2399,6 +2433,9 @@ namespace Oxide.Plugins
             [JsonProperty(RU ? "Фразы при создании контейнера с ресурсами" : "Phrases when creating a container with resources")]
             public Phrases FullState = new();
 
+            [JsonProperty(RU ? "Фразы при переработке" : "Phrases when recycling")]
+            public Phrases RecyclerState = new();
+
             [JsonProperty(RU ? "Фразы при лечении" : "Phrases when healing")]
             public Phrases MedicalState = new();
 
@@ -2601,6 +2638,8 @@ namespace Oxide.Plugins
         private void OnServerInitialized()
         {
             LoadNicknames();
+            foreach (BaseNetworkable entity in BaseNetworkable.serverEntities)
+                if (entity is Recycler recycler) _recyclers.Add(recycler);
             if (Interface.Oxide.DataFileSystem.ExistsDatafile(DataFilePath))
             {
                 Dictionary<string, List<RoamingBotData>> saved = null;
@@ -3307,6 +3346,7 @@ namespace Oxide.Plugins
             if (cfg != null && cfg.InDeathBlackList(item)) return false;
             return null;
         }
+        private void OnEntitySpawned(Recycler recycler) => _recyclers.Add(recycler);
         #endregion
 
         #region Localization
@@ -3315,7 +3355,7 @@ namespace Oxide.Plugins
             lang.RegisterMessages(new Dictionary<string, string>
             {
                 ["Rnpc.NoPermission"] = "Нет прав.",
-                ["Rnpc.CmdList"] = "Команды: killall | reinit | checkpos | vis | stashvis | recvoice | tp | totp",
+                ["Rnpc.CmdList"] = "Команды: killall | reinit | checkpos | vis | stashvis | tp | totp",
                 ["Rnpc.KilledBots"] = "Убито ботов: {0}",
                 ["Rnpc.Reinitialized"] = "Боты переинициализированы.",
                 ["Rnpc.CheckPos"] = "Нет воды: {0}\nНет монументов: {1}\nНет шкафов: {2}\nНет игроков: {3}",
@@ -3327,7 +3367,7 @@ namespace Oxide.Plugins
                 ["Rnpc.BotsNotFound"] = "Боты не найдены.",
                 ["Rnpc.BotTeleported"] = "Бот {0} телепортирован с {1:F1}м. NavMesh={2}",
                 ["Rnpc.TeleportedToBot"] = "Перенесён к боту {0} (дистанция {1:F1}м).",
-                ["Rnpc.UnknownCmd"] = "Неизвестная команда. Доступно: killall | reinit | checkpos | vis | stashvis | recvoice | tp | totp",
+                ["Rnpc.UnknownCmd"] = "Неизвестная команда. Доступно: killall | reinit | checkpos | vis | stashvis | tp | totp",
                 ["Rnpc.CmdManager"] = "manager — редактор пресетов (нужен RNPCs Manager Addon)",
                 ["Rnpc.ManagerMissing"] = "RNPCs Manager Addon не загружен.",
                 ["Rnpc.ManagerInGameOnly"] = "Редактор пресетов открывается только из игры.",
@@ -3335,7 +3375,7 @@ namespace Oxide.Plugins
             lang.RegisterMessages(new Dictionary<string, string>
             {
                 ["Rnpc.NoPermission"] = "No permission.",
-                ["Rnpc.CmdList"] = "Commands: killall | reinit | checkpos | vis | stashvis | recvoice | tp | totp",
+                ["Rnpc.CmdList"] = "Commands: killall | reinit | checkpos | vis | stashvis | tp | totp",
                 ["Rnpc.KilledBots"] = "Bots killed: {0}",
                 ["Rnpc.Reinitialized"] = "Bots reinitialized.",
                 ["Rnpc.CheckPos"] = "No water: {0}\nNo monuments: {1}\nNo cupboards: {2}\nNo players: {3}",
@@ -3347,7 +3387,7 @@ namespace Oxide.Plugins
                 ["Rnpc.BotsNotFound"] = "Bots not found.",
                 ["Rnpc.BotTeleported"] = "Bot {0} teleported from {1:F1}m. NavMesh={2}",
                 ["Rnpc.TeleportedToBot"] = "Teleported to bot {0} ({1:F1}m).",
-                ["Rnpc.UnknownCmd"] = "Unknown command. Available: killall | reinit | checkpos | vis | stashvis | recvoice | tp | totp",
+                ["Rnpc.UnknownCmd"] = "Unknown command. Available: killall | reinit | checkpos | vis | stashvis | tp | totp",
                 ["Rnpc.CmdManager"] = "manager - preset editor (requires RNPCs Manager Addon)",
                 ["Rnpc.ManagerMissing"] = "RNPCs Manager Addon is not loaded.",
                 ["Rnpc.ManagerInGameOnly"] = "The preset editor can only be opened in game.",
@@ -3440,9 +3480,6 @@ namespace Oxide.Plugins
                         stashPlayer.Invoke(() => RendererTextMarkerStashes(stashPlayer, 1f), 0.1f);
                         iPlayer.Reply(L(iPlayer, "Rnpc.StashMarkersOn"));
                     }
-                    break;
-                case "recvoice":
-                    NPCsController.Instance?.Cmd_RecVoice<RoamingNPCs>(iPlayer, rest);
                     break;
                 case "tp":
                     BasePlayer tpAdmin = iPlayer.Object as BasePlayer;
@@ -3578,7 +3615,8 @@ namespace Oxide.Plugins
                     spawnPos = near;
                 }
             }
-            if (spawnPos == Vector3.zero) spawnPos = GetSpawnPosition(setup);
+            bool placedByHook = false;
+            if (spawnPos == Vector3.zero) spawnPos = GetSpawnPosition(setup, out placedByHook);
             if (spawnPos == Vector3.zero)
             {
                 if (savedData != null) queue.Enqueue(savedData);
@@ -3615,13 +3653,14 @@ namespace Oxide.Plugins
             }
             _spawnedBots[npc.userID] = npc;
             npc.StartPeriodicRespawnTimer();
-            npc.Invoke(npc.CheckSpawnPlace, RoamingNpc.SpawnReachCheckDelay);
+            if (!placedByHook) npc.Invoke(npc.CheckSpawnPlace, RoamingNpc.SpawnReachCheckDelay);
             Interface.CallHook("OnSpawnedRoamingNPC", npc);
         }
-        private static Vector3 GetSpawnPosition(BotSetup setup)
+        private static Vector3 GetSpawnPosition(BotSetup setup, out bool placedByHook)
         {
             object hookPos = Interface.CallHook("GetSleepingBagPosition", setup);
-            if (hookPos is Vector3 sleepingPos && sleepingPos != Vector3.zero) return sleepingPos;
+            placedByHook = hookPos is Vector3 sleepingPos && sleepingPos != Vector3.zero;
+            if (placedByHook) return (Vector3)hookPos;
             switch (setup.spawnMode)
             {
                 case BotSetup.SpawnMode.RoadPoint:
@@ -3727,6 +3766,7 @@ namespace Oxide.Plugins
         }
         private void OnEntityKill(StorageContainer container)
         {
+            if (container is Recycler recycler) _recyclers.Remove(recycler);
             if (!_stashOwner.TryGetValue(container, out ulong userId)) return;
             _stashOwner.Remove(container);
             if (_botStashes.TryGetValue(userId, out List<BaseEntity> list)) list.Remove(container);
@@ -3897,6 +3937,8 @@ namespace Oxide.Plugins
                 return false;
             }
 
+            public override float AimConeScale => (ConfigNPC as BotSetup)?.BattleState?.AimConeScale ?? 1f;
+
             public bool ValuesLoot => (ConfigNPC as BotSetup)?.MinerState?.LootValue?.Enable == true;
 
             public int LootValue(Item item) => (ConfigNPC as BotSetup)?.MinerState?.LootValue?.ValueOf(item.info) ?? (int)item.info.rarity;
@@ -3924,6 +3966,8 @@ namespace Oxide.Plugins
             private bool UsesItself(ItemDefinition def)
             {
                 if (RequiresItem(def.itemid) || def.category == ItemCategory.Medical) return true;
+                if (ConfigNPC is BotSetup cfg && cfg.NightTorch && def.GetComponent<ItemModEntity>()?.entityPrefab.GetEntity() is ToggleableLightWeapon)
+                    return FindNightLight(cfg) == null;
                 if (!def.TryGetComponent(out ItemModProjectile ammo)) return false;
                 ItemContainer belt = inventory?.containerBelt;
                 if (belt?.itemList == null) return false;
@@ -4047,7 +4091,7 @@ namespace Oxide.Plugins
                 }
                 return false;
             }
-            private bool ReachesMonument(INavigator nav, Vector3 from)
+            public bool ReachesMonument(INavigator nav, Vector3 from)
             {
                 List<MonumentInfo> monuments = (ConfigNPC as BotSetup)?.ResearcherState?.AllowedMonuments;
                 if (monuments == null || monuments.Count == 0) return true;
@@ -4096,10 +4140,18 @@ namespace Oxide.Plugins
                 if (!this.IsValid()) { StopPeriodicRespawnTimer(); return; }
                 BotSetup cfg = ConfigNPC as BotSetup;
                 if (cfg?.EnablePeriodicRespawn != true) return;
-                if (brain?.StateMachine?.GetCurrentState() is BattleFsmState) return;
+                if (BusyForReinit()) return;
                 if (HasPlayersNearby(cfg.GetPeriodicRespawnPlayerCheckRadius())) return;
                 StopPeriodicRespawnTimer();
-                instance?.PeriodicRespawnBot(this);
+                instance?.DespawnBotKeepPosition(this);
+            }
+            private bool BusyForReinit()
+            {
+                IFSM machine = brain?.StateMachine;
+                if (!(machine is RoamingBrain.RoamingFSM fsm)) return false;
+                FSM.IStatePlayerNpc state = machine.GetCurrentState();
+                return state != fsm.RootIdleState && state != fsm.ResearcherState && state != fsm.MinerState && state != fsm.FullState
+                    && state != fsm.MetabolismState;
             }
             private bool HasPlayersNearby(float radius)
             {
@@ -4349,7 +4401,7 @@ namespace Oxide.Plugins
                     if (held != null || Time.time < _nextNightLightCheck) return;
                     _nextNightLightCheck = Time.time + NightLightInterval;
                     Item found = FindNightLight(cfg);
-                    if (found == null || !_nightHands.Hold(this, found.info, false)) return;
+                    if (found == null || !_nightHands.Hold(this, found)) return;
                     light = _nightHands.Held;
                 }
                 BaseEntity entity = light.GetHeldEntity();
@@ -4366,7 +4418,8 @@ namespace Oxide.Plugins
                 if (!cfg.NightTorch && !cfg.NightFlashlightWeapon) return false;
                 if (TOD_Sky.Instance == null || TOD_Sky.Instance.SunZenith < 90f) return false;
                 if (!IsAlive() || IsWounded() || isMounted || IsSwimming() || IsNpcSleeping || inventory?.containerBelt == null) return false;
-                return state is FSM.IdleState or RoamingBrain.RoamingFSM.ResearcherFsmState or RoamingBrain.RoamingFSM.FullFsmState;
+                return state is FSM.IdleState or RoamingBrain.RoamingFSM.ResearcherFsmState or RoamingBrain.RoamingFSM.FullFsmState
+                    or RoamingBrain.RoamingFSM.RecyclerFsmState;
             }
 
             public bool IsKeptNightLight(Item item)
@@ -4384,15 +4437,14 @@ namespace Oxide.Plugins
                 return best;
             }
 
-            private void FindNightLight(ItemContainer container, BotSetup cfg, ref Item best, ref int bestRank)
+            private static void FindNightLight(ItemContainer container, BotSetup cfg, ref Item best, ref int bestRank)
             {
                 if (container?.itemList == null) return;
                 foreach (Item item in container.itemList)
                 {
-                    Item taken = inventory.containerBelt.FindItemByItemID(item.info.itemid) ?? inventory.containerMain.FindItemByItemID(item.info.itemid);
-                    int rank = NightLightRank(taken, cfg);
+                    int rank = NightLightRank(item, cfg);
                     if (rank <= bestRank) continue;
-                    best = taken;
+                    best = item;
                     bestRank = rank;
                 }
             }
@@ -4456,6 +4508,7 @@ namespace Oxide.Plugins
             {
                 private MinerFsmState _minerState;
                 private FullFsmState _fullState;
+                private RecyclerFsmState _recyclerState;
                 private AttackerFsmState _attackerState;
                 private HunterFsmState _hunterState;
                 private MetabolismFsmState _metabolismState;
@@ -4475,6 +4528,7 @@ namespace Oxide.Plugins
                 {
                     _minerState      = BaseStatePlayerNpc.GetPoolState<MinerFsmState>(this);
                     _fullState       = BaseStatePlayerNpc.GetPoolState<FullFsmState>(this);
+                    _recyclerState   = BaseStatePlayerNpc.GetPoolState<RecyclerFsmState>(this);
                     _attackerState   = BaseStatePlayerNpc.GetPoolState<AttackerFsmState>(this);
                     _hunterState     = BaseStatePlayerNpc.GetPoolState<HunterFsmState>(this);
                     _metabolismState = BaseStatePlayerNpc.GetPoolState<MetabolismFsmState>(this);
@@ -4489,6 +4543,7 @@ namespace Oxide.Plugins
                     idleState.AddTickTransfer(_attackerState);
                     idleState.AddTickTransfer(_metabolismState);
                     idleState.AddTickTransfer(_hunterState);
+                    idleState.AddTickTransfer(_recyclerState, () => _recyclerState.HasTask && !_minerState.HasTask);
                     idleState.AddTickTransfer(_fullState);
                     idleState.AddTickTransfer(_researcherState, () => idleState.TimerState > 5f && _researcherState.HasTask);
                     idleState.AddTickTransfer(_minerState);
@@ -4510,6 +4565,7 @@ namespace Oxide.Plugins
                     _researcherState.AddTickTransfer(_attackerState);
                     _researcherState.AddTickTransfer(_hunterState);
                     _researcherState.AddTickTransfer(_metabolismState);
+                    _researcherState.AddTickTransfer(_recyclerState, () => _recyclerState.HasTask && !_minerState.HasTask);
                     _researcherState.AddTickTransfer(_minerState);
                     _researcherState.AddCompletedTransfer(idleState, () => true);
                     _researcherState.AddFailureTransfer(idleState, () => true);
@@ -4517,6 +4573,7 @@ namespace Oxide.Plugins
                     _minerState.AddTickTransfer(_attackerState);
                     _minerState.AddTickTransfer(_hunterState);
                     _minerState.AddTickTransfer(_metabolismState, () => _metabolismState.HasTask && Brain?.PercentHeal() < MetabolismBattlePercent);
+                    _minerState.AddTickTransfer(_recyclerState, () => Owner.inventory.containerMain.IsFull() && _recyclerState.HasTask);
                     _minerState.AddTickTransfer(_fullState);
                     _minerState.AddCompletedTransfer(idleState);
                     _minerState.AddFailureTransfer(idleState);
@@ -4527,6 +4584,12 @@ namespace Oxide.Plugins
                     _fullState.AddCompletedTransfer(idleState);
                     _fullState.AddFailureTransfer(idleState);
 
+                    _recyclerState.AddTickTransfer(_attackerState);
+                    _recyclerState.AddTickTransfer(_hunterState);
+                    _recyclerState.AddTickTransfer(_metabolismState);
+                    _recyclerState.AddCompletedTransfer(idleState);
+                    _recyclerState.AddFailureTransfer(idleState);
+
                     Interface.CallHook("OnInitRoamingFSM", this, idleState);
                 }
                 protected override void OnDestroy()
@@ -4534,6 +4597,7 @@ namespace Oxide.Plugins
                     Interface.CallHook("OnDestroyRoamingFSM", this);
                     BaseStatePlayerNpc.SetPoolState(ref _minerState);
                     BaseStatePlayerNpc.SetPoolState(ref _fullState);
+                    BaseStatePlayerNpc.SetPoolState(ref _recyclerState);
                     BaseStatePlayerNpc.SetPoolState(ref _attackerState);
                     BaseStatePlayerNpc.SetPoolState(ref _hunterState);
                     BaseStatePlayerNpc.SetPoolState(ref _metabolismState);
@@ -5262,7 +5326,7 @@ namespace Oxide.Plugins
                         if (entity is BasePlayer player)
                         {
                             if (!player.IsNpc) return player.IsHostile();
-                            if (player is HumanNPC human && human.Brain?.Senses?.Memory != null)
+                            if (player is global::HumanNPC human && human.Brain?.Senses?.Memory != null)
                             {
                                 var memory = human.Brain.Senses.Memory;
                                 return memory.Targets.Contains(Owner) || memory.Threats.Contains(Owner);
@@ -5636,14 +5700,11 @@ namespace Oxide.Plugins
                     {
                         ItemContainer belt = Owner?.inventory?.containerBelt;
                         if (belt == null) return false;
-                        bool preferHatchet = entity is TreeEntity || EntityYieldsWood(entity);
+                        bool forTree = entity is TreeEntity || EntityYieldsWood(entity);
                         for (int i = 0; i < belt.capacity; i++)
                         {
                             Item item = belt.GetSlot(i);
-                            if (item?.GetHeldEntity() is not BaseMelee melee) continue;
-                            bool isHatchet = item.info.shortname.Contains("hatchet") || item.info.shortname.Contains("chainsaw");
-                            bool isPickaxe = item.info.shortname.Contains("pickaxe") || item.info.shortname.Contains("jackhammer");
-                            if (preferHatchet ? !isHatchet : !isPickaxe) continue;
+                            if (item?.GetHeldEntity() is not BaseMelee melee || !HelperBotItems.IsGatherTool(melee, forTree)) continue;
                             if (item.isBroken) continue;
                             if (TryFuelTool(melee)) return true;
                         }
@@ -6116,6 +6177,299 @@ namespace Oxide.Plugins
                         foreach (Item item in Owner.inventory.containerMain.itemList)
                             if (IsDepositable(item)) count++;
                         return count;
+                    }
+                    #endregion
+                }
+
+                public class RecyclerFsmState : RoamingFsmStateBase
+                {
+                    #region Fields And Properties
+                    private static readonly HashSet<Recycler> Claimed = new();
+                    private Recycler _recycler;
+                    private readonly List<Item> _loaded = new();
+                    private bool _started;
+                    private Vector3 _stand;
+                    private float _arriveBy;
+                    private float _recycleBy;
+                    private float _returnUntil;
+                    private float _nextRetry;
+                    private float _nextRecycle;
+                    private float _nextSearch;
+                    private bool _searchedFull;
+                    private float _nextRouteRetry;
+                    private float _nextVetoCheck;
+                    private int _routeRetries;
+                    private Recycler _found;
+                    private Vector3 _foundStand;
+
+                    private const int InputSlots = 6;
+                    private const float UseDistance = 3f;
+                    private const float SearchInterval = 5f;
+                    private const float RetryAfterFail = 30f;
+                    private const int MaxReachChecks = 3;
+                    private const int MaxRouteRetries = 2;
+                    private const float UnusableTTL = 600f;
+                    private const float ReturnTime = 600f;
+                    private const float RecycleTimeout = 300f;
+                    private const float RecycleInterval = 600f;
+                    private const float TravelBase = 20f;
+                    private const float TravelSpeed = 3.5f;
+                    private const float TravelSlack = 2.5f;
+
+                    public override string Name => "Recycler";
+                    protected override BaseEntity GetChaseEnemy => null;
+                    protected override float MinDistanceMovedEnemyForAddPoint => 0f;
+                    #endregion
+
+                    #region Override Methods
+                    protected override void OnDestroy()
+                    {
+                        Release();
+                        _found = null;
+                        _nextRetry = 0f;
+                        _nextRecycle = 0f;
+                        _nextSearch = 0f;
+                        _searchedFull = false;
+                        base.OnDestroy();
+                    }
+                    protected override bool CanEnterState()
+                    {
+                        if (!Owner.IsValid() || Owner.IsSwimming() || Owner.IsSafeZone() || Time.time < _nextRetry) return false;
+                        if (ParentFSM?.GetCurrentState() == this) return false;
+                        SetupRecycling setup = (Owner.ConfigNPC as BotSetup)?.RecyclerState;
+                        if (setup?.Enable != true) return false;
+                        bool full = Owner.inventory.containerMain.IsFull();
+                        if (Time.time >= _nextSearch || full != _searchedFull)
+                        {
+                            _nextSearch = Time.time + SearchInterval;
+                            _searchedFull = full;
+                            if (_recycler != null) _found = CanReturn(setup) ? _recycler : null;
+                            else if (Time.time < _nextRecycle && !full) _found = null;
+                            else _found = CountRecyclable(setup) >= Mathf.Max(1, setup.MinStacks) ? FindRecycler(setup) : null;
+                        }
+                        return _found != null && (_found == _recycler || !Claimed.Contains(_found));
+                    }
+                    protected override void EnterState()
+                    {
+                        base.EnterState();
+                        if (_found != null)
+                        {
+                            _recycler = _found;
+                            _stand = _foundStand;
+                            _found = null;
+                        }
+                        _returnUntil = 0f;
+                        _routeRetries = 0;
+                        if (_recycler == null) return;
+                        Claimed.Add(_recycler);
+                        _arriveBy = Time.time + TravelBase + Vector3.Distance(Owner.transform.position, _stand) / TravelSpeed * TravelSlack;
+                        SetTarget(_stand);
+                    }
+                    protected override void LeaveState()
+                    {
+                        Navigator?.ClearFacingDirectionOverride();
+                        if (_recycler.IsValid() && HasOwnItems()) _returnUntil = Time.time + ReturnTime;
+                        else Release();
+                        base.LeaveState();
+                    }
+                    protected override ResponseFromUpdateState UpdateState(float delta)
+                    {
+                        if (!_recycler.IsValid() || Owner.IsSwimming() || Owner.IsSafeZone()) return Fail(false);
+                        if (Time.time >= _nextVetoCheck)
+                        {
+                            _nextVetoCheck = Time.time + 1f;
+                            if (Interface.CallHook("CanRoamingNPCTargetResource", Owner, _recycler) is bool allowed && !allowed)
+                            {
+                                return Fail(false);
+                            }
+                        }
+                        if (!IsNear(_recycler))
+                        {
+                            base.UpdateState(delta);
+                            if (IsStuck)
+                            {
+                                bool safeZone = StuckReasonLatched == StuckReason.SafeZone;
+                                if (safeZone || _routeRetries >= MaxRouteRetries)
+                                {
+                                    return Fail(!safeZone);
+                                }
+                                _routeRetries++;
+                                ResetStuck();
+                                SetTarget(_stand);
+                                return ResponseFromUpdateState.NONE;
+                            }
+                            if (Time.time > _arriveBy)
+                            {
+                                return Fail(true);
+                            }
+                            if (modeRouter == IRouterState.ModeRouter.Idle && Time.time >= _nextRouteRetry)
+                            {
+                                _nextRouteRetry = Time.time + 1f;
+                                SetTarget(_stand);
+                            }
+                            if (modeRouter != IRouterState.ModeRouter.Finish) return ResponseFromUpdateState.NONE;
+                            if (!IsNear(_recycler))
+                            {
+                                return Fail(true);
+                            }
+                        }
+                        if (modeRouter == IRouterState.ModeRouter.Moved) Stop();
+                        Vector3 look = _recycler.CenterPoint() - Owner.eyes.position;
+                        if (look.sqrMagnitude > 0.01f) Navigator?.SetFacingDirectionOverride(look.normalized);
+                        if (!_started)
+                        {
+                            if (!IsFree(_recycler))
+                            {
+                                return Fail(true);
+                            }
+                            BotSetup cfg = Owner.ConfigNPC as BotSetup;
+                            if (cfg == null || Load(cfg.RecyclerState) == 0) return Fail(false);
+                            _recycler.StartRecycling();
+                            _started = true;
+                            _recycleBy = Time.time + RecycleTimeout;
+                            TrySayPhrase(cfg.Phrases?.RecyclerState.Phrase, 30f);
+                            return ResponseFromUpdateState.NONE;
+                        }
+                        if (_recycler.IsOn() && Time.time < _recycleBy) return ResponseFromUpdateState.NONE;
+                        if (_recycler.IsOn()) _recycler.StopRecycling();
+                        Collect();
+                        Release();
+                        _nextRecycle = Time.time + RecycleInterval;
+                        return ResponseFromUpdateState.Completed;
+                    }
+                    #endregion
+
+                    #region Methods
+                    private ResponseFromUpdateState Fail(bool unusable)
+                    {
+                        if (unusable && _recycler != null) Owner.BlacklistTarget(_recycler, UnusableTTL);
+                        _nextRetry = Time.time + RetryAfterFail;
+                        return ResponseFromUpdateState.Failure;
+                    }
+
+                    private Recycler FindRecycler(SetupRecycling setup)
+                    {
+                        HashSet<Recycler> all = instance?._recyclers;
+                        if (all == null || all.Count == 0) return null;
+                        Vector3 here = Owner.transform.position;
+                        float maxSqr = setup.Radius * setup.Radius;
+                        List<Recycler> near = Pool.Get<List<Recycler>>();
+                        foreach (Recycler recycler in all)
+                        {
+                            if (!recycler.IsValid() || (recycler.transform.position - here).sqrMagnitude > maxSqr) continue;
+                            if (Claimed.Contains(recycler) || Owner.IsTargetBlacklisted(recycler) || !IsUsable(recycler)) continue;
+                            near.Add(recycler);
+                        }
+                        near.Sort((a, b) => (a.transform.position - here).sqrMagnitude.CompareTo((b.transform.position - here).sqrMagnitude));
+                        Recycler result = null;
+                        for (int i = 0; i < near.Count && i < MaxReachChecks; i++)
+                        {
+                            if (TryStand(near[i], out _foundStand))
+                            {
+                                result = near[i];
+                                break;
+                            }
+                            Owner.BlacklistTarget(near[i], UnusableTTL);
+                        }
+                        Pool.FreeUnmanaged(ref near);
+                        return result;
+                    }
+
+                    private bool CanReturn(SetupRecycling setup)
+                    {
+                        if (Time.time > _returnUntil || !_recycler.IsValid() || Owner.IsTargetBlacklisted(_recycler) || !HasOwnItems())
+                        {
+                            Release();
+                            return false;
+                        }
+                        if ((_recycler.transform.position - Owner.transform.position).sqrMagnitude > setup.Radius * setup.Radius) return false;
+                        if (Interface.CallHook("CanRoamingNPCTargetResource", Owner, _recycler) is bool allowed && !allowed) return false;
+                        return TryStand(_recycler, out _foundStand);
+                    }
+
+                    private static bool IsFree(Recycler recycler) => !recycler.IsOn() && !recycler.IsOpen() && recycler.inventory.itemList.Count == 0
+                        && recycler.GetRecyclerState() != Recycler.RecyclerState.Unpowered;
+
+                    private bool IsUsable(Recycler recycler)
+                    {
+                        if (!IsFree(recycler) || recycler.GetBuildingPrivilege() != null) return false;
+                        if (HelperSafeZones.IsPointInside(recycler.transform.position)) return false;
+                        return !(Interface.CallHook("CanRoamingNPCTargetResource", Owner, recycler) is bool allowed && !allowed);
+                    }
+
+                    private bool TryStand(Recycler recycler, out Vector3 stand)
+                    {
+                        stand = Vector3.zero;
+                        if (Navigator == null) return false;
+                        Vector3 side = recycler.ClosestPoint(Owner.transform.position);
+                        return Navigator.TryNearestWalkable(side, UseDistance - 0.5f, out stand)
+                               && (recycler.ClosestPoint(stand) - stand).sqrMagnitude <= UseDistance * UseDistance
+                               && Navigator.CanReachPoint(stand);
+                    }
+
+                    private bool IsNear(Recycler recycler)
+                    {
+                        Vector3 pos = Owner.transform.position;
+                        return (recycler.ClosestPoint(pos) - pos).sqrMagnitude <= UseDistance * UseDistance;
+                    }
+
+                    private int Load(SetupRecycling setup)
+                    {
+                        List<Item> items = Pool.Get<List<Item>>();
+                        items.AddRange(Owner.inventory.containerMain.itemList);
+                        int slot = 0;
+                        for (int i = 0; i < items.Count && slot < InputSlots; i++)
+                        {
+                            if (!IsRecyclable(items[i], setup) || !items[i].MoveToContainer(_recycler.inventory, slot)) continue;
+                            _loaded.Add(items[i]);
+                            slot++;
+                        }
+                        Pool.FreeUnmanaged(ref items);
+                        return _loaded.Count;
+                    }
+
+                    private void Collect()
+                    {
+                        List<Item> items = Pool.Get<List<Item>>();
+                        items.AddRange(_recycler.inventory.itemList);
+                        for (int i = 0; i < items.Count; i++)
+                            if (IsOwn(items[i])) items[i].MoveToContainer(Owner.inventory.containerMain);
+                        Pool.FreeUnmanaged(ref items);
+                    }
+
+                    private bool IsOwn(Item item) => item.position >= InputSlots || _loaded.Contains(item);
+
+                    private bool HasOwnItems()
+                    {
+                        foreach (Item item in _recycler.inventory.itemList)
+                            if (IsOwn(item)) return true;
+                        return false;
+                    }
+
+                    private void Release()
+                    {
+                        if (_recycler != null) Claimed.Remove(_recycler);
+                        _recycler = null;
+                        _loaded.Clear();
+                        _started = false;
+                        _returnUntil = 0f;
+                    }
+
+                    private int CountRecyclable(SetupRecycling setup)
+                    {
+                        int count = 0;
+                        foreach (Item item in Owner.inventory.containerMain.itemList)
+                            if (IsRecyclable(item, setup)) count++;
+                        return count;
+                    }
+
+                    private bool IsRecyclable(Item item, SetupRecycling setup)
+                    {
+                        ItemDefinition def = item?.info;
+                        if (def?.Blueprint == null || def.category == ItemCategory.Food) return false;
+                        if (setup.ComponentsOnly && def.category != ItemCategory.Component) return false;
+                        if (setup.Exclude.Contains(def.shortname)) return false;
+                        return (Owner as RoamingNpc)?.IsDepositable(item) == true;
                     }
                     #endregion
                 }

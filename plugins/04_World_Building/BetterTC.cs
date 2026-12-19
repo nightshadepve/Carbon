@@ -23,7 +23,7 @@ using Rust;
 
 namespace Oxide.Plugins
 {
-    [Info("BetterTC", "ninco90", "1.7.3")]
+    [Info("BetterTC", "ninco90", "1.7.5")]
     internal class BetterTC : RustPlugin
     {
     	#if CARBON
@@ -824,7 +824,7 @@ namespace Oxide.Plugins
             block.SetGrade(grade);
             block.UpdateSkin();
             block.SetHealthToMax();
-            if(BuildingCupboard[cup].color) block.SetCustomColour(BuildingCupboard[cup].colour);
+            if (BuildingCupboard[cup].color) block.SetColorId(BuildingCupboard[cup].colour);
             block.SendNetworkUpdateImmediate();
         }
         
@@ -840,7 +840,9 @@ namespace Oxide.Plugins
                 var grade = BuildingCupboard[cup].grade;
                 if (grade != block.grade) continue;
                 //Puts(block.skinID);
-                if (Convert.ToUInt32(BuildingCupboard[cup].skinid) == block.skinID && BuildingCupboard[cup].colour == block.customColour) continue;
+                var selection = BuildingCupboard[cup];
+                if (Convert.ToUInt32(selection.skinid) == block.skinID &&
+                    (!selection.color || selection.colour == block.colorId)) continue;
                 ReskinBlock(cup, block, grade, player);
                 yield return CoroutineEx.waitForSeconds(cd);
             }
@@ -871,7 +873,7 @@ namespace Oxide.Plugins
             ulong skin = Convert.ToUInt32(BuildingCupboard[cup].skinid);
             block.skinID = skin;
             block.UpdateSkin();
-            if(BuildingCupboard[cup].color) block.SetCustomColour(BuildingCupboard[cup].colour);
+            if (BuildingCupboard[cup].color) block.SetColorId(BuildingCupboard[cup].colour);
             block.SendNetworkUpdateImmediate();
 
             if (config.playfx && BuildingCupboard[cup].effect){
@@ -2124,7 +2126,7 @@ namespace Oxide.Plugins
                     if(grade == "metal") bg = BuildingGrade.Enum.Metal;
                     if(grade == "armored") bg = BuildingGrade.Enum.TopTier;
                     BuildingCupboard[cup].id = id;
-                    BuildingCupboard[cup].color = (arg.Args[5].ToString() != "0");
+                    BuildingCupboard[cup].color = arg.Args[5].ToString() != "0" && !string.Equals(arg.Args[5].ToString(), "false", StringComparison.OrdinalIgnoreCase);
                     BuildingCupboard[cup].grade = bg;
                     BuildingCupboard[cup].skinid = skinid;
                     BuildingCupboard[cup].work = !BuildingCupboard[cup].work;
@@ -2278,7 +2280,9 @@ namespace Oxide.Plugins
                     string skinid = arg.Args[3].ToString();
                     string color = arg.Args[4].ToString();
                     var page = int.Parse(arg.Args[5]);
-                    BuildingCupboard[cup].colour = uint.Parse(color);
+                    if (!uint.TryParse(color, out var selectedColour) || selectedColour >= colors.Length ||
+                        (selectedColour == 0 && !config.enableMultiColor)) break;
+                    BuildingCupboard[cup].colour = selectedColour;
                     ShowMenuColor(player, cup, id, grade, skinid, color, page);
                     break;
                 }
@@ -2448,7 +2452,7 @@ namespace Oxide.Plugins
                     if(grade == "armored") bg = BuildingGrade.Enum.TopTier;
                     BuildingCupboard[cup].id = id;
                     BuildingCupboard[cup].grade = bg;
-                    BuildingCupboard[cup].color = (arg.Args[5].ToString() != "0");
+                    BuildingCupboard[cup].color = arg.Args[5].ToString() != "0" && !string.Equals(arg.Args[5].ToString(), "false", StringComparison.OrdinalIgnoreCase);
                     BuildingCupboard[cup].skinid = skinid;
                     BuildingCupboard[cup].reskin = !BuildingCupboard[cup].reskin;
                     if (BuildingCupboard[cup].reskin){
@@ -3061,10 +3065,13 @@ namespace Oxide.Plugins
                 float yMin = 0.66f;
                 float yStep = 0.16f;
 
-				bool colour = list_entry.color && canReskin;
+				bool colour = list_entry.color && (canReskin || (canUpgrade && !unlock));
                 if (colour && hasSkin){
                 	UI.Panel(ref container, preview, "0.80 1.00 0.50 0.30", $"0.82 {yMin}", $"0.95 {yMin + 0.13f}");
-                    UI.Image(ref container, preview, GetImageLibrary("color_" + BuildingCupboard[cup].colour), $"0.83 {yMin + 0.01f}", $"0.94 {yMin + 0.12f}");
+                    if (state.colour == 0)
+                        UI.Image(ref container, preview, GetImageLibrary("color_0"), $"0.83 {yMin + 0.01f}", $"0.94 {yMin + 0.12f}");
+                    else
+                        UI.Panel(ref container, preview, colors[state.colour], $"0.83 {yMin + 0.01f}", $"0.94 {yMin + 0.12f}");
                     UI.Button(ref container, preview, "0 0 0 0", "", 10, $"0.82 {yMin}", $"0.95 {yMin + 0.13f}", $"SENDCMD COLOR {ID} {list_entry.grade} {list_entry.skinid} {BuildingCupboard[cup].colour} {page}", tooltip: Lan("TooltipColor", player.UserIDString));
                     yMin -= yStep;
                 }
@@ -3236,7 +3243,7 @@ namespace Oxide.Plugins
             int colorIndex = 0;
             int uiIndex = 0;
 
-            for (int i = 0; i < 17; i++){
+            for (int i = 0; i < colors.Length; i++){
                 if (i == 0 && !config.enableMultiColor){
                     colorIndex++;
                     continue;

@@ -14,7 +14,7 @@ using static StabilityEntity;
 
 namespace Oxide.Plugins
 {
-    [Info("Barges", "Adem", "1.3.2")]
+    [Info("Barges", "Adem", "1.3.3")]
     internal class Barges : RustPlugin
     {
         #region Variables
@@ -4454,7 +4454,7 @@ namespace Oxide.Plugins
                 buildingBlock.ChangeGradeAndSkin(buildingGrade, buildingBlockData.Skin);
 
                 if (buildingBlockData.Color != 0)
-                    buildingBlock.SetCustomColour(buildingBlockData.Color);
+                    buildingBlock.SetColorId(buildingBlockData.Color);
 
                 return buildingBlock;
             }
@@ -5338,7 +5338,7 @@ namespace Oxide.Plugins
             {
                 return new PluginConfig
                 {
-                    Version = new VersionNumber(1, 3, 2),
+                    Version = new VersionNumber(1, 3, 3),
                     Prefix = "[Barges]",
                     SpawnConfig = new SpawnConfig
                     {

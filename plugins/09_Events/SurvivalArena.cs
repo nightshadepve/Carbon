@@ -30,6 +30,10 @@ using static RelationshipManager;
 */
 
 
+/* 1.0.44
+ * Updated for the December Rust hotfix: player IDs are no longer encrypted in the game code.
+ */
+
 /* 1.0.43
  * Updated for the November Rust update: tree beehives are suppressed with the new tree addition settings.
  * Fixed the next plugin on the server missing its startup when this plugin unloads itself during server boot. The unload now waits one tick.
@@ -49,7 +53,7 @@ using static RelationshipManager;
 
 namespace Oxide.Plugins
 {
-    [Info("Survival Arena", "imthenewguy", "1.0.43")]
+    [Info("Survival Arena", "imthenewguy", "1.0.44")]
     [Description("Spawns a battle royal arena in the sky")]
     class SurvivalArena : RustPlugin
     {
@@ -2129,7 +2133,7 @@ namespace Oxide.Plugins
                 SendGUIAnnouncement(player, s);
                 if (config.notifications.sendNotify.enabled && config.notifications.sendNotify.sendNotifyEventReminder && Notify != null && Notify.IsLoaded)
                 {
-                    Notify.Call("SendNotify", player.userID.Get(), config.notifications.sendNotify.notifyType, s);
+                    Notify.Call("SendNotify", (ulong)player.userID, config.notifications.sendNotify.notifyType, s);
                 }
                 if (permission.UserHasPermission(player.UserIDString, perm_autojoin)) JoinEvent(player);
             }
@@ -2237,7 +2241,7 @@ namespace Oxide.Plugins
                             SendGUIAnnouncement(player, s);
                             if (config.notifications.sendNotify.enabled && config.notifications.sendNotify.sendNotifyEventReminder && Notify != null && Notify.IsLoaded)
                             {
-                                Notify.Call("SendNotify", player.userID.Get(), config.notifications.sendNotify.notifyType, s);
+                                Notify.Call("SendNotify", (ulong)player.userID, config.notifications.sendNotify.notifyType, s);
                             }
                         }
 
@@ -2407,7 +2411,7 @@ namespace Oxide.Plugins
                     {
                         var s = string.Format(lang.GetMessage("MessageWinner", this, winner.UserIDString), pi.rewards_remaining);
                         prize_str += s;
-                        if (config.notifications.sendNotify.enabled && Notify != null && Notify.IsLoaded) Notify.Call("SendNotify", winner.userID.Get(), config.notifications.sendNotify.notifyType, s);
+                        if (config.notifications.sendNotify.enabled && Notify != null && Notify.IsLoaded) Notify.Call("SendNotify", (ulong)winner.userID, config.notifications.sendNotify.notifyType, s);
                         SendPrizeNotification(winner, pi);
                     }
                 }
@@ -2418,14 +2422,14 @@ namespace Oxide.Plugins
                     GiveEconomicReward(winner, out currency_out);
                     var s = string.Format(lang.GetMessage("EconomicsWon", this, winner.UserIDString), currency_out);
                     prize_str += s;
-                    if (config.notifications.sendNotify.enabled && Notify != null && Notify.IsLoaded) Notify.Call("SendNotify", winner.userID.Get(), config.notifications.sendNotify.notifyType, s);
+                    if (config.notifications.sendNotify.enabled && Notify != null && Notify.IsLoaded) Notify.Call("SendNotify", (ulong)winner.userID, config.notifications.sendNotify.notifyType, s);
                 }
                 if (config.prize_settings.srp_reward.max_amount > 0 && ServerRewards != null && ServerRewards.IsLoaded)
                 {
                     GiveServerReward(winner, out currency_out);
                     var s = string.Format(lang.GetMessage("ServerRewardsWon", this, winner.UserIDString), currency_out);
                     prize_str += s;
-                    if (config.notifications.sendNotify.enabled && Notify != null && Notify.IsLoaded) Notify.Call("SendNotify", winner.userID.Get(), config.notifications.sendNotify.notifyType, s);
+                    if (config.notifications.sendNotify.enabled && Notify != null && Notify.IsLoaded) Notify.Call("SendNotify", (ulong)winner.userID, config.notifications.sendNotify.notifyType, s);
                 }
 
                 if (config.prize_settings.SkillTree_XP_Reward > 0 && SkillTree != null && SkillTree.IsLoaded)
@@ -2522,7 +2526,7 @@ namespace Oxide.Plugins
             PrintToChat(player, string.Format(lang.GetMessage("JoinedTheEvent", this, player.UserIDString), config.command_settings.leave_command));
             AddMonitor(player);
             EventLeaveButton(player);
-            if (config.eventSettings.prevent_skill_tree_buffs && SkillTree != null && SkillTree.IsLoaded) SkillTree.Call("DisableBuffs", player.userID.Get());
+            if (config.eventSettings.prevent_skill_tree_buffs && SkillTree != null && SkillTree.IsLoaded) SkillTree.Call("DisableBuffs", (ulong)player.userID);
         }
 
         string GetRandomJoinMessage()
@@ -2538,7 +2542,7 @@ namespace Oxide.Plugins
             CuiHelper.DestroyUi(player, "EventLeaveButton");
             if (Participants.ContainsKey(player.userID))
             {
-                if (config.eventSettings.prevent_skill_tree_buffs && SkillTree != null && SkillTree.IsLoaded) SkillTree.Call("EnableBuffs", player.userID.Get());
+                if (config.eventSettings.prevent_skill_tree_buffs && SkillTree != null && SkillTree.IsLoaded) SkillTree.Call("EnableBuffs", (ulong)player.userID);
                 if (NoEscape != null && NoEscape.IsLoaded) NoEscape.Call("StopCombatBlocking", player);
                 Interface.CallHook("OnEventLeave", player, this.Name);
 
@@ -3586,7 +3590,7 @@ namespace Oxide.Plugins
                 var s = String.Format(lang.GetMessage("RestoreItemsReminder", this, player.UserIDString), config.eventSettings.restore_items_command);
                 PrintToChat(player, s);
                 if (config.notifications.sendNotify.enabled && config.notifications.sendNotify.sendNotifyRecoverReminder && Notify != null && Notify.IsLoaded)
-                    Notify.Call("SendNotify", player.userID.Get(), config.notifications.sendNotify.notifyType, s);
+                    Notify.Call("SendNotify", (ulong)player.userID, config.notifications.sendNotify.notifyType, s);
             }
 
             if (config.prize_settings.participation_rewards.enabled)
@@ -3642,13 +3646,13 @@ namespace Oxide.Plugins
             if (config.prize_settings.participation_rewards.econParticipationPrize > 0 && Economics != null && Economics.IsLoaded)
             {
                 var amount = config.prize_settings.participation_rewards.econParticipationPrize * mod;
-                Economics.Call("Deposit", player.userID.Get(), amount);
+                Economics.Call("Deposit", (ulong)player.userID, amount);
             }
 
             if (config.prize_settings.participation_rewards.srpParticipationPrize > 0 && ServerRewards != null && ServerRewards.IsLoaded)
             {
                 var amount = Mathf.RoundToInt(config.prize_settings.participation_rewards.srpParticipationPrize * mod);
-                ServerRewards.Call("AddPoints", player.userID.Get(), amount);
+                ServerRewards.Call("AddPoints", (ulong)player.userID, amount);
             }
         }
 
@@ -3721,7 +3725,7 @@ namespace Oxide.Plugins
         {
             if (playerData.rewards_remaining <= 0) return;
             if (NotificationSystem == null || !NotificationSystem.IsLoaded) return;
-            NotificationSystem.Call("Add", player.userID.Get(), lang.GetMessage("NSMessageTitle", this, player.UserIDString), string.Format(lang.GetMessage("NSMessageBody", this, player.UserIDString), playerData.rewards_remaining), 0, 0ul, null, new List<(string, bool)>() { ("chat.say \"/sprize\"", false) });
+            NotificationSystem.Call("Add", (ulong)player.userID, lang.GetMessage("NSMessageTitle", this, player.UserIDString), string.Format(lang.GetMessage("NSMessageBody", this, player.UserIDString), playerData.rewards_remaining), 0, 0ul, null, new List<(string, bool)>() { ("chat.say \"/sprize\"", false) });
         }
 
         object CanDoubleJump(BasePlayer player)
@@ -5607,7 +5611,7 @@ namespace Oxide.Plugins
         bool IsAtAnyEvent(BasePlayer player)
         {
             if (Interface.CallHook("isEventPlayer", player) != null) return true;
-            return EventHelper != null && EventHelper.IsLoaded && Convert.ToBoolean(EventHelper.Call("EMAtEvent", player.userID.Get()));
+            return EventHelper != null && EventHelper.IsLoaded && Convert.ToBoolean(EventHelper.Call("EMAtEvent", (ulong)player.userID));
         }
 
         #endregion

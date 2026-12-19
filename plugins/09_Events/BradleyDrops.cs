@@ -36,6 +36,11 @@ using Random = UnityEngine.Random;
 
 /* Changelog
 
+1.4.2:
+ - Added: Config option to allow/prevent players calling near/on water
+ - Added: Config option to block/allow Bradley & CH47 NPC targeting others
+ - Fixed: Invincible deployed Bradley NPCs in some cases
+
 1.4.1:
  - Fixed: For 1st Oct 2026 force wipe update
 
@@ -117,7 +122,7 @@ using Random = UnityEngine.Random;
 
 namespace Oxide.Plugins
 {
-    [Info("Bradley Drops", "ZEODE", "1.4.1")]
+    [Info("Bradley Drops", "ZEODE", "1.4.2")]
     [Description("Call a Bradley APC to your location with custom supply signals.")]
     public class BradleyDrops: RustPlugin
     {
@@ -263,6 +268,7 @@ namespace Oxide.Plugins
                 ["RewardGiven"] = "<color=green>{0} {1}</color> points received for destroying <color=orange>{2}</color>!",
                 ["ScrapGiven"] = "<color=green>{0}</color> Scrap received for destroying <color=orange>{1}</color>!",
                 ["CannotDamage"] = "You <color=red>Cannot</color> damage this <color=orange>{0}</color>!",
+                ["CannotDamageNPC"] = "You <color=red>Cannot</color> damage this <color=orange>{0}</color> NPC!",
                 ["NoTurret"] = "You <color=red>Cannot</color> damage this <color=orange>{0}</color> with remote turrets!",
                 ["TooFarAway"] = "You are <color=red>Too Far</color> away to engage this <color=orange>{0}</color> ({1} m)",
                 ["CantAfford"] = "You <color=red>Cannot</color> afford this! Cost: <color=orange>{0}</color> Required: <color=orange>{1}</color>",
@@ -959,6 +965,11 @@ namespace Oxide.Plugins
 
             if (BradleyProfileCache.TryGetValue(npc.skinID, out string apcProfile))
             {
+                ulong ownerId = npc.OwnerID;
+
+                if (ownerId == 0)
+                    return null;
+
                 var initiator = info.Initiator;
                 if (initiator == null)
                     return null;
@@ -968,9 +979,10 @@ namespace Oxide.Plugins
                 if (initiator is BasePlayer)
                 {
                     BasePlayer attacker = initiator as BasePlayer;
-                    if (bradleyScientists.OwnDeployedNPC && !IsOwnerOrFriend(npc.OwnerID, attacker.userID))
+                    if (bradleyScientists.OwnDeployedNPC && !IsOwnerOrFriend(attacker.userID, ownerId))
                     {
                         info.damageTypes.Clear();
+                        Message(attacker, "CannotDamageNPC", apcProfile);
                         return true;
                     }
                 }
@@ -979,13 +991,17 @@ namespace Oxide.Plugins
                     AutoTurret turret = initiator as AutoTurret;
                     ulong attackerId = turret.ControllingViewerId.GetValueOrDefault().SteamId;
 
-                    if (attackerId.IsSteamId() && bradleyScientists.OwnDeployedNPC && !IsOwnerOrFriend(npc.OwnerID, attackerId))
+                    if (attackerId.IsSteamId() && bradleyScientists.OwnDeployedNPC && !IsOwnerOrFriend(attackerId, ownerId))
                     {
                         // Player controlled turrets
                         info.damageTypes.Clear();
+                        BasePlayer attacker = FindPlayer(attackerId.ToString())?.Object as BasePlayer;
+                        if (attacker != null)
+                            Message(attacker, "CannotDamageNPC", apcProfile);
+                        
                         return true;
                     }
-                    else if (!bradleyScientists.CanTurretTargetNpc || (bradleyScientists.OwnDeployedNPC && !IsOwnerOrFriend(npc.OwnerID, turret.OwnerID)))
+                    else if (!bradleyScientists.CanTurretTargetNpc || (bradleyScientists.OwnDeployedNPC && !IsOwnerOrFriend(turret.OwnerID, ownerId)))
                     {
                         // Non player controlled turrets
                         info.damageTypes.Clear();
@@ -1021,9 +1037,7 @@ namespace Oxide.Plugins
             if (BradleyProfileCache.TryGetValue(npc.skinID, out string apcProfile))
             {
                 if (!config.bradley.apcConfig[apcProfile].BradleyScientists.CanTurretTargetNpc)
-                {
                     return true;
-                }
             }
             return null;
         }
@@ -1037,7 +1051,11 @@ namespace Oxide.Plugins
         {
             var ch47Ai = ch47.GetComponent<CH47HelicopterAIController>();
             if (ch47Ai != null)
-                ch47Ai.numCrates = 0; // Cancel onboard crates added to make CH47 orbit, but allow custom crate spawn logic only to spawn crates
+            {
+                // CH47 will only Orbit if it has > 0 crates onboard, so when it is killed
+                // cancel/remove onboard crates so only our own crate spawn logic happens.
+                ch47Ai.numCrates = 0;
+            }
 
             return HandleCH47Destroy(ch47);
         }
@@ -1047,27 +1065,6 @@ namespace Oxide.Plugins
             LockedCrates.Remove(crate.net.ID.Value);
             return null;
         }
-
-        /*private object OnEntityDestroy(BaseNetworkable entity)
-        {
-            if (entity is BradleyAPC bradley)
-            {
-                Puts($"OnEntityDestroy has been called! APC: {bradley}");
-                return HandleBradleyDestroy(bradley);
-            }
-
-            if (entity is CH47Helicopter ch47)
-            {
-                Puts($"OnEntityDestroy has been called! CH47: {ch47}");
-                var ch47Ai = ch47.GetComponent<CH47HelicopterAIController>();
-                if (ch47Ai != null)
-                    ch47Ai.numCrates = 0; // Cancel onboard crates added to make CH47 orbit, but allow custom crate spawn logic only to spawn crates
-
-                return HandleCH47Destroy(ch47);
-            }
-
-            return null;
-        }*/
 
         private object CanLootEntity(BasePlayer player, LockedByEntCrate entity)
         {
@@ -1090,6 +1087,7 @@ namespace Oxide.Plugins
 
         private object OnPlayerAttack(BasePlayer attacker, HitInfo info)
         {
+            // Bradley Gibs mining control
             BaseEntity entity = info?.HitEntity;
             if (entity == null || entity.OwnerID == 0 || entity is not ServerGib || entity.IsNpc)
                 return null;
@@ -1179,7 +1177,7 @@ namespace Oxide.Plugins
                 if (!apcConfig.TargetingDamage.TargetSleepers && player.IsSleeping())
                     return false;
                     
-                bool isOwnerOrFriend = IsOwnerOrFriend(player.userID, bradley.OwnerID);
+                bool isOwnerOrFriend = IsOwnerOrFriend(bradley.OwnerID, player.userID);
                 
                 if (!apcConfig.TargetingDamage.AttackOwner && isOwnerOrFriend)
                     return false;
@@ -1267,15 +1265,12 @@ namespace Oxide.Plugins
                     return true;
                 
                 bool isOwnerOrFriend = IsOwnerOrFriend(npc.OwnerID, player.userID);
+
                 if (!_apcProfile.TargetingDamage.AttackOwner && isOwnerOrFriend)
-                {
                     return true;
-                }
-                
+
                 if (!_apcProfile.TargetingDamage.TargetOtherPlayers && !isOwnerOrFriend)
-                {
                     return true;
-                }
             }
 
             return null;
@@ -1304,11 +1299,14 @@ namespace Oxide.Plugins
 
                 npc.skinID = skinId;
 
-                if (config.bradley.apcConfig[apcProfile].BradleyScientists.OwnDeployedNPC)
+                /*if (config.bradley.apcConfig[apcProfile].BradleyScientists.OwnDeployedNPC)
                 {
                     npc.OwnerID = bradley.OwnerID;
                     npc.creatorEntity = bradley;
-                }
+                }*/
+
+                npc.OwnerID = bradley.OwnerID;
+                npc.creatorEntity = bradley;
 
                 var _bradleyScientists = _apcData.BradleyScientists;
 
@@ -1348,11 +1346,14 @@ namespace Oxide.Plugins
 
                 npc.skinID = bradley.skinID;
 
-                if (config.bradley.apcConfig[apcProfile].BradleyScientists.OwnDeployedNPC)
+                /*if (config.bradley.apcConfig[apcProfile].BradleyScientists.OwnDeployedNPC)
                 {
                     npc.OwnerID = bradley.OwnerID;
                     npc.creatorEntity = bradley;
-                }
+                }*/
+
+                npc.OwnerID = bradley.OwnerID;
+                npc.creatorEntity = bradley;
             }
             return null;
         }
@@ -1365,21 +1366,17 @@ namespace Oxide.Plugins
             if (BradleyProfileCache.TryGetValue(npc.skinID, out string apcProfile))
             {
                 var _apcProfile = config.bradley.apcConfig[apcProfile];
+
                 if (!_apcProfile.TargetingDamage.TargetSleepers && player.IsSleeping())
-                {
                     return true;
-                }
                 
                 bool isOwnerOrFriend = IsOwnerOrFriend(npc.OwnerID, player.userID);
+
                 if (!_apcProfile.TargetingDamage.AttackOwner && isOwnerOrFriend)
-                {
                     return true;
-                }
                 
                 if (!_apcProfile.TargetingDamage.TargetOtherPlayers && !isOwnerOrFriend)
-                {
                     return true;
-                }
             }
             
             return null;
@@ -1525,7 +1522,7 @@ namespace Oxide.Plugins
                 crate.Spawn();
 
                 if (crate == null || crate.IsDestroyed)
-                    return;
+                    continue;
 
                 crate.CancelInvoke(crate.RemoveMe);
                 crate.Invoke(new Action(crate.RemoveMe), crateDespawn);
@@ -2897,7 +2894,7 @@ namespace Oxide.Plugins
                 ulong userId = player.userID;
                 if (!config.bradley.tierCooldowns)
                 {
-                    if (PlayerCooldowns.TryGetValue(player.userID, out cooldown))
+                    if (PlayerCooldowns.TryGetValue(userId, out cooldown))
                     {
                         TimeSpan time = TimeSpan.FromSeconds(cooldown - Time.time);
                         Message(player, "CooldownTime", time.ToString(@"hh\:mm\:ss"));
@@ -2909,7 +2906,7 @@ namespace Oxide.Plugins
                     {
                         foreach (var playerId in PlayerCooldowns.Keys)
                         {
-                            if (PlayerCooldowns.TryGetValue(playerId, out cooldown) && IsOwnerOrFriend(player.userID, playerId))
+                            if (PlayerCooldowns.TryGetValue(playerId, out cooldown) && IsOwnerOrFriend(userId, playerId))
                             {
                                 TimeSpan time = TimeSpan.FromSeconds(cooldown - Time.time);
                                 Message(player, "TeamCooldownTime", time.ToString(@"hh\:mm\:ss"));
@@ -4009,8 +4006,8 @@ namespace Oxide.Plugins
 
         private bool IsOwnerOrFriend(ulong playerId, ulong targetId)
         {
-            if (playerId == 0 || targetId == 0)
-                return false;
+            if (targetId == 0)
+                return true;
             
             if (playerId == targetId)
                 return true;
@@ -4574,7 +4571,7 @@ namespace Oxide.Plugins
                 var bradley = BaseNetworkable.serverEntities.Find(new NetworkableId(netId)) as BradleyAPC;
                 if (bradley != null)
                 {
-                    if (!IsOwnerOrFriend(bradley.OwnerID, UInt64.Parse(player.Id)) && !permission.UserHasPermission(player.Id, permAdmin))
+                    if (!IsOwnerOrFriend(UInt64.Parse(player.Id), bradley.OwnerID) && !permission.UserHasPermission(player.Id, permAdmin))
                         continue;
                     
                     count++;
@@ -4649,10 +4646,7 @@ namespace Oxide.Plugins
                 if (apcProfile == null)
                     continue;
 
-                if (
-                    bradley.OwnerID == basePlayer.userID ||
-                    (config.bradley.canTeamDespawn && 
-                    IsOwnerOrFriend(bradley.OwnerID, basePlayer.userID)))
+                if (bradley.OwnerID == basePlayer.userID || (config.bradley.canTeamDespawn && IsOwnerOrFriend(basePlayer.userID, bradley.OwnerID)))
                 {
                     didDespawn = true;
                     BasePlayer retirePlayer = player.Object as BasePlayer;
@@ -5596,7 +5590,7 @@ namespace Oxide.Plugins
                     return false;
                 }
                 
-                if (IsWaterNearPosition(signalPos, _apcProfile.Init.PatrolRange))
+                if (config.options.preventNearWater && IsWaterNearPosition(signalPos, _apcProfile.Init.PatrolRange))
                 {
                     Instance.Message(player, "TooCloseToWater", apcProfile);
                     return false;
@@ -7318,7 +7312,7 @@ namespace Oxide.Plugins
                     {
                         BasePlayer player = item?.entity as BasePlayer;
 
-                        bool isOwnerOrFriend = Instance.IsOwnerOrFriend(player.userID, owner.userID);
+                        bool isOwnerOrFriend = Instance.IsOwnerOrFriend(owner.userID, player.userID);
 
                         if (!_apcProfile.TargetingDamage.AttackOwner && isOwnerOrFriend)
                         {
@@ -7333,7 +7327,7 @@ namespace Oxide.Plugins
                     {
                         AutoTurret turret = item?.entity as AutoTurret;
 
-                        bool isOwnerOrFriend = Instance.IsOwnerOrFriend(turret.OwnerID, owner.userID);
+                        bool isOwnerOrFriend = Instance.IsOwnerOrFriend(owner.userID, turret.OwnerID);
 
                         if (!_apcProfile.TargetingDamage.AttackOwner && isOwnerOrFriend)
                         {
@@ -7571,15 +7565,16 @@ namespace Oxide.Plugins
             
             public bool CustomVisibilityTest(BaseEntity ent, float viewDistance)
             {
-
                 if (ent == null)
                 {
                     return false;
                 }
+
                 if (Vector3.Distance(ent.transform.position, bradley.transform.position) >= viewDistance)
                 {
                     return false;
                 }
+
                 bool flag = false;
                 if (!(ent is BasePlayer))
                 {
@@ -7594,6 +7589,7 @@ namespace Oxide.Plugins
                     {
                         flag = bradley.IsVisible(basePlayer.GetMounted().VehicleParent().bounds.center, _position, float.PositiveInfinity);
                     }
+
                     if (flag)
                     {
                         flag = !Physics.SphereCast(new Ray(_position, Vector3Ex.Direction(basePlayer.eyes.position, _position)), 0.05f, Vector3.Distance(basePlayer.eyes.position, _position), 10551297);
@@ -7605,15 +7601,14 @@ namespace Oxide.Plugins
                 {
                     return result;
                 }
+
                 return flag;
             }
             
 			public void CustomUpdateTargetList()
             {
                 if (isShellingTurret)
-                {
                     UpdateTurretTargets();
-                }
 
                 List<BasePlayer> basePlayers = Pool.Get<List<BasePlayer>>();
                 Vis.Entities<BasePlayer>(bradley.transform.position, bradley.searchRange, basePlayers, 131072, QueryTriggerInteraction.Collide);
@@ -7624,7 +7619,7 @@ namespace Oxide.Plugins
                         continue;
                     }
 
-                    bool isOwnerOrFriend = Instance.IsOwnerOrFriend(basePlayer.userID, owner.userID);
+                    bool isOwnerOrFriend = Instance.IsOwnerOrFriend(owner.userID, basePlayer.userID);
                     if (!_apcProfile.TargetingDamage.AttackOwner && isOwnerOrFriend)
                     {
                         continue;
@@ -7669,7 +7664,7 @@ namespace Oxide.Plugins
                             Pool.Free<BradleyAPC.TargetInfo>(ref item);
                         }
 
-                        bool isOwnerOrFriend = Instance.IsOwnerOrFriend(player.userID, owner.userID);
+                        bool isOwnerOrFriend = Instance.IsOwnerOrFriend(owner.userID, player.userID);
                         if (!_apcProfile.TargetingDamage.AttackOwner && isOwnerOrFriend)
                         {
                             bradley.targetList.RemoveAt(i);
@@ -7741,7 +7736,7 @@ namespace Oxide.Plugins
                         Pool.Free<BradleyAPC.TargetInfo>(ref item);
                     }
                     
-                    bool isOwnerOrFriend = Instance.IsOwnerOrFriend(turret.OwnerID, owner.userID);
+                    bool isOwnerOrFriend = Instance.IsOwnerOrFriend(owner.userID, turret.OwnerID);
                     if (!_apcProfile.TargetingDamage.AttackOwner && isOwnerOrFriend)
                     {
                         turretTargets.RemoveAt(i);
@@ -7943,8 +7938,7 @@ namespace Oxide.Plugins
                     List<Vector3> newPath = GenerateRecoveryPathList();
                     ReplacePathSafely(newPath);
                 }
-                    
-                // Reset stuck state
+                
                 isStuck = false;
                 ResetStuckDetection();
             }
@@ -8205,7 +8199,6 @@ namespace Oxide.Plugins
             
             bool ShouldGenerateNewPath()
             {
-                // Check if Bradley has completed its current path
                 if (bradley.currentPath == null || bradley.currentPath.Count == 0)
                     return true;
                     
@@ -9294,6 +9287,8 @@ namespace Oxide.Plugins
                 public float proximityRadius { get; set; }
                 [JsonProperty(PropertyName = "Allow Calling on Foundations (Arena Compatibility)")]
                 public bool allowOnFoundations { get; set; }
+                [JsonProperty(PropertyName = "Prevent Players Calling Near/Over Water")]
+                public bool preventNearWater { get; set; }
                 [JsonProperty(PropertyName = "Remove Entities In Landing Zone Radius (Requires Strict Proximity Check Enabled)")]
                 public bool clearLandingZone { get; set; }
                 [JsonProperty(PropertyName = "Remove Timed Explosives In Landing Zone Radius (Requires Strict Proximity Check Enabled)")]
@@ -10128,6 +10123,7 @@ namespace Oxide.Plugins
                     strictProximity = true,
                     proximityRadius = 20f,
                     allowOnFoundations = false,
+                    preventNearWater = true,
                     clearLandingZone = false,
                     clearTimedExplosives = false,
                     noVanillaApc = false,
@@ -11894,6 +11890,11 @@ namespace Oxide.Plugins
                 config.rewards.customRewardItem.Text = defaultConfig.rewards.customRewardItem.Text;
                 config.bradley.buildBlocking = defaultConfig.bradley.buildBlocking;
                 config.options.allowOnFoundations = defaultConfig.options.allowOnFoundations;
+            }
+
+            if (config.Version < new VersionNumber(1, 4, 2))
+            {
+                config.options.preventNearWater = defaultConfig.options.preventNearWater;
             }
 
             config.Version = Version;

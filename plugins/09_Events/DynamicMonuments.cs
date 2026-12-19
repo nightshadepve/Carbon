@@ -20,7 +20,7 @@ using Vector3 = UnityEngine.Vector3;
 
 namespace Oxide.Plugins
 {
-    [Info("DynamicMonuments", "Adem", "1.5.1")]
+    [Info("DynamicMonuments", "Adem", "1.5.2")]
     internal class DynamicMonuments : RustPlugin
     {
         #region Variables
@@ -6215,7 +6215,7 @@ namespace Oxide.Plugins
                 buildingBlock.ChangeGradeAndSkin(buildingGrade, buildingBlockData.Skin);
 
                 if (buildingBlockData.Color != 0)
-                    buildingBlock.SetCustomColour(buildingBlockData.Color);
+                    buildingBlock.SetColorId(buildingBlockData.Color);
 
                 return buildingBlock;
             }
@@ -9164,7 +9164,7 @@ namespace Oxide.Plugins
             {
                 return new PluginConfig
                 {
-                    Version = new VersionNumber(1, 5, 1),
+                    Version = new VersionNumber(1, 5, 2),
                     Prefix = "[DynamicMonuments]",
                     MainConfig = new MainConfig
                     {
